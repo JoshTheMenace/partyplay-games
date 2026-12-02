@@ -1,0 +1,47 @@
+/* Teapot Tiptoe. Shared tokens and fonts; everything scoped tt-. */
+/* The hider's phone: map in the middle, stick under the left thumb, actions under the right. Portrait stacks the map on top. */
+.tt-phone { --tt-top: 64px; --tt-bar: 1.9rem; --tt-size: min(calc(100dvh - var(--tt-top) - var(--tt-bar) - 22px), calc(100vw - 280px)); position: fixed; inset: var(--tt-top) 0 0; z-index: 3; display: grid; grid-template: "left stage right" 1fr / minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; justify-items: center; gap: 8px; padding: 6px max(8px, var(--safe-right)) max(8px, var(--safe-bottom)) max(8px, var(--safe-left)); background: var(--kp-navy); color: var(--kp-cream); user-select: none; -webkit-user-select: none; }
+.tt-stage { grid-area: stage; width: var(--tt-size); border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 4px var(--tt-level, var(--kp-lime)); }
+.tt-board { position: relative; width: var(--tt-size); height: var(--tt-size); }
+.tt-map { display: block; width: 100%; height: 100%; }
+.tt-left { grid-area: left; } .tt-right { grid-area: right; display: grid; gap: 8px; justify-items: stretch; width: min(100%, 15rem); }
+.tt-left .kp-steer-control > span { display: none; }
+.tt-status { height: var(--tt-bar); margin: 0; padding: 0 10px; display: flex; align-items: center; gap: 0 .5em; overflow: hidden; white-space: nowrap; background: var(--tt-level, var(--kp-lime)); color: var(--kp-ink); font: 800 .78rem/1.2 Nunito, system-ui, sans-serif; }
+.tt-status strong { font: 400 1.05rem/1.15 'Lilita One', system-ui, sans-serif; letter-spacing: .03em; text-transform: uppercase; }
+.tt-heat { position: absolute; left: 0; bottom: 0; height: 7px; background: var(--kp-coral); }
+.tt-note { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; padding: .3em .8em; border-radius: 99px; background: var(--kp-ink); color: var(--kp-sun); font: 400 1.4rem/1.2 'Lilita One', system-ui, sans-serif; text-align: center; pointer-events: none; }
+.tt-score { margin: 0; text-align: center; font-size: .9rem; } .tt-score b { font-size: 1.3rem; color: var(--kp-sun); } .tt-score em { color: var(--kp-sun); font-style: normal; }
+.tt-right .kp-btn { width: 100%; min-height: 48px; touch-action: none; } .tt-right .tt-disguise { min-height: 64px; }
+.tt-phone[data-level=hide] { --tt-level: var(--kp-sky); } .tt-phone[data-level=watch1] { --tt-level: var(--kp-sun); } .tt-phone[data-level=watch2] { --tt-level: #ff9a3c; }
+.tt-phone[data-level=watch3], .tt-phone[data-level=spotted] { --tt-level: var(--kp-coral); background: #4a0d18; } .tt-phone[data-level=caught] { --tt-level: #9aa0b8; }
+.tt-phone[data-level=watch3] .tt-stage, .tt-phone[data-level=spotted] .tt-stage { animation: tt-alarm .32s steps(2, jump-none) infinite; }
+@keyframes tt-alarm { from { box-shadow: 0 0 0 4px var(--kp-coral); } to { box-shadow: 0 0 0 9px var(--kp-cream); } }
+@media (orientation: portrait) {
+  .tt-phone { --tt-size: min(calc(100vw - 16px), calc(100dvh - var(--tt-top) - var(--tt-bar) - 216px)); grid-template: "stage stage" auto "left right" 1fr / auto minmax(0, 1fr); }
+  .tt-right { justify-self: end; }
+}
+@media (orientation: landscape) and (max-height: 430px) { .tt-left .kp-steer-pad { width: clamp(118px, 22vw, 150px); } .tt-status span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tt-phone .tt-stage { animation: none !important; } }
+/* Between turns on a phone. */
+.tt-wait { max-width: 34rem; margin: 0 auto; display: grid; gap: .6rem; } .tt-wait h1, .tt-wait p { margin: 0; }
+.tt-standings { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.tt-standings li { display: flex; align-items: center; gap: .6em; padding: .3em .7em; border-radius: .8em; background: rgba(255, 246, 229, .08); font-weight: 800; }
+.tt-standings li[data-me] { box-shadow: inset 0 0 0 2px var(--kp-sun); } .tt-standings li[data-bot] { opacity: .75; }
+.tt-standings i { flex: none; width: 1em; height: 1em; border-radius: 50%; border: 2px solid var(--kp-cream); } .tt-standings span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tt-standings em { font-style: normal; font-weight: 700; color: var(--kp-sun); white-space: nowrap; } .tt-standings b { font-size: 1.25em; min-width: 1.6em; text-align: right; } .tt-standings .tt-rank { min-width: 1.2em; text-align: left; color: var(--kp-sun); }
+.tt-results { display: grid; gap: .6rem; } .tt-results h1, .tt-results p { margin: 0; }
+/* The TV's HUD over the mirror: clock top left, cast top right (clear of the outside view below it), news bottom left. */
+.tt-tv { position: absolute; inset: 0; pointer-events: none; color: var(--kp-cream); font-size: clamp(.8rem, 1.45vw, 1.75rem); }
+.tt-tv header { position: absolute; inset: 9% 3% auto; display: flex; justify-content: space-between; align-items: flex-start; }
+.tt-tv-clock { margin: 0; padding: .05em .45em; border-radius: .35em; background: rgba(5, 7, 26, .82); font-size: 3.2em; line-height: 1.1; }
+.tt-tv-clock[data-low] { background: var(--kp-coral); color: var(--kp-ink); }
+.tt-tv-cast { list-style: none; margin: 0; padding: 0; display: grid; gap: .22em; min-width: 15em; max-width: 34%; }
+.tt-tv-cast li { display: flex; align-items: center; gap: .5em; padding: .12em .6em; border-radius: 99px; background: rgba(5, 7, 26, .82); font-weight: 800; }
+.tt-tv-cast i { flex: none; width: .9em; height: .9em; border-radius: 50%; border: .12em solid var(--kp-cream); } .tt-tv-cast span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-tv-cast em { font-style: normal; font-size: .75em; text-transform: uppercase; letter-spacing: .05em; color: var(--kp-sun); } .tt-tv-cast b { min-width: 1.4em; text-align: right; }
+.tt-tv-cast li[data-caught] { opacity: .6; } .tt-tv-cast li[data-caught] span { text-decoration: line-through; } .tt-tv-cast li[data-role=seek] { box-shadow: inset 0 0 0 .14em var(--kp-sun); }
+.tt-tv-banner, .tt-tv-news { position: absolute; left: 3%; bottom: 5%; max-width: 58%; margin: 0; padding: .5em 1em .6em; border-radius: .7em; background: rgba(5, 7, 26, .88); box-shadow: inset 0 0 0 .14em var(--kp-sun); }
+.tt-tv-banner h1 { margin: 0; font-size: 2em; line-height: 1.1; } .tt-tv-banner p { margin: .1em 0 0; font-weight: 800; } .tt-tv-banner .tt-standings { margin-top: .4em; grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: .8em; }
+.tt-tv-news { font: 400 1.7em/1.15 'Lilita One', system-ui, sans-serif; animation: tt-pop .25s ease-out; } .tt-tv-news[data-kind=catch] { box-shadow: inset 0 0 0 .14em var(--kp-lime); } .tt-tv-news[data-kind=miss], .tt-tv-news[data-kind=spot] { box-shadow: inset 0 0 0 .14em var(--kp-coral); }
+@keyframes tt-pop { from { scale: .8; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tt-tv-news { animation: none; } }
