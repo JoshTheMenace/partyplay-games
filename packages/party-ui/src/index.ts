@@ -30,6 +30,8 @@ export type GameClientModule<Input, Action, Settings, PublicView, PrivateView> =
   /** Allow portrait menus in a landscape game. The shell still releases input when the gate returns. */
   allowPortraitController?(view: PublicView | null): boolean;
   sceneRoles?: readonly ('display' | 'controller')[];
+  /** Per-seat alternative to sceneRoles: whether this seat mounts SceneView, for example one XR headset seat among 2D phone controllers. */
+  sceneSeat?(seat: { viewRole: 'display' | 'controller'; playerId: string | null; lobbyChoice?: unknown }): boolean;
   SceneView?: ComponentType<SceneViewProps<Settings, PublicView, PrivateView>>;
   DisplayView: ComponentType<GameViewProps<Input, Action, PublicView, PrivateView>>;
   ControllerView: ComponentType<GameViewProps<Input, Action, PublicView, PrivateView>>;

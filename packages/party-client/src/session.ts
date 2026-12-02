@@ -94,7 +94,9 @@ export class PartySession {
     return result;
   }
   private canInput() { return this.state.connection === 'connected' && this.state.room?.phase === 'playing' && !!this.state.identity?.playerId && this.state.room.activePlayerIds.includes(this.state.identity.playerId); }
-  setInput = (payload: unknown) => { if (this.canInput() && !document.hidden) this.held.set(payload, performance.now()); };
+  /** True while an immersive XR session presents. Its 2D document may report hidden although the headset is in use, so held input keeps flowing. */
+  immersive = false;
+  setInput = (payload: unknown) => { if (this.canInput() && (!document.hidden || this.immersive)) this.held.set(payload, performance.now()); };
   releaseInput = () => this.held.release();
   private sendPending(action: Pending) {
     // Retire only below every unresolved action, including retries from before reconnect.

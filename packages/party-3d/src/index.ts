@@ -24,7 +24,8 @@ export function mountThreeScene(canvas: HTMLCanvasElement, options: {
   scope.listen(canvas, 'webglcontextlost', event => { event.preventDefault(); fail(new Error('Graphics context lost. Return to the lobby and start again.')); });
   renderer.debug.onShaderError = () => fail(new Error('A shader could not compile. Try low graphics quality or another browser.'));
   const resize = () => {
-    if (scope.signal.aborted) return;
+    // An XR session owns the framebuffer size while it presents.
+    if (scope.signal.aborted || renderer.xr.isPresenting) return;
     const { width, height } = canvas.getBoundingClientRect(); sized = width > 0 && height > 0;
     if (!sized) return;
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, options.quality === 'low' ? 1 : 2));
@@ -33,7 +34,8 @@ export function mountThreeScene(canvas: HTMLCanvasElement, options: {
   const observer = new ResizeObserver(resize); observer.observe(canvas); scope.defer(() => observer.disconnect());
   scope.listen(window, 'resize', resize); scope.listen(document, 'visibilitychange', () => { previous = 0; }); resize();
   renderer.setAnimationLoop(now => {
-    if (scope.signal.aborted || !sized || !warmed || document.hidden) return;
+    // A presenting headset keeps drawing even when its 2D document reports hidden.
+    if (scope.signal.aborted || !sized || !warmed || document.hidden && !renderer.xr.isPresenting) return;
     try {
       const delta = previous ? now - previous : 0; previous = now;
       options.frame(now, Math.min(delta / 1000, .1));
