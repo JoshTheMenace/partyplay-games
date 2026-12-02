@@ -1,0 +1,17 @@
+/* Sandbox layout only: a 1920×1080 wall with the TV large and the glasses and two phones beside it. */
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+.sb-only { height: 100dvh; } .sb-only .kp-scene-stage { height: 100dvh; min-height: 0; border-radius: 0; }
+.sb-only-phone { height: auto; min-height: 100dvh; overflow: auto; }
+.sb-wall { position: relative; width: 1920px; height: 1080px; transform-origin: 0 0; background: var(--kp-ink); }
+.sb-pane { position: absolute; overflow: hidden; border: 3px solid rgba(255, 246, 229, .22); border-radius: 18px; background: var(--kp-navy); }
+.sb-pane > h2 { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 2px 14px; border-radius: 99px; background: var(--kp-sun); color: var(--kp-ink); font: 400 22px/1.4 var(--font-display); letter-spacing: .03em; z-index: 5; }
+.sb-body { position: absolute; inset: 0; overflow: hidden; }
+.sb-body .kp-scene-stage { height: 100%; min-height: 0; border-radius: 0; }
+.sb-tv { left: 12px; top: 12px; width: 1280px; height: 720px; }
+.sb-glasses { left: 1304px; top: 12px; width: 604px; height: 380px; border-color: var(--kp-sun); }
+.sb-glasses .pxr-headset { display: none; }
+.sb-phone { top: 404px; width: 296px; height: 664px; } .sb-phone-0 { left: 1304px; } .sb-phone-1 { left: 1612px; }
+.sb-phone .sb-body { padding: 10px 8px 52px; overflow: auto; } .sb-phone .kp-panel { padding: .8rem; }
+.sb-caption { position: absolute; left: 12px; top: 744px; width: 1280px; height: 324px; display: grid; align-content: center; gap: 12px; padding: 0 48px; }
+.sb-caption h1 { margin: 0; font-size: 84px; line-height: 1; color: var(--kp-sun); -webkit-text-stroke: 3px var(--kp-ink); }
+.sb-caption p { margin: 0; font-size: 40px; line-height: 1.25; font-weight: 800; color: var(--kp-cream); min-height: 100px; }
