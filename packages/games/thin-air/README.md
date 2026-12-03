@@ -7,10 +7,10 @@ Status: playable from join to results in a normal build, catalogued as **in prog
 ## How a turn plays
 
 1. The TV names who wears the glasses. That person puts them on and pinches **I am Mira**, which keeps the previous wearer from seeing the next words.
-2. Three words appear in the glasses only: easy, medium, tricky. Pinch one. (If a pinch will not register, the wearer's own phone has a "surprise word" button, and a "pass the glasses on" button.)
+2. Three words appear in the glasses only: medium, tricky, fiendish (the Words setting swaps in easy, medium, tricky). Pinch one. (If a pinch will not register, the wearer's own phone has a "surprise word" button, and a "pass the glasses on" button.)
 3. Pinch and hold to draw; release to stop. The word and the clock float above the drawing space. A glance down finds the palette: six colours, Undo, Clear, Done.
 4. Phones type guesses, as many as they like. A wrong guess shows on the TV and drifts past in the glasses. A near miss tells only that player "So close!". A correct guess scores 100–500 by time left, plus 100 for the first.
-5. The turn lasts 70 seconds (45 or 90 in Settings), or ends when every guesser has it, or ten seconds after **Done**. Then the reveal, and the wearer scores 100 / 150 / 200 for each person who got it.
+5. The turn lasts 70 seconds (45 or 90 in Settings), or ends when every guesser has it, or ten seconds after **Done**. Then the reveal, and the wearer scores 150 / 200 / 250 for each person who got it (100 for an easy word).
 6. Everyone wears the glasses once (twice in Settings; small rooms play at least three turns). Final standings show in the round, any phone can start a rematch without anyone leaving XR, and then the platform's results screen appears.
 
 Rules worth saying out loud: no letters, no numbers.
@@ -32,8 +32,8 @@ Open the printed address, choose **Thin Air** and **Play on this screen**: that 
 **Sandbox** (the real rules and scene in one page, no room; this is also how the demo video is made):
 
 ```sh
-npx vite --config packages/games/thin-air/dev/vite.config.mjs --host 127.0.0.1 --port 4440
-# http://127.0.0.1:4440/?people=2      query options are listed at the top of dev/sandbox.tsx
+npx vite --config packages/games/thin-air/dev/vite.config.mjs --host 127.0.0.1 --port 4400
+# http://127.0.0.1:4400/?people=2      query options are listed at the top of dev/sandbox.tsx
 ```
 
 ## Roster
@@ -46,11 +46,11 @@ The glasses plus 0–8 phones (`players: 1–9`). Tested: rules at 0, 1, 2, 3, 4
 node --import tsx --test packages/games/thin-air/tests/*.test.ts      # ink, matching, word list, bots, rules (24 tests)
 node --import tsx --test tests/thin-air-room.test.ts                   # a turn over real sockets (platform repository)
 PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node packages/games/thin-air/tools/qa-room.mjs --port 4441 --mode solo     # or --mode phones
-PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node packages/games/thin-air/tools/record-demo.mjs --port 4440              # needs the sandbox running
+PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node packages/games/thin-air/tools/record-demo.mjs --port 4400              # needs the sandbox running
 ```
 
 - `tools/drive.mjs`: drives a stand-in headset page (pinch a control, draw strokes, type a guess).
-- `tools/shapes.mjs`: scripted line drawings of sixteen easy words.
+- `tools/shapes.mjs`: scripted line drawings of sixteen simple words and one tricky one (the demo's hot air balloon).
 - `tools/qa-room.mjs`: the browser flows above; screenshots and `report.json` go to `output/xr-prototypes/thin-air/qa-<mode>/`.
 - `tools/record-demo.mjs`: steps the sandbox's clock one video frame at a time and encodes `output/xr-prototypes/thin-air/demo.mp4` with a synthesized soundtrack.
 
@@ -75,7 +75,7 @@ Also not done: a profanity filter on guesses (they show on the TV), physical pho
 
 Under `output/xr-prototypes/thin-air/` in the platform checkout:
 
-- `demo.mp4`: one complete turn, 63 s, 1920×1080, recorded from the sandbox with a stepped clock.
+- `demo.mp4`: one complete turn on a tricky word, 71 s, 1920×1080, recorded from the sandbox with a stepped clock.
 - `qa-solo/`, `qa-phones/`: screenshots and `report.json` of the two browser flows on isolated build `thinair-e` (index hash `d7f52d7c…`): both passed.
 - `dev/`: sandbox screenshots, including the TV at eight phones with 16-character names (1280×720 and 1920×1080) and a phone at 390×844 and 320×568.
 - `sheets/`, `demo-check/`: contact sheets of the above and frames extracted from the finished video.

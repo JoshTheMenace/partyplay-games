@@ -1,11 +1,13 @@
 /**
  * Scripted drawings for QA and the demo: each is a list of strokes, a stroke a colour index and points on the stand-in's
  * view (−1…1, y up). The driver aims the stand-in's pointer along them with the pinch held, so the ink goes through the
- * real pen, held input and rules. Kept to easy words so a viewer can recognise them.
+ * real pen, held input and rules. Kept to words a viewer can recognise from a few lines. `GUESSES` gives the demo a wrong
+ * guess and a near miss for a word; the house's are the default.
  */
 const arc = (cx, cy, rx, ry, from, to, steps = 24) => Array.from({ length: steps + 1 }, (_, i) => { const a = (from + (to - from) * i / steps) * Math.PI / 180; return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
 const line = (...points) => points;
 export const SHAPES = {
+  'hot air balloon': [[2, arc(0, .22, .24, .34, -60, 240, 30)], [1, arc(0, .22, .1, .34, -72, 252, 24)], [2, line([-.12, -.075], [-.06, -.2], [.06, -.2], [.12, -.075])], [0, line([-.06, -.2], [-.05, -.36])], [0, line([.06, -.2], [.05, -.36])], [1, line([-.06, -.36], [.06, -.36], [.05, -.5], [-.05, -.5], [-.06, -.36])], [2, line([-.025, -.2], [0, -.11], [.025, -.2])], [0, [...arc(-.38, .3, .05, .08, 110, 280, 8), ...arc(-.32, .36, .06, .1, 160, 20, 10), ...arc(-.24, .32, .06, .1, 110, -70, 10), [-.39, .22]]]],
   sun: [[1, arc(0, .05, .16, .28, 0, 360, 36)], ...[0, 45, 90, 135, 180, 225, 270, 315].map(a => [1, line([Math.cos(a * Math.PI / 180) * .21, .05 + Math.sin(a * Math.PI / 180) * .37], [Math.cos(a * Math.PI / 180) * .31, .05 + Math.sin(a * Math.PI / 180) * .55])])],
   house: [[3, line([-.22, -.4], [-.22, .1], [.22, .1], [.22, -.4], [-.22, -.4])], [2, line([-.28, .1], [0, .55], [.28, .1])], [1, line([-.05, -.4], [-.05, -.12], [.07, -.12], [.07, -.4])], [4, line([.1, .0], [.18, .0], [.18, -.14], [.1, -.14], [.1, .0])], [2, line([.13, .34], [.13, .56], [.2, .56], [.2, .23])], [0, [...arc(.2, .68, .035, .05, 250, -60, 10), ...arc(.25, .82, .045, .06, 230, -80, 10)]], [4, line([-.42, -.42], [-.36, -.34], [-.32, -.42], [-.27, -.35], [-.22, -.42], [.22, -.42], [.27, -.35], [.32, -.42], [.37, -.34], [.42, -.42])]],
   fish: [[3, [...arc(-.03, 0, .26, .3, 20, 340, 30), [.38, .32], [.38, -.32], ...arc(-.03, 0, .26, .3, 20, 21, 1)]], [0, arc(-.16, .08, .02, .035, 0, 360, 10)], [1, arc(-.02, 0, .08, .2, -60, 60, 10)]],
@@ -23,3 +25,4 @@ export const SHAPES = {
   rainbow: [[2, arc(0, -.2, .34, .7, 0, 180, 26)], [1, arc(0, -.2, .28, .58, 0, 180, 24)], [4, arc(0, -.2, .22, .46, 0, 180, 22)], [3, arc(0, -.2, .16, .34, 0, 180, 20)]],
   key: [[1, arc(-.2, 0, .1, .18, 0, 360, 20)], [1, line([-.1, 0], [.32, 0], [.32, -.14])], [1, line([.2, 0], [.2, -.12])]],
 };
+export const GUESSES = { 'hot air balloon': ['an upside down pear', 'balloon'] };

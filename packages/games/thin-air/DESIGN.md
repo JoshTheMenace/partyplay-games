@@ -9,7 +9,7 @@ A whole evening is one platform round, so the wearer never leaves XR between tur
 | Phase | Glasses | TV | Phones |
 | --- | --- | --- | --- |
 | `handoff` | "Mira, put on the glasses" | Who is up, the scores | Wearer: "you draw". Others: "get ready to guess" |
-| `ready` | "Pinch when you are Mira", then three word cards (easy, medium, tricky). Pinch one | "Mira is choosing…" | Wearer: a "surprise word" button in case a pinch will not register. Others wait |
+| `ready` | "Pinch when you are Mira", then three word cards (medium, tricky, fiendish; or easy, medium, tricky with the Words setting on easy). Pinch one | "Mira is choosing…" | Wearer: a "surprise word" button in case a pinch will not register. Others wait |
 | `live` (70 s) | The word, the clock, the palette, their ribbon | The drawing, letter blanks, clock, guesses, who has it | Type guesses, as many as they like |
 | `paused` | (glasses off or lost) | "Waiting for the glasses", clock frozen | Guessing stays open |
 | `recap` (9 s) | The word, who got it | The word, a turntable of the drawing, points won, the wrong guesses | The word, their points |
@@ -74,7 +74,7 @@ WebAudio only, synthesised at runtime through party-xr's `XrSfx` (`src/audio.ts`
 ## Scoring
 
 - Guesser: 100–500 by time left when they get it, +100 for the first.
-- Wearer: 100 / 150 / 200 (easy / medium / tricky) for every guesser who gets it.
+- Wearer: 100 / 150 / 200 / 250 (easy / medium / tricky / fiendish) for every guesser who gets it.
 - Results rank people. Ties share the win.
 
 ## Computer guessers (`src/bot.ts`)

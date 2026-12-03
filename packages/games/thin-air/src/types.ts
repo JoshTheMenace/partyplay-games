@@ -4,12 +4,13 @@ import type { XrTurnPhase } from '../../../party-xr/src/turns';
 /** Bright only: on additive see-through displays dark ink is invisible. These are the party-xr UI tones, in palette order. */
 export const COLORS = ['#fff6e5', '#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff'] as const;
 export const COLOR_TONES = ['cream', 'sun', 'coral', 'sky', 'lime', 'grape'] as const;
-export const LEVELS = ['Easy', 'Medium', 'Tricky'] as const;
-export const DRAWER_POINTS = [100, 150, 200] as const;
+export const LEVELS = ['Easy', 'Medium', 'Tricky', 'Fiendish'] as const;
+export const DRAWER_POINTS = [100, 150, 200, 250] as const;
 export const GUESS_MAX = 32;
 export const LAST_CALL_MS = 10000;
 
-export type Settings = { seconds: 45 | 70 | 90; laps: 1 | 2; bots: 'auto' | 'off' };
+/** `words`: 'hard' offers medium, tricky and fiendish; 'easy' offers easy, medium and tricky. */
+export type Settings = { seconds: 45 | 70 | 90; laps: 1 | 2; bots: 'auto' | 'off'; words: 'hard' | 'easy' };
 /** The stroke being drawn: its turn, its number within the turn, colour, the index of the first point in `d`, a tail of packed points, and whether the pen is still down. */
 export type Pen = { t: number; k: number; c: number; i: number; d: string; on: boolean };
 /** Held input of the headset seat. Phones hold nothing. */

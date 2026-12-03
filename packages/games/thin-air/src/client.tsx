@@ -19,6 +19,7 @@ export const client: GameClientModule<WireInput, Action, Settings, PublicView, P
   SettingsView: ({ settings, onChange, disabled }) => <div className="ta-settings">
     <label>Drawing time <select value={settings.seconds ?? 70} disabled={disabled} onChange={event => onChange({ ...settings, seconds: Number(event.target.value) as Settings['seconds'] })}><option value={45}>45 seconds</option><option value={70}>70 seconds</option><option value={90}>90 seconds</option></select></label>
     <label>Turns with the glasses <select value={settings.laps ?? 1} disabled={disabled} onChange={event => onChange({ ...settings, laps: Number(event.target.value) as Settings['laps'] })}><option value={1}>Once each</option><option value={2}>Twice each</option></select></label>
+    <label>Words <select value={settings.words ?? 'hard'} disabled={disabled} onChange={event => onChange({ ...settings, words: event.target.value as Settings['words'] })}><option value="hard">Medium, tricky, fiendish</option><option value="easy">Easy, medium, tricky</option></select></label>
     <ToggleRow label="Computer guessers fill a small room" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
   </div>,
   InstructionsView: ({ role }) => role === 'display'

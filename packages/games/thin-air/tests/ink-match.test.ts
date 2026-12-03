@@ -42,11 +42,11 @@ test('simplification keeps ends and corners, drops points on a straight run, and
   for (const short of ['', packPoints([[0, 0, 0]]), packPoints([[0, 0, 0], [1, 1, 1]])]) assert.equal(simplify(short), short);
 });
 
-test('the word list: at least 150 unique drawable words in ten categories and three difficulties', () => {
-  assert(WORDS.length >= 150, String(WORDS.length));
+test('the word list: at least 300 unique drawable words in ten categories and four difficulties', () => {
+  assert(WORDS.length >= 300, String(WORDS.length));
   assert.equal(new Set(WORDS.map(item => item.word)).size, WORDS.length, 'no word twice');
   assert.equal(new Set(WORDS.map(item => item.cat)).size, 10);
-  for (const level of [0, 1, 2]) assert(WORDS.filter(item => item.level === level).length >= 40, `level ${level}`);
+  for (const level of [0, 1, 2, 3]) assert(WORDS.filter(item => item.level === level).length >= 40, `level ${level}`);
   for (const item of WORDS) { assert.match(item.word, /^[a-z]+(?:[ -][a-z]+)*$/, item.word); assert(item.word.length <= 16, item.word); assert.equal(judge(item.word, item, KNOWN), 'correct', item.word); for (const alt of item.alts ?? []) assert.equal(judge(alt, item, KNOWN), 'correct', alt); for (const near of item.near ?? []) assert.equal(judge(near, item, KNOWN), 'close', `${near} for ${item.word}`); }
 });
 test('no listed word is accepted for a different word, except by containing it', () => {

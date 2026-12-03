@@ -14,9 +14,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { launch } from '../../../party-xr/tools/room.mjs';
 import { draw, pinch } from './drive.mjs';
-import { SHAPES } from './shapes.mjs';
+import { GUESSES, SHAPES } from './shapes.mjs';
 
-const { values: args } = parseArgs({ options: { port: { type: 'string', default: '4440' }, out: { type: 'string', default: 'output/xr-prototypes/thin-air' }, seed: { type: 'string', default: '193' }, keep: { type: 'boolean', default: false }, limit: { type: 'string' } } });
+const { values: args } = parseArgs({ options: { port: { type: 'string', default: '4400' }, out: { type: 'string', default: 'output/xr-prototypes/thin-air' }, seed: { type: 'string', default: '71' }, keep: { type: 'boolean', default: false }, limit: { type: 'string' } } });
 const frames = `${args.out}/demo-frames`, STEP = 1000 / 30; rmSync(frames, { recursive: true, force: true }); mkdirSync(frames, { recursive: true });
 const browser = await launch(), context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 // A clock the recorder owns: nothing on the page moves unless a frame is stepped.
@@ -59,18 +59,20 @@ await caption('One person wears the XR glasses. Everyone else holds a phone. The
 await caption(`The glasses ask who is wearing them, so the last artist cannot peek at the next word.`); await wait(900);
 await pinch(page, 'unlock', undefined, wait); await wait(900);
 await caption(`Only ${name(wearer)} sees the three secret words. They never reach the TV or the phones.`); await wait(4200);
-await pinch(page, 'cards', 0, wait); await until(async () => (await view()).phase === 'live', 'the turn');
-const word = (await page.evaluate(() => window.__thinAir.secret())).word, shape = SHAPES[word];
-if (!shape) throw new Error(`No scripted drawing for "${word}": pick another --seed.`);
+// The hardest of the three cards that has a scripted drawing.
+const cards = (await page.evaluate(() => window.__thinAir.secret())).choices.map(card => card.word), pick = cards.findLastIndex(card => SHAPES[card]);
+if (pick < 0) throw new Error(`No scripted drawing for ${cards.join(', ')}: pick another --seed.`);
+await pinch(page, 'cards', pick, wait); await until(async () => (await view()).phase === 'live', 'the turn');
+const word = cards[pick], shape = SHAPES[word], [wrong, near] = GUESSES[word] ?? ['a tent with a hat', 'lighthouse'];
 await caption('Pinch and hold to draw in mid-air. The TV shows the drawing grow, from the artist’s side and from the side.');
 const pen = { wait, step: STEP, speed: .9 };
 await draw(page, shape.slice(0, 2), pen);
 await caption('Phones type guesses. Wrong ones go up on the TV, and float past in the glasses.');
-await type(guesser, 'a tent with a hat'); await draw(page, shape.slice(2, 3), pen);
+await type(guesser, wrong); await draw(page, shape.slice(2, 3), pen);
 await caption('A glance down finds the palette: six bright colours, undo, clear, done.');
 await draw(page, shape.slice(3, 5), pen);
 await caption('A near miss tells only that player. The room just sees that someone is close.');
-await type(guesser, 'lighthouse'); await wait(1300); await draw(page, shape.slice(5, 6), pen);
+await type(guesser, near); await wait(1300); await draw(page, shape.slice(5, 6), pen);
 await caption('Got it! Faster guesses score more, and the artist scores for everyone who gets there.');
 await type(guesser, word); await wait(700); await draw(page, shape.slice(6), pen);
 await until(async () => (await view()).phase === 'recap', 'the reveal');

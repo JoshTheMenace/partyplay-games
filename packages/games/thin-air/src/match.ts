@@ -3,7 +3,7 @@
  * information beyond correct / close / wrong. Pure; only the server calls it.
  */
 import type { Verdict } from './types';
-export type Entry = { word: string; level: 0 | 1 | 2; cat: string; alts?: readonly string[]; near?: readonly string[] };
+export type Entry = { word: string; level: 0 | 1 | 2 | 3; cat: string; alts?: readonly string[]; near?: readonly string[] };
 
 const singular = (token: string) => token.length <= 3 ? token : token.endsWith('ies') ? token.slice(0, -3) + 'y' : /(?:s|x|z|ch|sh)es$/.test(token) ? token.slice(0, -2) : /[^s]s$/.test(token) ? token.slice(0, -1) : token;
 /** Lower case, no accents or punctuation, no leading article, plurals folded. `key` keeps word breaks, `compact` drops them. */

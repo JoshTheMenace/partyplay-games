@@ -48,8 +48,8 @@ test('a room needs exactly one pair of glasses; solo rooms get computer guessers
   assert.deepEqual([1, 2, 3, 4, 8].map(people => new Table(people).pub.roster.filter(seat => seat.bot).length), [3, 2, 1, 0, 0]);
   assert.deepEqual([1, 2, 3, 8].map(people => new Table(people).pub.turns), [3, 4, 3, 8]); assert.equal(new Table(4, { laps: 2 }).pub.turns, 8);
   assert.equal(new Table(3, { bots: 'off' }).pub.roster.length, 3);
-  for (const bad of [{ seconds: 30 }, { laps: 3 }, { bots: 'many' }, { extra: 1 }, []]) assert.throws(() => rules.validateSettings(bad));
-  assert.deepEqual(rules.validateSettings({}), { seconds: 70, laps: 1, bots: 'auto' });
+  for (const bad of [{ seconds: 30 }, { laps: 3 }, { bots: 'many' }, { words: 'rude' }, { extra: 1 }, []]) assert.throws(() => rules.validateSettings(bad));
+  assert.deepEqual(rules.validateSettings({}), { seconds: 70, laps: 1, bots: 'auto', words: 'hard' });
   // The registry contract creates rounds with no lobby choice at all.
   const bare = rules.create({ roomId: 'r', roundId: 'x', seed: 1, nowMs: 0, players: seats(2).map(({ id, name, color }) => ({ id, name, color })) }, rules.validateSettings({}));
   assert.equal(bare.headsetId, 'hs'); assert.deepEqual(rules.outcome(bare).rows.map(row => row.playerId), ['p1', 'p2']);
@@ -61,12 +61,13 @@ test('the three choices and the word reach the headset seat only, until the reve
   // The glasses are on a head, but perhaps still the last wearer's: no words until the new wearer says so.
   assert.equal(table.pub.phase, 'ready'); assert.equal(table.glasses.choices, null); assert.throws(() => table.act('hs', { kind: 'pick', index: 0 }), /Pinch the big button first/);
   assert.throws(() => table.act(table.guessers()[0], { kind: 'here' }), /Only the glasses/); table.act('hs', { kind: 'here' });
-  const choices = table.glasses.choices!; assert.deepEqual(choices.map(choice => choice.level), [0, 1, 2]);
+  const choices = table.glasses.choices!; assert.deepEqual(choices.map(choice => choice.level), [1, 2, 3]);
+  const easy = new Table(3, { words: 'easy' }); easy.hold(); easy.run(1000); easy.act('hs', { kind: 'here' }); assert.deepEqual(easy.glasses.choices!.map(choice => choice.level), [0, 1, 2]);
   for (const { word } of choices) assert(!everything(table).includes(word), `${word} leaked while choosing`);
   assert.equal(table.pub.mask, ''); assert.equal(table.pub.word, undefined);
   table.act('hs', { kind: 'pick', index: 1 }); const word = choices[1].word, wearer = table.pub.wearer!;
   assert.equal(table.glasses.word, word); assert.equal(table.glasses.choices, null);
-  assert.equal(table.pub.mask.replace(/ /g, '').length, word.replace(/ /g, '').length); assert.match(table.pub.mask, /^[_ -]+$/); assert.equal(table.pub.level, 1);
+  assert.equal(table.pub.mask.replace(/ /g, '').length, word.replace(/ /g, '').length); assert.match(table.pub.mask, /^[_ -]+$/); assert.equal(table.pub.level, 2);
   const check = (when: string, except: string[] = []) => { for (const choice of choices) assert(!everything(table, except).includes(choice.word), `${choice.word} leaked ${when}`); };
   check('at the start'); assert.equal(table.seat(wearer).seat, 'phone', 'the wearer’s phone lies on a table: it gets nothing');
   table.stroke(1, squiggle(30)); const [first, second] = table.guessers();
@@ -161,7 +162,7 @@ test('scoring: early and first guessers earn most, the wearer earns per guesser,
   table.run(30000); table.act(b, { kind: 'guess', text: word }); const second = table.seat(b).points!;
   assert(first > second + 100, `${first} then ${second}`); assert(first <= 600 && second >= 100); assert.equal(first % 10, 0);
   assert.equal(table.pub.phase, 'live'); table.run(1000); table.act(c, { kind: 'guess', text: word }); table.run(100);
-  assert.equal(table.pub.phase, 'recap', 'everyone has it'); assert.equal(table.pub.gains![index(wearer)], 600, 'three guessers at the tricky rate');
+  assert.equal(table.pub.phase, 'recap', 'everyone has it'); assert.equal(table.pub.gains![index(wearer)], 750, 'three guessers at the fiendish rate');
   assert.deepEqual(table.pub.scores, table.pub.gains); assert.deepEqual(table.pub.got, [a, b, c]);
   // Nobody gets it: the wearer earns nothing.
   const dud = new Table(2, { bots: 'off', seconds: 45 }); dud.live(); dud.run(46000); assert.equal(dud.pub.phase, 'recap'); assert.deepEqual(dud.pub.scores, [0, 0]);
@@ -213,7 +214,7 @@ test('solo: computer guessers wait for ink, guess wrong first, and their right a
     for (let t = 0; t < 40000 && table.pub.phase === 'live'; t += 500) { table.run(500); if (table.pub.phase === 'live') assert(table.pub.feed.every(item => item.text === undefined || judge(item.text, WORDS.find(entry => entry.word === word)!, KNOWN) === 'wrong'), 'bots do not blurt the word into the feed'); }
     while (table.pub.phase === 'live') table.run(500);
     const view = table.pub; assert.equal(view.phase, 'recap'); assert.equal(view.word, word);
-    wrong += view.wrong!.length; assert.equal(view.gains![0], view.got.length * 100); paid += view.got.length;
+    wrong += view.wrong!.length; assert.equal(view.gains![0], view.got.length * 150); paid += view.got.length;
     assert.deepEqual(rules.outcome(table.state).rows.map(row => row.playerId), ['hs'], 'results list the person, not the bots');
   }
   assert(paid >= 6 && paid <= 34, `bots solved ${paid} of 36`); assert(wrong >= 12, `only ${wrong} wrong guesses`);

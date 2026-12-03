@@ -43,7 +43,7 @@ const rand = (state: State) => { state.random = (Math.imul(state.random, 1664525
 const order = (state: State) => { const ids = state.roster.filter(person => !person.bot).map(person => person.id); return xrTurnOrder(ids, Math.floor(rand(state) * 0x7fffffff) + 1, Math.max(state.settings.laps, Math.ceil(3 / ids.length))); };
 /** A fresh turn: one unused word of each difficulty, an empty sky. */
 function deal(state: State): Turn {
-  const choices = ([0, 1, 2] as const).map(level => {
+  const choices = (state.settings.words === 'easy' ? [0, 1, 2] as const : [1, 2, 3] as const).map(level => {
     const fresh = WORDS.filter(entry => entry.level === level && !state.used.has(entry.word)), pool = fresh.length ? fresh : WORDS.filter(entry => entry.level === level);
     const entry = pool[Math.floor(rand(state) * pool.length)]; state.used.add(entry.word); return entry;
   });
@@ -96,11 +96,12 @@ const whole = (value: unknown, min: number, max: number): value is number => Num
 
 export const rules: GameRules<State, Input, Action, Settings, PublicView, PrivateView> = {
   validateSettings(raw) {
-    const value = record(raw ?? {}, ['seconds', 'laps', 'bots']), seconds = value.seconds ?? 70, laps = value.laps ?? 1, bots = value.bots ?? 'auto';
+    const value = record(raw ?? {}, ['seconds', 'laps', 'bots', 'words']), seconds = value.seconds ?? 70, laps = value.laps ?? 1, bots = value.bots ?? 'auto', words = value.words ?? 'hard';
     if (seconds !== 45 && seconds !== 70 && seconds !== 90) throw new Error('Choose 45, 70 or 90 seconds a turn.');
     if (laps !== 1 && laps !== 2) throw new Error('Everyone wears the glasses once or twice.');
     if (bots !== 'auto' && bots !== 'off') throw new Error('Computer guessers are auto or off.');
-    return { seconds, laps, bots };
+    if (words !== 'hard' && words !== 'easy') throw new Error('Words are hard or easy.');
+    return { seconds, laps, bots, words };
   },
   parseLobbyChoice: raw => parseXrSeat(raw),
   validateStart: players => validateXrStart(players, { minPeople: 0, maxPeople: 8 }),
