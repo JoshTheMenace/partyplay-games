@@ -1,187 +1,251 @@
 /**
- * The maze as a three.js scene, built once and shared by the headset and the TV. About thirty draw calls: instanced walls,
- * posts and hop spots, one floor, one sky, small pooled props. No shadows, unlit or Lambert materials, no per-frame
- * allocation. `update` moves things to match the public view; nothing here decides a rule.
+ * The three.js house, shared by the glasses, the TV and the phones' vent cameras. `createHouse` is everything that stands
+ * still; `createWorld` adds what moves and redraws it from the public view each frame. Nothing here decides anything: it is
+ * a picture of server state. Budget: about forty draw calls and thirty thousand triangles with a full house in view.
  */
-import { BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry, Points, PointsMaterial, Quaternion, RepeatWrapping, SRGBColorSpace, Scene, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
+import { AmbientLight, Color, DynamicDrawUsage, Group, InstancedMesh, Mesh, Object3D, Vector3, type BufferGeometry, type Material } from 'three';
 import type { ResourceScope } from '../../../party-runtime/src/index';
-import { showOnlyTo } from '../../../party-xr/src/client';
-import { DIRS, walled, wallSegments, type Cell, type Maze } from './maze';
-import { CELL, TUNING, WALL_HEIGHT, WALL_THICK, cellCentre, type ScareKind, type View } from './model';
-import { drawSymbol } from './symbols';
+import { XR_LAYERS } from '../../../party-xr/src/client';
+import * as actors from './actors';
+import { KINDS, Mesher, buildCutaway, buildShell, houseMaterials, rgb } from './build';
+import { BOILER, CLOCK, HALOS, Kit, ORRERY, STATUE, dress } from './dressing';
+import { Glow, Sprites, glowMaterial, type FxUniforms } from './fx';
+import { CHASM, EXIT, GREAT_DOOR, NODES, PORTALS, PROP_SPOTS, ROOM, TRAPDOOR, VENTS, crawl, crawlAt, hops, wallSpot, type MachineId, type P3 } from './house';
+import { TUNING, type BooKind, type View } from './model';
 
-const SKY = '#1b1f4b', MAX_WALLS = 128, MAX_FAKE = 24, MAX_SPOTS = 13, ease = (t: number) => t * t * (3 - 2 * t);
-/** Height of a hop target above its square, metres. */
-export const HOP_HEIGHT = 1;
-/** Heading (radians, 0 = −Z, positive = left) of each maze direction. */
-export const DIR_YAW = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
-function texture(scope: ResourceScope, size: number, draw: (context: CanvasRenderingContext2D, size: number) => void) {
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = size; draw(canvas.getContext('2d')!, size);
-  const map = scope.own(new CanvasTexture(canvas)); map.colorSpace = SRGBColorSpace; return map;
+export function createHouse(scope: ResourceScope) {
+  const { shared, materials } = houseMaterials(scope), fx: FxUniforms = { time: { value: 0 }, lamps: { value: 1 } };
+  const mesher = new Mesher(), glow = new Glow(), halos = new Sprites(scope, HALOS, fx), group = new Group();
+  buildShell(mesher); dress(mesher, glow, halos);
+  for (const kind of KINDS) { const geometry = mesher.geometry(kind); if (geometry) group.add(new Mesh(scope.own(geometry), materials[kind])); }
+  const glowing = glowMaterial(scope, fx); group.add(new Mesh(scope.own(glow.geometry()), glowing), halos.mesh);
+  // The cutaway's block, wall tops and ducts: one more mesh, drawn only by the TV's outside camera.
+  const outside = new Mesher(); buildCutaway(outside);
+  const cutaway = new Mesh(scope.own(outside.geometry('plain')!), materials.plain); cutaway.layers.set(XR_LAYERS.outside); group.add(cutaway);
+  return { group, shared, fx, materials, glowing, triangles: mesher.triangles };
 }
-/** A hop or poke the wearer could make: where to aim, and what it does. */
-export type Target = { kind: 'hop' | 'poke'; cell: Cell; point: Vector3 };
+export type House = ReturnType<typeof createHouse>;
 
-export function buildWorld(scope: ResourceScope, scene: Scene, role: 'wearer' | 'room') {
-  scene.background = new Color(SKY); scene.fog = new Fog(SKY, 7, 30);
-  const sun = new HemisphereLight('#dfe4ff', '#4a3a78', 2.5), lamp = new DirectionalLight('#fff0cf', 1.5); lamp.position.set(4, 10, 3); scene.add(sun, lamp);
-  const own = <T extends { dispose(): void }>(item: T) => scope.own(item), lambert = (color: string, extra: object = {}) => own(new MeshLambertMaterial({ color, ...extra })), glow = (color: string, extra: object = {}) => own(new MeshBasicMaterial({ color, fog: false, ...extra }));
-  const tmp = new Object3D(), pivot = new Matrix4(), back = new Matrix4(), spin = new Matrix4(), matrix = new Matrix4(), tint = new Color();
-
-  // Stars: one draw call of depth cue above the walls.
-  const starPositions = new Float32Array(160 * 3); let seed = 7; const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let i = 0; i < 160; i++) { const a = rand() * Math.PI * 2, up = .15 + rand() * .8, r = 45; starPositions.set([Math.cos(a) * Math.cos(up) * r + 7, Math.sin(up) * r, Math.sin(a) * Math.cos(up) * r + 7], i * 3); }
-  const starGeometry = own(new BufferGeometry()); starGeometry.setAttribute('position', new BufferAttribute(starPositions, 3));
-  scene.add(new Points(starGeometry, own(new PointsMaterial({ color: '#fff6e5', size: .28, fog: false }))));
-
-  // Floor: a checker of paving, one quad.
-  const paving = texture(scope, 128, (c, s) => { c.fillStyle = '#2f8f97'; c.fillRect(0, 0, s, s); c.fillStyle = '#28808a'; c.fillRect(0, 0, s / 2, s / 2); c.fillRect(s / 2, s / 2, s / 2, s / 2); c.strokeStyle = 'rgba(5,7,26,.28)'; c.lineWidth = 4; c.strokeRect(0, 0, s / 2, s / 2); c.strokeRect(s / 2, s / 2, s / 2, s / 2); c.strokeRect(s / 2, 0, s / 2, s / 2); c.strokeRect(0, s / 2, s / 2, s / 2); });
-  paving.wrapS = paving.wrapT = RepeatWrapping;
-  const floor = new Mesh(own(new PlaneGeometry(1, 1)), lambert('#ffffff', { map: paving })); floor.rotation.x = -Math.PI / 2; scene.add(floor);
-
-  // Walls: toy-brick panels, one instanced mesh; fake walls are a second one with the same look for the wearer.
-  const bricks = texture(scope, 256, (c, s) => {
-    c.fillStyle = '#8f86e8'; c.fillRect(0, 0, s, s); c.strokeStyle = '#5d55b8'; c.lineWidth = 5;
-    for (let row = 0; row < 6; row++) { const y = row * s / 6; c.strokeRect(-4, y, s + 8, s / 6); for (let x = (row % 2 ? s / 6 : 0); x < s; x += s / 3) { c.beginPath(); c.moveTo(x, y); c.lineTo(x, y + s / 6); c.stroke(); } }
-    c.fillStyle = '#ffd9b8'; c.fillRect(0, 0, s, s * .07); c.fillStyle = '#4a3f9c'; c.fillRect(0, s * .9, s, s * .1);
-  });
-  const wallGeometry = own(new BoxGeometry(CELL - WALL_THICK, WALL_HEIGHT, WALL_THICK)), wallMaterial = lambert('#ffffff', { map: bricks });
-  const walls = new InstancedMesh(wallGeometry, wallMaterial, MAX_WALLS), postGeometry = own(new BoxGeometry(WALL_THICK * 1.5, WALL_HEIGHT + .14, WALL_THICK * 1.5)), posts = new InstancedMesh(postGeometry, lambert('#ffd9b8'), 100);
-  // The room is in on the joke: on the TV a fake wall is see-through pink. The wearer gets ordinary bricks that breathe a little.
-  const fakes = new InstancedMesh(wallGeometry, role === 'room' ? lambert('#ff90ba', { map: bricks, transparent: true, opacity: .62 }) : wallMaterial, MAX_FAKE);
-  walls.frustumCulled = posts.frustumCulled = fakes.frustumCulled = false; scene.add(walls, posts, fakes);
-
-  // Hop spots: a glowing ball at waist height over every square the wearer can reach, with a faint disc under it. Waist
-  // height, not the floor: aiming at the floor a metre away means staring at your feet, hop after hop. Wearer only.
-  const spots = showOnlyTo(new InstancedMesh(own(new CircleGeometry(.42, 24).rotateX(-Math.PI / 2)), glow('#fff6e5', { transparent: true, opacity: .22, depthWrite: false }), MAX_SPOTS), 'wearer'); spots.frustumCulled = false; spots.count = 0;
-  const orbs = showOnlyTo(new InstancedMesh(own(new SphereGeometry(.13, 14, 10)), glow('#fff6e5', { transparent: true, opacity: .85 }), MAX_SPOTS), 'wearer'); orbs.frustumCulled = false; orbs.count = 0;
-  const aim = showOnlyTo(new Mesh(own(new TorusGeometry(.24, .035, 8, 28)), glow('#78d955')), 'wearer'); aim.visible = false;
-  const pokeMark = showOnlyTo(new Mesh(own(new TorusGeometry(.34, .05, 8, 24)), glow('#ffd24a')), 'wearer'); pokeMark.visible = false;
-  scene.add(spots, orbs, aim, pokeMark);
-
-  // Signs with the keyhole shape: one atlas, one material per shape.
-  const signAtlas = texture(scope, 512, (c, s) => { for (let i = 0; i < 4; i++) { const x = i % 2 * s / 2, y = Math.floor(i / 2) * s / 2; c.fillStyle = '#05071a'; c.fillRect(x, y, s / 2, s / 2); c.fillStyle = '#fff6e5'; c.font = `${s * .1}px "Lilita One", sans-serif`; c.textAlign = 'center'; c.fillText('EXIT', x + s / 4, y + s * .12); drawSymbol(c, i, x + s * .08, y + s * .15, s * .34); } });
-  const signMaterials = [0, 1, 2, 3].map(i => { const map = own(signAtlas.clone()); map.repeat.set(.5, .5); map.offset.set(i % 2 * .5, .5 - Math.floor(i / 2) * .5); map.needsUpdate = true; return glow('#ffffff', { map }); });
-  const doorGeometry = own(new BoxGeometry(1.1, 1.9, .12)), frameGeometry = own(new BoxGeometry(1.4, .2, .2)), signGeometry = own(new PlaneGeometry(.8, .8)), doorMaterial = lambert('#3fae5a'), frameMaterial = lambert('#ffd24a');
-  function door() {
-    const group = new Group(), slab = new Mesh(doorGeometry, doorMaterial), lintel = new Mesh(frameGeometry, frameMaterial), sign = new Mesh(signGeometry, signMaterials[0]);
-    slab.position.set(0, .95, -CELL / 2 + .22); lintel.position.set(0, 2, -CELL / 2 + .24); sign.position.set(0, 1.25, -CELL / 2 + .29); group.add(slab, lintel, sign); group.visible = false; scene.add(group);
-    return { group, sign };
+type Rgb = readonly [number, number, number];
+type Built = { lit: { geometry: BufferGeometry; material: Material }[]; glow: BufferGeometry | null };
+/** Many copies of one model: a lit mesh that may be tinted per copy, and its unlit face or eyes. */
+class Flock {
+  readonly meshes: InstancedMesh[] = [];
+  constructor(parent: Group, built: Built, glowing: Material, capacity: number, tinted = false) {
+    for (const part of built.lit) this.meshes.push(new InstancedMesh(part.geometry, part.material, capacity)); if (built.glow) this.meshes.push(new InstancedMesh(built.glow, glowing, capacity));
+    for (const mesh of this.meshes) { mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; parent.add(mesh); }
+    if (tinted) this.meshes[0].setColorAt(0, WHITE);
   }
-  const exitDoor = door(), decoys = [door(), door()];
-  /** Stand a door against a wall of its cell (a free side if it has none) with the given keyhole. */
-  function placeDoor(item: ReturnType<typeof door>, maze: Maze, cx: number, cy: number, symbol: number) {
-    const wall = [0, 1, 2, 3].find(dir => walled(maze, [cx, cy], dir)) ?? 0, [x, z] = cellCentre(cx, cy);
-    item.group.position.set(x, 0, z); item.group.rotation.y = DIR_YAW[wall]; item.sign.material = signMaterials[symbol % 4]; item.group.visible = true;
+  put(index: number, object: Object3D, tint?: Color) { object.updateMatrix(); for (const mesh of this.meshes) mesh.setMatrixAt(index, object.matrix); if (tint) this.meshes[0].setColorAt(index, tint); }
+  commit(count: number) { for (const mesh of this.meshes) { mesh.count = count; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } }
+}
+/** Who is looking, for the things that depend on it. Vectors are in world space and only read. */
+export type Who = {
+  /** The wearer's head and heading, or null before any pose has arrived. */
+  head: Vector3 | null; yaw: number;
+  /** Where the glove rests and which way it points; null hides it. */
+  hand: Vector3 | null; aim: Vector3 | null;
+  /** The hand the lantern hangs from, when it is tracked. */
+  lamp: Vector3 | null;
+  /** The hop spot being aimed at, or -1. */
+  target: number;
+  /** Show what the lantern would reveal everywhere: phones, and the TV when it is allowed to know. */
+  reveal: boolean;
+};
+const WHITE = new Color(1, 1, 1), FAKE = new Color(.22, 1.25, .28), CYAN = new Color(.6, 1, 1.1), GOLD = new Color(1.3, 1, .4), UP = new Vector3(0, 1, 0);
+const S_LAMP: Rgb = [1, .72, .38], S_GOLD: Rgb = [1, .78, .3], S_FAKE: Rgb = [.12, 1, .22], S_CYAN: Rgb = [.4, .9, 1], S_EYE: Rgb = [1, .95, .4], S_STAR: Rgb = [1, .92, .5], S_FLASH: Rgb = [1, .97, .85], S_EMBER: Rgb = [1, .3, .15], S_STEAM: Rgb = [.8, .78, .74], S_MOTE: Rgb = [.4, 1, .55];
+/** How close the lantern must be to a fake or a trap to show it up. */
+export const LANTERN_REACH = 4.6;
+const SPRITES = 160, ease = (t: number) => t * t * (3 - 2 * t);
+
+export function createWorld(scope: ResourceScope) {
+  const house = createHouse(scope), { group, materials, glowing, fx, shared } = house;
+  // Only the shared avatar on the TV is a lit material; everything of ours carries its own light.
+  group.add(new AmbientLight('#ffffff', 2.4));
+  const kit = (draw: (k: Kit) => void): Built => {
+    const mesher = new Mesher(), glow = new Glow(); draw(new Kit(mesher, glow));
+    return { lit: KINDS.flatMap(kind => { const geometry = mesher.geometry(kind); return geometry ? [{ geometry: scope.own(geometry), material: materials[kind] }] : []; }), glow: glow.empty ? null : scope.own(glow.geometry()) };
+  };
+  const solid = (built: Built) => { const model = new Group(); for (const part of built.lit) model.add(new Mesh(part.geometry, part.material)); if (built.glow) model.add(new Mesh(built.glow, glowing)); model.rotation.order = 'YXZ'; group.add(model); return model; };
+  const flock = (draw: (k: Kit) => void, capacity: number, tinted = false) => new Flock(group, kit(draw), glowing, capacity, tinted);
+  /** Hang a model built in place from a pivot, so turning the pivot swings it. */
+  const hinge = (model: Object3D, x: number, y: number, z: number) => { const pivot = new Group(); pivot.position.set(x, y, z); model.position.set(-x, -y, -z); pivot.add(model); group.add(pivot); return pivot; };
+
+  // The four machines and the Great Door.
+  const lib = PORTALS[3].a, libYaw = Math.atan2(lib.nx, lib.nz), libSide = -Math.sin(libYaw) < 0 ? 1 : -1;
+  const bookcase = hinge(solid(kit(k => actors.bookcase(k.at('library', lib.x, lib.z, libYaw)))), lib.x + Math.cos(libYaw) * libSide * .81, 0, lib.z - Math.sin(libYaw) * libSide * .81);
+  const out = PORTALS[GREAT_DOOR].a, outYaw = Math.atan2(out.nx, out.nz);
+  const leaves = [-1, 1].map(side => hinge(solid(kit(k => actors.doorLeaf(k.at('gap', out.x, out.z, outYaw), side))), out.x + Math.cos(outYaw) * side * 1.15, 0, out.z - Math.sin(outYaw) * side * 1.15));
+  const bridge = hinge(solid(kit(k => actors.bridge(k.at('gap', (CHASM.x0 + CHASM.x1) / 2, CHASM.z), CHASM.x1 - CHASM.x0 + .16))), CHASM.x0 - .08, 0, CHASM.z);
+  const hatchWidth = (TRAPDOOR.x1 - TRAPDOOR.x0) / 2, hatchZ = (TRAPDOOR.z0 + TRAPDOOR.z1) / 2;
+  const hatches = [-1, 1].map(side => hinge(solid(kit(k => actors.hatch(k.at('gallery', side < 0 ? TRAPDOOR.x0 + hatchWidth / 2 : TRAPDOOR.x1 - hatchWidth / 2, hatchZ), hatchWidth - .01, TRAPDOOR.z1 - TRAPDOOR.z0 - .03))), side < 0 ? TRAPDOOR.x0 : TRAPDOOR.x1, 0, hatchZ));
+  // The rotunda's shutter: a curved door on a rail that runs right round the room.
+  const curved = new Mesher(), teal = rgb('#4a7a84'), brass = rgb('#d0a850');
+  for (let i = 0; i < 8; i++) for (const [r, facing] of [[2.76, -1], [2.82, 1]]) {
+    const a0 = (-19 + i * 4.75) * Math.PI / 180, a1 = a0 + 4.75 * Math.PI / 180, mid = (a0 + a1) / 2, n: P3 = [Math.cos(mid) * facing, 0, Math.sin(mid) * facing], at = (a: number, y: number, radius = r): P3 => [STATUE[0] + Math.cos(a) * radius, y, STATUE[1] + Math.sin(a) * radius];
+    curved.quad('wood', [at(a0, .06), at(a1, .06), at(a1, 2.52), at(a0, 2.52)], n, [[i / 2, 0], [(i + 1) / 2, 0], [(i + 1) / 2, 2.6], [i / 2, 2.6]], teal, ['rotunda']);
+    for (const y of [.4, 2.1]) curved.quad('plain', [at(a0, y, r + facing * .012), at(a1, y, r + facing * .012), at(a1, y + .12, r + facing * .012), at(a0, y + .12, r + facing * .012)], n, [[0, 0], [0, 0], [0, 0], [0, 0]], brass, ['rotunda']);
   }
+  const shutterModel = new Group(); shutterModel.add(new Mesh(scope.own(curved.geometry('wood')!), materials.wood), new Mesh(scope.own(curved.geometry('plain')!), materials.plain));
+  const shutter = hinge(shutterModel, STATUE[0], 0, STATUE[1]);
 
-  // The key: a gold loop and shaft that bob and turn, glowing through the dark.
-  const gold = glow('#ffd24a'), key = new Group(), keySign = new Mesh(own(new PlaneGeometry(.42, .42)), signMaterials[0]);
-  const loop = new Mesh(own(new TorusGeometry(.16, .05, 8, 20)), gold), shaft = new Mesh(own(new BoxGeometry(.08, .42, .08)), gold), tooth = new Mesh(own(new BoxGeometry(.18, .08, .08)), gold);
-  loop.position.y = .3; shaft.position.y = -.05; tooth.position.set(.09, -.2, 0); keySign.position.y = .78; key.add(loop, shaft, tooth, keySign); key.visible = false; scene.add(key);
+  const gremlins = flock(actors.gremlin, 9, true), flaps = flock(actors.flap, VENTS.length), cogs = flock(actors.cog, 24, true), wisps = flock(k => k.lit([.55, 1.05, 1.2], 0, 0, 0, .085), NODES.length, true);
+  const goos = flock(actors.goo, 16), crates = flock(actors.crate, 9), lumps = flock(actors.lump, 9), webs = flock(actors.web, 9), bugs = flock(actors.bug, 9);
+  const puppet = solid(kit(actors.puppet)), ghost = solid(kit(actors.ghost)), spider = solid(kit(actors.spider)), glove = solid(kit(actors.glove)), spring = solid(kit(actors.spring)), lantern = solid(kit(actors.lantern));
+  // The wearer, for everyone who is not behind their eyes: the TV's cutaway and the phones' vent cameras.
+  const figure = [solid(kit(actors.wearerHead)), solid(kit(actors.wearerBody))]; for (const part of figure) part.traverse(item => item.layers.set(XR_LAYERS.outside)); glove.scale.setScalar(.75);
+  const clock = wallSpot(ROOM.foyer, CLOCK.at), pendulum = solid(kit(actors.pendulum)), orrery = solid(kit(actors.orrery));
+  pendulum.position.set(clock.x + clock.nx * .47, 1.26, clock.z + clock.nz * .47); orrery.position.set(ORRERY[0], ORRERY[1], ORRERY[2]); glove.rotation.order = spring.rotation.order = 'XYZ';
+  const sprites = new Sprites(scope, SPRITES, fx), beacons = new Sprites(scope, 12, fx); beacons.mesh.layers.set(XR_LAYERS.outside); group.add(sprites.mesh, beacons.mesh);
 
-  // Pooled trap props.
-  const slimeGeometry = own(new CircleGeometry(.62, 20).rotateX(-Math.PI / 2)), slimeMaterial = glow('#78d955', { transparent: true, opacity: .85, fog: true }), slimes = Array.from({ length: 8 }, () => { const mesh = new Mesh(slimeGeometry, slimeMaterial); mesh.visible = false; mesh.position.y = .03; scene.add(mesh); return mesh; });
-  const boxGeometry = own(new BoxGeometry(.42, .42, .42)), ribbonGeometry = own(new BoxGeometry(.46, .1, .46)), boxMaterial = lambert('#b58aff'), ribbonMaterial = lambert('#ffd24a');
-  const boxes = Array.from({ length: 8 }, () => { const group = new Group(); const body = new Mesh(boxGeometry, boxMaterial), ribbon = new Mesh(ribbonGeometry, ribbonMaterial); body.position.y = .21; ribbon.position.y = .21; group.add(body, ribbon); group.visible = false; scene.add(group); return group; });
+  const dummy = new Object3D(), at = { x: 0, y: 0, z: 0, yaw: 0 }, lamp = new Vector3(), target = new Vector3(), tones = new Map<string, { color: Color; rgb: Rgb }>(), flapOpen = VENTS.map(() => 0), flapWant = VENTS.map(() => 0);
+  const tone = (hex: string) => { let found = tones.get(hex); if (!found) { const color = new Color(hex); tones.set(hex, found = { color, rgb: [color.r, color.g, color.b] }); } return found; };
+  dummy.rotation.order = 'YXZ';
+  let dark = 0, reachKey = 0, reach: number[] = [], sprite = 0, lamplit = false, reveal = false;
+  /** The lantern shows up what is on this hop spot: a fake cog's wobble, the eyes inside a boo trap. */
+  const lit = (node: number) => reveal || lamplit && Math.hypot(NODES[node].x - lamp.x, NODES[node].z - lamp.z) < LANTERN_REACH;
+  const spark = (x: number, y: number, z: number, size: number, color: Rgb, gain = 1, flicker = 0) => { if (sprite < SPRITES) sprites.set(sprite++, x, y, z, size, color, gain, flicker); };
 
-  // The three scares, built once and shown one at a time. Googly eyes on everything.
-  const cream = lambert('#fff6e5'), coral = lambert('#ff5748'), ink = own(new MeshBasicMaterial({ color: '#05071a' })), yellow = lambert('#ffd24a'), orange = lambert('#ffa260'), sheet = lambert('#f4f1ff', { emissive: '#8a86c8' });
-  const ball = own(new SphereGeometry(1, 16, 12)), cone = own(new ConeGeometry(1, 1, 14)), cylinder = own(new CylinderGeometry(1, 1, 1, 12));
-  const part = (geometry: BufferGeometry, material: MeshLambertMaterial | MeshBasicMaterial, x: number, y: number, z: number, sx: number, sy = sx, sz = sx) => { const mesh = new Mesh(geometry, material); mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); return mesh; };
-  const eyes = (y: number, z: number, gap: number, size: number) => [-1, 1].flatMap(side => [part(ball, cream, side * gap, y, z, size), part(ball, ink, side * gap, y, z + size * .7, size * .45)]);
-  const jack = new Group(), spring = part(cylinder, yellow, 0, .55, 0, .05, 1, .05); jack.add(part(boxGeometry, coral, 0, .21, 0, 1.3), spring, part(ball, cream, 0, 1.3, 0, .27), part(cone, coral, 0, 1.72, 0, .2, .45, .2), part(ball, coral, 0, 1.27, .26, .07), ...eyes(1.38, .2, .11, .08));
-  const chicken = new Group(); chicken.add(part(ball, yellow, 0, .85, 0, .3, .62, .3), part(ball, yellow, 0, 1.6, 0, .22), part(cone, orange, 0, 1.56, .28, .09, .26, .09), part(ball, coral, 0, 1.84, 0, .09, .12, .14), ...eyes(1.68, .16, .1, .075)); chicken.children[2].rotation.x = Math.PI / 2;
-  const ghost = new Group(), shroud = new Mesh(own(new LatheGeometry([new Vector2(0, 1.9), new Vector2(.32, 1.78), new Vector2(.44, 1.4), new Vector2(.46, .7), new Vector2(.58, .25), new Vector2(.5, .12)], 16)), sheet); ghost.add(shroud, ...eyes(1.5, .36, .15, .09), part(ball, ink, 0, 1.22, .42, .09, .13, .05));
-  const actors: Record<ScareKind, Group> = { jack, chicken, ghost }; for (const actor of Object.values(actors)) { actor.visible = false; scene.add(actor); }
-  scope.defer(() => scene.clear());
+  function update(view: View, now: number, dt: number, who: Who) {
+    const time = (now % 3600000) / 1000, head = who.head, sprung = view.sprung, since = sprung ? now - sprung.at : Infinity, machines = view.machines; sprite = 0; let beacon = 0, n = 0;
+    // Mood: lights out, the stutter when something springs, and the red pulse once the house is awake.
+    dark += ((now < view.darkUntil ? 1 : 0) - dark) * Math.min(1, dt * 5);
+    const stutter = since < 550 && Math.sin(since * .07) < 0 ? .4 : 1, alarm = view.awake ? .5 + .5 * Math.sin(time * 3.2) : 0;
+    fx.time.value = time; shared.house.value = (1 - dark * .9) * stutter; fx.lamps.value = (1 - dark * .96) * stutter; shared.mood.value.setRGB(1 + alarm * .22, 1 - alarm * .3, 1 - alarm * .34);
+    for (const part of figure) { part.visible = !!head; if (head) { part.position.copy(head); part.rotation.y = who.yaw; } }
+    if (head) {
+      figure[1].scale.y = Math.max(.5, Math.min(1.25, (head.y - NODES[view.wearer.node].y) / 1.6));
+      if (who.lamp) lamp.copy(who.lamp); else lamp.set(-.3, -.32, -.5).applyAxisAngle(UP, who.yaw).add(head);
+      shared.lantern.value.set(lamp.x, lamp.y - .2, lamp.z); lantern.visible = true; lantern.position.copy(lamp); lantern.rotation.z = Math.sin(time * 2.1) * .06; spark(lamp.x, lamp.y - .21, lamp.z, .5, S_LAMP, .5, .2);
+    } else { shared.lantern.value.set(0, -80, 0); lantern.visible = false; }
+    lamplit = !!head; reveal = who.reveal;
 
-  let rev = -1, fakeKey = '', twisting = false, sprungId = -1, segments: [number, number, boolean][] = [];
-  const sprungAt = new Vector3();
-  const centre = new Vector3(), look = new Vector3(), flat = new Quaternion(), UP = new Vector3(0, 1, 0), view0 = new Vector3();
-  const place = (x: number, y: number, horizontal: boolean) => { tmp.position.set((x + (horizontal ? .5 : 0)) * CELL, WALL_HEIGHT / 2, (y + (horizontal ? 0 : .5)) * CELL); tmp.rotation.set(0, horizontal ? 0 : Math.PI / 2, 0); tmp.scale.set(1, 1, 1); tmp.updateMatrix(); return tmp.matrix; };
-  function layWalls(view: View, turning: number) {
-    const block = view.twist;
-    if (block) { centre.set((block.bx + block.size / 2) * CELL, 0, (block.by + block.size / 2) * CELL); pivot.makeTranslation(centre.x, 0, centre.z); back.makeTranslation(-centre.x, 0, -centre.z); spin.makeRotationY(turning).premultiply(pivot).multiply(back); }
-    segments.forEach(([x, y, horizontal], index) => {
-      const inBlock = !!block && x >= block.bx && y >= block.by && x + (horizontal ? 1 : 0) <= block.bx + block.size && y + (horizontal ? 0 : 1) <= block.by + block.size;
-      matrix.copy(place(x, y, horizontal)); if (inBlock) matrix.premultiply(spin); walls.setMatrixAt(index, matrix);
-    });
-    walls.instanceMatrix.needsUpdate = true;
+    // Machines swing over `machineMs` from the moment the server says they moved.
+    const swing = (id: MachineId, on: boolean) => { const moved = view.moved[id], p = moved ? ease(Math.min(1, Math.max(0, (now - moved) / TUNING.machineMs))) : 1; return on ? p : 1 - p; };
+    bookcase.rotation.y = swing('bookcase', machines.bookcase === 1) * libSide * 1.5; bridge.rotation.z = swing('bridge', machines.bridge === 0) * 1.32;
+    const drop = swing('trap', machines.trap === 1) * 1.45; hatches[0].rotation.z = -drop; hatches[1].rotation.z = drop;
+    const from = view.moved.drum ? view.drumFrom : machines.drum; shutter.rotation.y = -(from + ((machines.drum - from + 4) % 4) * swing('drum', true)) * Math.PI / 2;
+    const open = view.openAt ? ease(Math.min(1, (now - view.openAt) / TUNING.openMs)) : 0; leaves[0].rotation.y = open * 1.7; leaves[1].rotation.y = -open * 1.7;
+
+    // Cogs: the real ones, the fakes (given away by lantern light), and the ones already in the Great Door.
+    const cogAt = (x: number, y: number, z: number, fake: boolean, turn: number) => { dummy.position.set(x, y + Math.sin(time * 2 + turn) * .05, z); dummy.rotation.set(0, time * 1.5 + turn, fake ? Math.sin(time * 9) * .35 : 0); dummy.scale.setScalar(1); cogs.put(n++, dummy, fake ? FAKE : WHITE); spark(x, y, z, fake ? .85 : .7, fake ? S_FAKE : S_GOLD, fake ? .5 : .3); };
+    for (const node of view.cogs) cogAt(NODES[node].x, NODES[node].y + 1.25, NODES[node].z, false, node);
+    for (const trap of view.traps) if (trap.kind === 'decoy') cogAt(NODES[trap.node].x, NODES[trap.node].y + 1.25, NODES[trap.node].z, lit(trap.node), trap.node + 2);
+    for (let i = 0; i < Math.min(3, view.wearer.cogs); i++) { const along = (i - 1) * .6; dummy.position.set(out.x + Math.cos(outYaw) * along + out.nx * .46, 3.34, out.z - Math.sin(outYaw) * along + out.nz * .46); dummy.rotation.set(0, outYaw, time * (i % 2 ? -1 : 1)); dummy.scale.setScalar(.85); cogs.put(n++, dummy, WHITE); }
+    cogs.commit(n);
+
+    // Wisps: where the wearer may blink to.
+    const sticky = now < view.wearer.gooUntil, key = view.turn.phase === 'live' ? 1 + view.wearer.node + 64 * (machines.bookcase + 2 * machines.bridge + 4 * machines.drum + 16 * machines.trap + (sticky ? 32 : 0)) : 0;
+    if (key !== reachKey) { reachKey = key; reach = key ? hops(view.wearer.node, machines, sticky ? 1 : 2) : []; }
+    n = 0;
+    for (const node of reach) {
+      const spot = NODES[node], on = node === who.target, leave = node === EXIT && view.awake, y = spot.y + 1.05 + Math.sin(time * 2.4 + node) * .04;
+      dummy.position.set(spot.x, y, spot.z); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(on ? 1.7 : 1); wisps.put(n++, dummy, leave ? GOLD : on ? WHITE : CYAN); spark(spot.x, y, spot.z, on ? .8 : .5, leave ? S_GOLD : S_CYAN, on ? .7 : .4, .15);
+    }
+    wisps.commit(n);
+
+    // Traps as they wait, and the one that has just sprung.
+    let gooCount = 0, crateCount = 0, lumpCount = 0, webCount = 0;
+    const prop = (kind: BooKind, node: number, shake: number) => { const spot = PROP_SPOTS[node], room = ROOM[NODES[node].room]; dummy.position.set(spot[0], kind === 'spider' ? room.y + room.h : room.y, spot[1]); dummy.rotation.set(0, node * 1.3, shake); dummy.scale.setScalar(1); if (kind === 'crate') crates.put(crateCount++, dummy); else if (kind === 'sheet') lumps.put(lumpCount++, dummy); else webs.put(webCount++, dummy); };
+    for (const trap of view.traps) {
+      const spot = NODES[trap.node];
+      if (trap.kind === 'goo') { dummy.position.set(spot.x, spot.y, spot.z); dummy.rotation.set(0, trap.id, 0); dummy.scale.set(1, 1 + Math.sin(time * 3 + trap.id) * .25, 1); goos.put(gooCount++, dummy); }
+      else if (trap.kind === 'boo' && trap.boo) {
+        const close = !!head && Math.hypot(spot.x - head.x, spot.z - head.z) < 3.4, room = ROOM[spot.room], place = PROP_SPOTS[trap.node];
+        prop(trap.boo, trap.node, close && Math.sin(time * 1.9 + trap.id) > .72 ? Math.sin(time * 31) * .035 : 0);
+        // In lantern light, something inside looks back.
+        if (lit(trap.node)) { const y = trap.boo === 'spider' ? room.y + room.h - .24 : room.y + (trap.boo === 'crate' ? .61 : .5); spark(place[0] - .06, y, place[1], .09, S_EYE, 1, .9); spark(place[0] + .06, y, place[1], .09, S_EYE, 1, .9); }
+      }
+    }
+    puppet.visible = ghost.visible = spider.visible = false;
+    if (sprung && since < TUNING.scareShowMs && (sprung.kind === 'crate' || sprung.kind === 'sheet' || sprung.kind === 'spider')) {
+      // A quarter second of rattle, then out it comes, facing the wearer; near the end it sinks back.
+      prop(sprung.kind, sprung.node, since < 250 ? Math.sin(since * .09) * .09 : 0);
+      const t = (since - 250) / 1000, life = (TUNING.scareShowMs - 250) / 1000;
+      if (t > 0) {
+        const place = PROP_SPOTS[sprung.node], node = NODES[sprung.node], room = ROOM[node.room], up = (1 - Math.exp(-t * 9) * Math.cos(t * 20)) * Math.min(1, (life - t) / .35), face = Math.atan2((head ? head.x : node.x) - place[0], (head ? head.z : node.z) - place[1]), wobble = Math.sin(t * 13) * .14 * Math.exp(-t * 1.2);
+        const actor = sprung.kind === 'crate' ? puppet : sprung.kind === 'sheet' ? ghost : spider; actor.visible = true; actor.scale.setScalar(1);
+        if (sprung.kind === 'crate') { actor.position.set(place[0], room.y + .3 - (1 - up) * 1.35, place[1]); actor.rotation.set(.28 * up, face, wobble); }
+        else if (sprung.kind === 'sheet') { const drift = Math.min(1, t) * .4; actor.position.set(place[0] + Math.sin(face) * drift, room.y, place[1] + Math.cos(face) * drift); actor.rotation.set(.12 * up, face, wobble * 1.4); actor.scale.set(1 + wobble * .3, Math.max(.02, up) * 1.18, 1 + wobble * .3); }
+        else { const top = room.y + room.h, low = room.y + 1.5; actor.position.set(node.x + (place[0] - node.x) * .6 + Math.sin(t * 3) * .06, top - (top - low) * up, node.z + (place[1] - node.z) * .6); actor.rotation.set(0, face + wobble, wobble); }
+        if (t < .3) spark(actor.position.x, room.y + 1.3, actor.position.z, 3 * (1 - t / .3), S_FLASH, .8);
+      }
+    }
+    goos.commit(gooCount); crates.commit(crateCount); lumps.commit(lumpCount); webs.commit(webCount);
+
+    // Gremlins: running the ducts, lurking behind a grille, hanging out of it, pouncing, or seeing stars.
+    n = 0; flapWant.fill(0);
+    for (const gremlin of view.gremlins) {
+      const colour = tone(gremlin.color), vent = VENTS[gremlin.vent], order = n;
+      if (now < gremlin.arriveAt) {
+        crawlAt(crawl(gremlin.from, gremlin.vent), (now - gremlin.leftAt) / Math.max(1, gremlin.arriveAt - gremlin.leftAt), at);
+        dummy.position.set(at.x, at.y + Math.abs(Math.sin(time * 16 + order)) * .06, at.z); dummy.rotation.set(0, at.yaw, Math.sin(time * 18) * .12); dummy.scale.setScalar(1.5);
+        // The grille rattles just before it arrives.
+        if (gremlin.arriveAt - now < 350) flapWant[gremlin.vent] = Math.max(flapWant[gremlin.vent], .12 + Math.sin(time * 40) * .1);
+      } else {
+        const dazed = now < gremlin.dazedUntil, peek = now < gremlin.peekUntil, pounce = sprung && sprung.kind === 'pounce' && sprung.by === gremlin.id && since < 1500 ? since / 1000 : -1;
+        const lunge = pounce < 0 ? 0 : pounce < .12 ? pounce / .12 : pounce < .8 ? 1 : Math.max(0, 1 - (pounce - .8) / .5), forth = pounce >= 0 ? .15 + lunge : dazed ? .3 : peek ? .2 + Math.sin(time * 5 + order) * .03 : -.4;
+        // A pounce goes for the wearer's face, not straight out of the wall, and pulls up short of it.
+        let dx = vent.nx, dz = vent.nz, out = forth, drop = lunge * .15;
+        if (lunge > 0 && head) {
+          const hx = head.x - vent.x, hz = head.z - vent.z, d = Math.hypot(hx, hz) || 1, k = lunge * .85, mx = vent.nx * (1 - k) + hx / d * k, mz = vent.nz * (1 - k) + hz / d * k, m = Math.hypot(mx, mz) || 1;
+          dx = mx / m; dz = mz / m; out = .15 + lunge * Math.min(1.7, Math.max(.7, d - .85)); drop = lunge * Math.max(.15, (vent.y - head.y + .12) * .7);
+        }
+        // Never back into the wall it came out of.
+        const clear = Math.max(0, Math.min(out, .42) - (dx * vent.nx + dz * vent.nz) * out);
+        dummy.position.set(vent.x + dx * out + vent.nx * clear, vent.y - (dazed ? .14 : 0) + (peek ? Math.sin(time * 7 + order) * .02 : 0) - drop, vent.z + dz * out + vent.nz * clear);
+        dummy.rotation.set(dazed ? .5 : lunge * -.2, Math.atan2(dx, dz), dazed ? Math.sin(time * 3 + order) * .5 : peek ? Math.sin(time * 6 + order) * .15 : pounce > .12 ? Math.sin(pounce * 30) * .12 * lunge : 0); dummy.scale.setScalar(1 + lunge * .9);
+        if (dazed || peek || pounce >= 0) flapWant[gremlin.vent] = 1;
+        // Otherwise all that shows is a pair of eyes between the slats, blinking now and then.
+        else if (Math.sin(time * .9 + order * 2.1) > -.93) for (const side of [-.07, .07]) spark(vent.x + vent.nx * .09 + vent.nz * side, vent.y + .03, vent.z + vent.nz * .09 - vent.nx * side, .08, S_EYE, 1);
+        if (dazed) for (let star = 0; star < 3; star++) spark(dummy.position.x + Math.cos(time * 5 + star * 2.1) * .3, vent.y + .28, dummy.position.z + Math.sin(time * 5 + star * 2.1) * .3, .16, S_STAR, 1);
+      }
+      gremlins.put(n++, dummy, colour.color);
+      if (beacon < 11) beacons.set(beacon++, dummy.position.x, dummy.position.y + .1, dummy.position.z, 1.7, colour.rgb, .4);
+    }
+    gremlins.commit(n);
+    for (let i = 0; i < VENTS.length; i++) {
+      const vent = VENTS[i]; flapOpen[i] += (flapWant[i] - flapOpen[i]) * Math.min(1, dt * 16);
+      dummy.position.set(vent.x + vent.nx * .05, vent.y + .25, vent.z + vent.nz * .05); dummy.rotation.set(-flapOpen[i] * 1.9, Math.atan2(vent.nx, vent.nz), 0); dummy.scale.setScalar(1); flaps.put(i, dummy);
+    }
+    flaps.commit(VENTS.length);
+
+    n = 0;
+    for (const bug of view.bugs) {
+      const flipped = bug.flippedAt > 0, caught = !!sprung && sprung.kind === 'bug' && sprung.by === bug.by && since < 1200;
+      dummy.position.set(bug.x, bug.y + (flipped ? .38 : Math.abs(Math.sin(time * 22)) * .03) + (caught ? .25 : 0), bug.z); dummy.rotation.set(caught ? -.9 : 0, bug.yaw, flipped ? Math.PI + Math.sin(time * 20) * .15 : Math.sin(time * 22) * .06); dummy.scale.setScalar(1); bugs.put(n++, dummy);
+      spark(bug.x, bug.y + .3, bug.z, .5, S_EMBER, .25, .5);
+    }
+    bugs.commit(n);
+
+    // The glove: at rest in the hand, or out on its spring and back.
+    const bonk = view.bonk, punch = bonk ? now - bonk.at : Infinity;
+    if (who.hand && who.aim) {
+      glove.visible = true;
+      if (bonk && punch < 460) {
+        const p = punch / 460, reachOut = p < .3 ? ease(p / .3) : 1 - ease((p - .3) / .7);
+        target.set(bonk.x, bonk.y, bonk.z); glove.position.lerpVectors(who.hand, target, reachOut * .92); glove.lookAt(target);
+        spring.visible = true; spring.position.copy(who.hand); spring.lookAt(glove.position); spring.scale.set(1, 1, Math.max(.05, who.hand.distanceTo(glove.position)));
+      } else { glove.position.copy(who.hand); glove.lookAt(target.copy(who.hand).add(who.aim)); spring.visible = false; }
+    } else glove.visible = spring.visible = false;
+    if (bonk && bonk.hit !== 'nothing' && punch > 130 && punch < 560) {
+      const p = (punch - 130) / 430; spark(bonk.x, bonk.y, bonk.z, 1.2 * (1 - p), S_FLASH, .7 * (1 - p));
+      for (let star = 0; star < 6; star++) spark(bonk.x + Math.cos(star * 1.047 + bonk.id) * p * .55, bonk.y + Math.sin(star * 1.047 + bonk.id) * p * .55, bonk.z, .22 * (1 - p) + .05, S_STAR, 1 - p);
+    }
+
+    // Things that move whether or not anyone is playing.
+    pendulum.rotation.set(0, Math.atan2(clock.nx, clock.nz), Math.sin(time * 3.1) * .3); orrery.rotation.y = time * .25;
+    for (let puff = 0; puff < 6; puff++) { const p = (time * .45 + puff / 3) % 1, pipe = puff % 2; spark((pipe ? 15.6 : BOILER[0] - .62) + Math.sin(puff + time) * .05 * p, (pipe ? 2.35 : 2) + p * .9, pipe ? 11 : BOILER[1] - .72, .18 + p * .55, S_STEAM, (1 - p) * .16); }
+    for (let mote = 0; mote < 6; mote++) { const p = (time * .12 + mote / 6) % 1; spark(21.3 + (mote * 37 % 17) / 10, -4 + p * 4.6, 10.8 + (mote * 53 % 64) / 10, .12, S_MOTE, Math.sin(p * Math.PI) * .7); }
+    if (head) beacons.set(beacon++, head.x, head.y + .15, head.z, 2.6, S_LAMP, .5);
+    sprites.commit(sprite); beacons.commit(beacon);
   }
-  /** Rebuild the instanced maze when the layout changed (a new turn, a twist). */
-  function rebuild(view: View) {
-    const { maze } = view; rev = view.rev; segments = wallSegments(maze).slice(0, MAX_WALLS); walls.count = segments.length;
-    segments.forEach((_, index) => { tint.setHSL(.69 + (index * 37 % 9) * .004, .1, .93 + (index * 53 % 7) * .01); walls.setColorAt(index, tint); }); if (walls.instanceColor) walls.instanceColor.needsUpdate = true;
-    let count = 0; for (let y = 0; y <= maze.h; y++) for (let x = 0; x <= maze.w; x++) if (count < 100) { tmp.position.set(x * CELL, (WALL_HEIGHT + .14) / 2, y * CELL); tmp.rotation.set(0, 0, 0); tmp.scale.set(1, 1, 1); tmp.updateMatrix(); posts.setMatrixAt(count++, tmp.matrix); }
-    posts.count = count; posts.instanceMatrix.needsUpdate = true;
-    floor.scale.set(maze.w * CELL, maze.h * CELL, 1); floor.position.set(maze.w * CELL / 2, 0, maze.h * CELL / 2); paving.repeat.set(maze.w / 2, maze.h / 2);
-    placeDoor(exitDoor, maze, view.exit[0], view.exit[1], view.symbol); fakeKey = ''; layWalls(view, 0);
-  }
-  const targets: Target[] = Array.from({ length: MAX_SPOTS + 4 }, () => ({ kind: 'hop' as const, cell: [0, 0] as Cell, point: new Vector3() }));
-  let targetCount = 0, darkness = 0;
-
   return {
-    /** Legal hops and pokes from where the wearer stands, refreshed by `update`. */
-    targets: () => targets.slice(0, targetCount),
-    /** Mark the target the ray is on (or none). */
-    mark(target: Target | null) { aim.visible = target?.kind === 'hop'; pokeMark.visible = target?.kind === 'poke'; if (!target) return; const ring = target.kind === 'hop' ? aim : pokeMark; ring.position.copy(target.point); ring.lookAt(look.set(view0.x, target.point.y, view0.z)); },
-    /** Where the wearer's rig stands: the cell centre, or a short glide into it. */
-    stand(view: View, nowMs: number, glideMs: number, out: Vector3) {
-      const t = glideMs > 0 ? ease(Math.max(0, Math.min(1, (nowMs - view.wearer.hopAt) / glideMs))) : 1, [fx, fz] = cellCentre(view.wearer.fromX, view.wearer.fromY), [x, z] = cellCentre(view.wearer.cx, view.wearer.cy);
-      return out.set(fx + (x - fx) * t, 0, fz + (z - fz) * t);
-    },
-    /** The heading that looks down the longest open corridor from a cell: where a new turn should face. */
-    openHeading(maze: Maze, cell: Cell) { let best = 0, reach = -1; for (let dir = 0; dir < 4; dir++) { let steps = 0; for (let at = cell; steps < 7 && !walled(maze, at, dir); steps++) at = [at[0] + DIRS[dir][0], at[1] + DIRS[dir][1]]; if (steps > reach) { reach = steps; best = dir; } } return DIR_YAW[best]; },
-    /** `wearerHead` and `gazeYaw` are the wearer's (or the mirrored) head position and heading in the world. */
-    update(view: View, nowMs: number, dtSeconds: number, wearerHead: Vector3, gazeYaw: number) {
-      view0.copy(wearerHead);
-      if (view.rev !== rev) rebuild(view);
-      // Walls in a twisting block swing from where they were to where the server already has them.
-      const turn = view.twist ? 1 - ease(Math.max(0, Math.min(1, (nowMs - view.twist.at) / TUNING.twistMs))) : 0;
-      if (view.twist || twisting) layWalls(view, turn * Math.PI / 2); twisting = !!view.twist;
-      // Fake walls: panels on every open side of their cell.
-      const fakeTraps = view.traps.filter(trap => trap.kind === 'wall'), nextFakeKey = `${view.rev}:${fakeTraps.map(trap => trap.id).join(',')}`, breathe = role === 'wearer' ? 1 + Math.sin(nowMs / 520) * .012 : 1;
-      if (nextFakeKey !== fakeKey || role === 'wearer' && fakeTraps.length) {
-        let count = 0;
-        for (const trap of fakeTraps) for (let dir = 0; dir < 4 && count < MAX_FAKE; dir++) if (!walled(view.maze, [trap.cx, trap.cy], dir)) {
-          const horizontal = dir === 0 || dir === 2; tmp.position.set((trap.cx + (dir === 1 ? 1 : horizontal ? .5 : 0)) * CELL, WALL_HEIGHT / 2 * breathe, (trap.cy + (dir === 2 ? 1 : horizontal ? 0 : .5)) * CELL); tmp.rotation.set(0, horizontal ? 0 : Math.PI / 2, 0); tmp.scale.set(1, breathe, 1); tmp.updateMatrix(); fakes.setMatrixAt(count++, tmp.matrix);
-        }
-        fakes.count = count; fakes.instanceMatrix.needsUpdate = true; fakeKey = nextFakeKey;
-      }
-      // Props.
-      key.visible = !!view.key; if (view.key) { const [x, z] = cellCentre(view.key[0], view.key[1]); key.position.set(x, 1.05 + Math.sin(nowMs / 420) * .08, z); key.rotation.y = nowMs / 700; keySign.material = signMaterials[view.symbol % 4]; keySign.quaternion.copy(flat.setFromAxisAngle(UP, -key.rotation.y + Math.atan2(wearerHead.x - x, wearerHead.z - z))); }
-      const slimeTraps = view.traps.filter(trap => trap.kind === 'slime'), boxTraps = view.traps.filter(trap => trap.kind === 'scare'), decoyTraps = view.traps.filter(trap => trap.kind === 'decoy');
-      slimes.forEach((mesh, index) => { const trap = slimeTraps[index]; mesh.visible = !!trap; if (trap) { const [x, z] = cellCentre(trap.cx, trap.cy); mesh.position.set(x, .03, z); mesh.scale.setScalar(1 + Math.sin(nowMs / 300 + index) * .06); } });
-      boxes.forEach((group, index) => { const trap = boxTraps[index]; group.visible = !!trap; if (trap) { const [x, z] = cellCentre(trap.cx, trap.cy); group.position.set(x, 0, z); group.rotation.y = index; group.scale.setScalar(1 + Math.max(0, Math.sin(nowMs / 190 + index * 2) - .92) * 1.2); } });
-      decoys.forEach((item, index) => { const trap = decoyTraps[index]; item.group.visible = !!trap; if (trap) placeDoor(item, view.maze, trap.cx, trap.cy, trap.symbol ?? 0); });
-      // The scare on stage: pops up with an overshoot, wobbles, and sinks away.
-      for (const [kind, actor] of Object.entries(actors) as [ScareKind, Group][]) {
-        const live = view.sprung?.kind === kind ? view.sprung : null; actor.visible = !!live; if (!live) continue;
-        // It springs up right where the wearer is looking, an arm's length away, wherever its box was: a scare nobody sees is no scare.
-        if (live.id !== sprungId) { sprungId = live.id; const [wx, wz] = cellCentre(view.wearer.cx, view.wearer.cy); sprungAt.set(wx - Math.sin(gazeYaw) * .85, 0, wz - Math.cos(gazeYaw) * .85); }
-        const t = (nowMs - live.at) / 1000, life = TUNING.scareShowMs / 1000, x = sprungAt.x, z = sprungAt.z, popped = t < .22 ? 1.25 * Math.sin(t / .22 * Math.PI / 2) : 1 + .25 * Math.exp(-(t - .22) * 7) * Math.cos((t - .22) * 22), fade = Math.min(1, Math.max(0, (life - t) / .3));
-        actor.position.set(x, kind === 'ghost' ? Math.sin(t * 3) * .12 : 0, z); actor.rotation.set(0, Math.atan2(wearerHead.x - x, wearerHead.z - z), kind === 'ghost' ? 0 : Math.sin(t * 17) * .16 * Math.exp(-t * 1.6)); actor.scale.set(fade, popped * fade, fade);
-        if (kind === 'jack') spring.scale.y = .7 + .5 * popped;
-      }
-      // Lights out: the fog closes in and the lamps dim; the key and the signs keep glowing.
-      const dark = nowMs < view.darkUntil ? 1 : 0; darkness += (dark - darkness) * Math.min(1, dtSeconds * 5);
-      (scene.fog as Fog).near = 7 - darkness * 6.4; (scene.fog as Fog).far = 30 - darkness * 24.5; sun.intensity = 2.5 - darkness * 2; lamp.intensity = 1.5 - darkness * 1.4;
-      // Hop and poke targets.
-      targetCount = 0; let spotCount = 0;
-      if (role === 'wearer' && view.turn.phase === 'live') {
-        const from: Cell = [view.wearer.cx, view.wearer.cy], range = nowMs < view.wearer.slimedUntil ? TUNING.slimedRange : TUNING.hopRange, isFake = (cell: Cell) => fakeTraps.some(trap => trap.cx === cell[0] && trap.cy === cell[1]);
-        for (let dir = 0; dir < 4; dir++) for (let at = from, step = 1; step <= TUNING.hopRange && !walled(view.maze, at, dir); step++) {
-          at = [at[0] + DIRS[dir][0], at[1] + DIRS[dir][1]]; const [x, z] = cellCentre(at[0], at[1]), target = targets[targetCount++];
-          if (isFake(at)) { target.kind = 'poke'; target.cell = at; target.point.set(x - DIRS[dir][0] * CELL / 2, 1.25, z - DIRS[dir][1] * CELL / 2); break; }
-          if (step > range) { targetCount--; break; }
-          target.kind = 'hop'; target.cell = at; target.point.set(x, HOP_HEIGHT, z);
-          tmp.rotation.set(0, 0, 0); tmp.scale.setScalar(1); tmp.position.set(x, .04, z); tmp.updateMatrix(); spots.setMatrixAt(spotCount, tmp.matrix);
-          tmp.position.set(x, HOP_HEIGHT + Math.sin(nowMs / 400 + step) * .03, z); tmp.updateMatrix(); orbs.setMatrixAt(spotCount++, tmp.matrix);
-        }
-      }
-      spots.count = orbs.count = spotCount; spots.instanceMatrix.needsUpdate = orbs.instanceMatrix.needsUpdate = true; if (!targetCount) { aim.visible = false; pokeMark.visible = false; }
-    },
+    group, house, update, lit,
+    /** How dark it is, 0 to 1, for a caller that wants to pull the fog in. */
+    get dark() { return dark; },
+    /** The hop spots drawn as wisps this frame. */
+    get reach(): readonly number[] { return reach; },
   };
 }
-export type World = ReturnType<typeof buildWorld>;
+export type World = ReturnType<typeof createWorld>;

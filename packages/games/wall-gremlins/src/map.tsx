@@ -1,47 +1,32 @@
-/** The top-down map: every gremlin's view of the maze on their phone, and the small map on the TV. Canvas 2D. */
-import { useEffect, useRef } from 'react';
-import { forward, unpackPose } from '../../../party-xr/src/index';
-import { twistBlock, wallSegments } from './maze';
-import { TUNING, type PlayKind, type View } from './model';
-import { drawSymbol } from './symbols';
+/** The plan of the house on a gremlin's phone: where everyone is, what is lying in wait, and the vents it can run to. */
+import type { PointerEvent } from 'react';
+import { CHASM, DOORS, DUCTS, NODES, PLAN, ROOMS, TRAPDOOR, VENTS, crawl, crawlAt, doorOpen, ventNear } from './house';
+import type { View } from './model';
 
-type Props = { view: View; nowMs: number; /** The gremlin looking, to mark their own traps. */ me?: string | null; picking?: PlayKind | null; hover?: [number, number] | null; onCell?(cx: number, cy: number): void; label: string; className?: string };
-export function MazeMap({ view, nowMs, me, picking, hover, onCell, label, className }: Props) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current!, side = Math.max(120, Math.round(canvas.clientWidth * Math.min(devicePixelRatio || 1, 2)));
-    if (canvas.width !== side) canvas.width = canvas.height = side;
-    const context = canvas.getContext('2d')!, { maze } = view, pad = side * .04, cell = (side - pad * 2) / maze.w, at = (c: number) => pad + c * cell;
-    context.clearRect(0, 0, side, side); context.fillStyle = '#141a44'; context.beginPath(); context.roundRect(0, 0, side, side, side * .05); context.fill();
-    for (let y = 0; y < maze.h; y++) for (let x = 0; x < maze.w; x++) if ((x + y) % 2) { context.fillStyle = 'rgba(255,246,229,.035)'; context.fillRect(at(x), at(y), cell, cell); }
-    // Where a trap may not go while the gremlin is choosing one: too close to the wearer.
-    if (picking && picking !== 'dark' && picking !== 'twist') { context.fillStyle = 'rgba(255,87,72,.16)'; for (let y = 0; y < maze.h; y++) for (let x = 0; x < maze.w; x++) if (Math.max(Math.abs(x - view.wearer.cx), Math.abs(y - view.wearer.cy)) < TUNING.keepAway) context.fillRect(at(x), at(y), cell, cell); }
-    if (picking === 'twist' && hover) { const block = twistBlock(maze, hover); context.fillStyle = 'rgba(181,138,255,.22)'; context.strokeStyle = '#b58aff'; context.lineWidth = cell * .06; context.setLineDash([cell * .2, cell * .12]); context.fillRect(at(block.bx), at(block.by), cell * block.size, cell * block.size); context.strokeRect(at(block.bx), at(block.by), cell * block.size, cell * block.size); context.setLineDash([]); }
-    if (view.twist) { context.fillStyle = `rgba(181,138,255,${.35 * Math.max(0, 1 - (nowMs - view.twist.at) / TUNING.twistMs)})`; context.fillRect(at(view.twist.bx), at(view.twist.by), cell * view.twist.size, cell * view.twist.size); }
-    const icon = (cx: number, cy: number, draw: (x: number, y: number, r: number) => void) => draw(at(cx) + cell / 2, at(cy) + cell / 2, cell * .34);
-    // The way out and the key.
-    icon(view.exit[0], view.exit[1], (x, y, r) => { context.fillStyle = '#78d955'; context.beginPath(); context.roundRect(x - r, y - r * 1.15, r * 2, r * 2.3, r * .35); context.fill(); drawSymbol(context, view.symbol, x - r * .7, y - r * .7, r * 1.4); });
-    if (view.key) icon(view.key[0], view.key[1], (x, y, r) => { context.strokeStyle = '#ffd24a'; context.lineWidth = r * .34; context.lineCap = 'round'; context.beginPath(); context.arc(x - r * .45, y, r * .42, 0, Math.PI * 2); context.moveTo(x, y); context.lineTo(x + r, y); context.moveTo(x + r * .62, y); context.lineTo(x + r * .62, y + r * .45); context.stroke(); });
-    for (const trap of view.traps) icon(trap.cx, trap.cy, (x, y, r) => {
-      if (trap.kind === 'wall') { context.fillStyle = '#ff90ba'; context.fillRect(x - r, y - r, r * 2, r * 2); context.strokeStyle = '#05071a'; context.lineWidth = r * .12; context.beginPath(); for (let row = -1; row <= 1; row++) { context.moveTo(x - r, y + row * r * .66); context.lineTo(x + r, y + row * r * .66); } context.moveTo(x, y - r); context.lineTo(x, y - r * .66); context.moveTo(x - r * .5, y - r * .66); context.lineTo(x - r * .5, y); context.moveTo(x + r * .5, y); context.lineTo(x + r * .5, y + r * .66); context.stroke(); }
-      if (trap.kind === 'slime') { context.fillStyle = '#78d955'; context.beginPath(); context.ellipse(x, y + r * .15, r, r * .7, 0, 0, Math.PI * 2); context.arc(x - r * .5, y - r * .35, r * .35, 0, Math.PI * 2); context.arc(x + r * .55, y - r * .2, r * .28, 0, Math.PI * 2); context.fill(); }
-      if (trap.kind === 'scare') { context.fillStyle = '#b58aff'; context.beginPath(); context.roundRect(x - r * .85, y - r * .85, r * 1.7, r * 1.7, r * .3); context.fill(); context.fillStyle = '#05071a'; context.font = `900 ${r * 1.5}px Nunito, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText('!', x, y + r * .08); }
-      if (trap.kind === 'decoy') { context.strokeStyle = '#ffa260'; context.lineWidth = r * .28; context.setLineDash([r * .5, r * .3]); context.beginPath(); context.roundRect(x - r * .8, y - r, r * 1.6, r * 2, r * .3); context.stroke(); context.setLineDash([]); drawSymbol(context, trap.symbol ?? 0, x - r * .55, y - r * .55, r * 1.1); }
-      const owner = view.gremlins.find(gremlin => gremlin.id === trap.by); context.strokeStyle = owner?.color ?? '#fff6e5'; context.lineWidth = cell * (trap.by === me ? .09 : .04); context.beginPath(); context.arc(x, y, cell * .44, 0, Math.PI * 2); context.stroke();
-    });
-    context.strokeStyle = '#fff6e5'; context.lineWidth = Math.max(2, cell * .11); context.lineCap = 'round'; context.beginPath();
-    for (const [x, y, horizontal] of wallSegments(maze)) { context.moveTo(at(x), at(y)); context.lineTo(at(x + (horizontal ? 1 : 0)), at(y + (horizontal ? 0 : 1))); }
-    context.stroke();
-    // The wearer: an arrow pointing where their head is turned.
-    const glide = Math.min(1, (nowMs - view.wearer.hopAt) / 250), wx = at(view.wearer.fromX + (view.wearer.cx - view.wearer.fromX) * glide) + cell / 2, wy = at(view.wearer.fromY + (view.wearer.cy - view.wearer.fromY) * glide) + cell / 2;
-    let heading = 0; if (view.pose) { try { const look = forward(unpackPose(view.pose).head.q); heading = Math.atan2(look[0], -look[2]); } catch { /* Keep the last drawn heading. */ } }
-    context.save(); context.translate(wx, wy); context.rotate(heading); context.fillStyle = nowMs < view.wearer.slimedUntil ? '#78d955' : '#ffd24a'; context.strokeStyle = '#05071a'; context.lineWidth = cell * .07; context.lineJoin = 'round';
-    context.beginPath(); context.moveTo(0, -cell * .4); context.lineTo(cell * .3, cell * .32); context.lineTo(0, cell * .16); context.lineTo(-cell * .3, cell * .32); context.closePath(); context.fill(); context.stroke(); context.restore();
-    if (nowMs < view.darkUntil) { context.fillStyle = 'rgba(5,7,26,.5)'; context.beginPath(); context.roundRect(0, 0, side, side, side * .05); context.fill(); }
-  });
-  const pick = (event: React.PointerEvent<HTMLCanvasElement>, done: (cx: number, cy: number) => void) => {
-    const box = event.currentTarget.getBoundingClientRect(), pad = box.width * .04, cell = (box.width - pad * 2) / view.maze.w, cx = Math.floor((event.clientX - box.left - pad) / cell), cy = Math.floor((event.clientY - box.top - pad) / cell);
-    if (cx >= 0 && cy >= 0 && cx < view.maze.w && cy < view.maze.h) done(cx, cy);
+const W = PLAN.x1 - PLAN.x0, H = PLAN.z1 - PLAN.z0, at = { x: 0, y: 0, z: 0, yaw: 0 };
+export function PlanMap({ view, nowMs, me, onVent, className = '' }: { view: View; nowMs: number; me?: string | null; onVent?(vent: number): void; className?: string }) {
+  const mine = view.gremlins.find(gremlin => gremlin.id === me), wearer = NODES[view.wearer.node];
+  // A thumb is bigger than a vent on this plan: a tap anywhere picks the vent nearest to it.
+  const tap = (event: PointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect(), x = PLAN.x0 + (event.clientX - box.left) / box.width * W, z = PLAN.z0 + (event.clientY - box.top) / box.height * H, vent = ventNear(x, z);
+    if (onVent && Math.hypot(VENTS[vent].x - x, VENTS[vent].z - z) < 2.6) onVent(vent);
   };
-  return <canvas ref={ref} className={`wg-map ${className ?? ''}`} role={onCell ? 'button' : 'img'} aria-label={label} onPointerDown={onCell && (event => pick(event, onCell))}/>;
+  return <svg className={`wg-plan ${className}`} viewBox={`${PLAN.x0} ${PLAN.z0} ${W} ${H}`} role="group" aria-label="Plan of the house. Tap a vent to run there." onPointerDown={tap}>
+    {ROOMS.map(room => <polygon key={room.id} className="wg-plan-room" data-here={mine && VENTS[mine.vent].room === room.id} points={room.poly.map(point => point.join(',')).join(' ')} style={{ fill: room.tone }}/>)}
+    <rect className="wg-plan-pit" x={CHASM.x0} y={10.1} width={CHASM.x1 - CHASM.x0} height={7.6}/>{view.machines.bridge === 1 && <rect className="wg-plan-bridge" x={CHASM.x0 - .1} y={CHASM.z - .55} width={CHASM.x1 - CHASM.x0 + .2} height={1.1}/>}
+    {view.machines.trap === 1 && <rect className="wg-plan-pit" x={TRAPDOOR.x0} y={TRAPDOOR.z0} width={TRAPDOOR.x1 - TRAPDOOR.x0} height={TRAPDOOR.z1 - TRAPDOOR.z0}/>}
+    {DUCTS.map((duct, index) => <line key={index} className="wg-plan-duct" x1={duct.a[0]} y1={duct.a[2]} x2={duct.b[0]} y2={duct.b[2]}/>)}
+    {DOORS.map((door, index) => <circle key={index} className="wg-plan-door" data-open={doorOpen(index, view.machines) && (door.b !== 'out' || !!view.openAt)} cx={door.at[0]} cy={door.at[1]} r={.42}/>)}
+    {ROOMS.map(room => { const spots = NODES.filter(node => node.room === room.id), x = spots.reduce((sum, node) => sum + node.x, 0) / spots.length, z = spots.reduce((sum, node) => sum + node.z, 0) / spots.length; return <text key={room.id} className="wg-plan-name" x={x} y={z + (room.id === 'rotunda' ? 1.5 : .3)}>{room.id === 'passage' ? 'Passage' : room.name}</text>; })}
+    {view.cogs.map(node => <circle key={node} className="wg-plan-cog" cx={NODES[node].x} cy={NODES[node].z} r={.42}/>)}
+    {view.traps.map(trap => <g key={trap.id} className="wg-plan-trap" data-kind={trap.kind} data-mine={trap.by === me} transform={`translate(${NODES[trap.node].x} ${NODES[trap.node].z})`}><circle r={.5}/><text y={.28}>{trap.kind === 'boo' ? '!' : trap.kind === 'goo' ? '~' : '?'}</text></g>)}
+    {view.bugs.map(bug => <circle key={bug.id} className="wg-plan-bug" cx={bug.x} cy={bug.z} r={.36}/>)}
+    {VENTS.map((vent, index) => <circle key={index} className="wg-plan-vent" data-mine={mine?.vent === index} cx={vent.x - vent.nx * .25} cy={vent.z - vent.nz * .25} r={.55} role="button" tabIndex={onVent ? 0 : -1} aria-label={`Vent in the ${ROOMS.find(room => room.id === vent.room)!.name}`} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onVent?.(index); }}/>)}
+    {view.gremlins.map(gremlin => {
+      const vent = VENTS[gremlin.vent]; let x = vent.x - vent.nx * .25, z = vent.z - vent.nz * .25;
+      if (nowMs < gremlin.arriveAt) { crawlAt(crawl(gremlin.from, gremlin.vent), (nowMs - gremlin.leftAt) / Math.max(1, gremlin.arriveAt - gremlin.leftAt), at); x = at.x; z = at.z; }
+      return <circle key={gremlin.id} className="wg-plan-gremlin" data-me={gremlin.id === me} data-dazed={nowMs < gremlin.dazedUntil} cx={x} cy={z} r={gremlin.id === me ? .62 : .45} style={{ fill: gremlin.color }}/>;
+    })}
+    <g className="wg-plan-wearer" transform={`translate(${wearer.x} ${wearer.z})`}><circle className="wg-plan-pulse" r={1.1}/><circle r={.55}/></g>
+  </svg>;
 }
