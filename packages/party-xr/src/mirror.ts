@@ -19,7 +19,11 @@ export type XrMirrorOptions = {
    * Draw the outside view. Default true. `place` positions its camera each frame from the wearer's world head position and
    * heading. `clearFog` draws that view without the scene's fog (a darkness the wearer is in should not blind the room).
    */
-  outside?: boolean | { place?(camera: PerspectiveCamera, head: Vector3, yaw: number): void; clearFog?: boolean };
+  outside?: boolean | {
+    place?(camera: PerspectiveCamera, head: Vector3, yaw: number): void; clearFog?: boolean;
+    /** Where the outside view goes, as fractions of the canvas like `XR_INSET` (the default). Read every frame, so a game may move or grow it; draw its border yourself and pass `inset={false}` to `XrMirrorFrame`. */
+    rect?: { right: number; bottom: number; width: number; aspect: number };
+  };
   /**
    * Replace the first-person main view with a camera the game places each frame (a steady view of an air drawing, a wide
    * shot of a dodge). The avatar still follows the mirrored pose and is drawn in this view too. `head` is the wearer's
@@ -60,7 +64,7 @@ export function mountXrMirror(canvas: HTMLCanvasElement, options: XrMirrorOption
   const beam = new Mesh(scope.own(new BoxGeometry(.02, .02, 1).translate(0, 0, -.5)), glow);
   avatar.add(head, body, ...hands, beam); rig.add(camera, avatar); options.scene.add(rig, outside); showOnlyTo(avatar, 'outside'); avatar.visible = false;
   scope.defer(() => { rig.removeFromParent(); outside.removeFromParent(); });
-  const target = new Quaternion(), world = new Vector3(), aim = new Vector3(), size = new Vector2(), place = typeof options.outside === 'object' ? options.outside.place : null, clearFog = typeof options.outside === 'object' && !!options.outside.clearFog;
+  const target = new Quaternion(), world = new Vector3(), aim = new Vector3(), size = new Vector2(), place = typeof options.outside === 'object' ? options.outside.place : null, clearFog = typeof options.outside === 'object' && !!options.outside.clearFog, rect = typeof options.outside === 'object' && options.outside.rect || XR_INSET;
   let shown: XrPose | null = null, frames = 0, seen = false;
   const peek = { get pose() { return shown; }, get frames() { return frames; } };
   window.__partyXrMirror = peek; scope.defer(() => { if (window.__partyXrMirror === peek) delete window.__partyXrMirror; });
@@ -94,7 +98,8 @@ export function mountXrMirror(canvas: HTMLCanvasElement, options: XrMirrorOption
     render(renderer, scene, main) {
       renderer.getSize(size); renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, size.y); renderer.render(scene, main);
       if (!mirror.inset) return;
-      const width = size.x * XR_INSET.width, height = width / XR_INSET.aspect, x = size.x * (1 - XR_INSET.right) - width, y = size.y * XR_INSET.bottom;
+      const width = size.x * rect.width, height = width / rect.aspect, x = size.x * (1 - rect.right) - width, y = size.y * rect.bottom;
+      if (outside.aspect !== rect.aspect) { outside.aspect = rect.aspect; outside.updateProjectionMatrix(); }
       // Linear fog is two uniforms: pushing them out of range for this pass costs nothing and compiles nothing.
       const fog = clearFog ? scene.fog as { near?: number; far?: number } | null : null, near = fog?.near, far = fog?.far;
       if (fog && near !== undefined && far !== undefined) { fog.near = 1e5; fog.far = 1e6; }

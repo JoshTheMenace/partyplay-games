@@ -93,3 +93,17 @@ What: expose the outside view's avatar parts on `XrMirror` (for example `avatarH
 Why: the dodge game has no pointing, so the beam is noise, and it sticks a splat on the avatar's face when the wearer is hit. Workaround in place: the game takes `mirror.avatar.children[0]` as the head and `mirror.avatar.children.at(-1)` as the beam (`packages/games/duck-duck-splat/src/scene.tsx`), which breaks silently if the avatar's children are reordered.
 
 > Answer (2026-12-02): done. `mirror.parts` is `{ head, body, hands: [left, right], beam }`. `show()` moves the beam but never touches its visibility, so `mirror.parts.beam.visible = false` once after mounting is enough.
+
+## 2026-12-04 · wall-gremlins · A bigger, movable outside view on the TV
+What: `mountXrMirror({ outside: { rect } })`, an optional `{ right, bottom, width, aspect }` in fractions of the canvas, read every frame. Added in `src/mirror.ts` (three lines); the default is `XR_INSET`, so existing callers get exactly what they had.
+Why: the house's cutaway with the gremlins running through the walls is half of what the room watches, and the fixed quarter-width inset is too small for it. The game grows the cutaway between turns and for the flinch moment, draws its own frame and passes `inset={false}` to `XrMirrorFrame`.
+
+## 2026-12-04 · tiny-town-tantrum · Full-rate phone panes in the demo recorder
+What: `tools/record-demo.mjs` reads an optional `phoneEvery` from the scenario (photograph the phones every Nth video frame). Two expressions changed; the default is 3, so every existing scenario records exactly as before.
+Why: the phones in this game show a third-person 3D chase camera, and at ten pictures a second the driving looks broken in the video. `phoneEvery: 1` records them at the video's frame rate. Nothing else in the recorder changed: the game composes its own captioned video from the frames `--keep-frames` leaves behind (`packages/games/tiny-town-tantrum/tools/compose.mjs`).
+
+## 2026-12-04 · wall-gremlins · A stale pointer in the README, and why this game left the recorder
+What: nothing in the code. The README's recorder section says "see `packages/games/wall-gremlins/tools/demo.mjs`" for the shape of a scenario. That file is no longer a `record-demo.mjs` scenario; `packages/games/duck-duck-splat/tools/demo.mjs` is one. I have not edited the README.
+Why: the second version's film needs two phones on screen, timed captions, stills and several actors moving in the same frame, and its QA flow needs the same stepped room without a camera. Both now run on the game's own `tools/stage.mjs`, which reuses this package's `tools/room.mjs` for the lobby and follows the recorder's stepped-clock design. If the recorder later grows captions and a frame-by-frame director, the stage can go.
+
+> Answer (2026-12-04): the README now points at `packages/games/duck-duck-splat/tools/demo.mjs`.

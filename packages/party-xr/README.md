@@ -6,6 +6,8 @@ Game agents: do not edit this package. Append what you need to [REQUESTS.md](REQ
 
 ## Changes
 
+- 2026-12-04, additive (tiny-town-tantrum): a `tools/record-demo.mjs` scenario may set `phoneEvery` to photograph the phone panes every Nth video frame. The default is 3 (ten pictures a second), as before; `phoneEvery: 1` gives the phones the video's full frame rate, for games whose phones show fast 3D.
+- 2026-12-04, additive (wall-gremlins): `mountXrMirror({ outside: { rect } })` puts the outside view in a rectangle of your own (`{ right, bottom, width, aspect }` as fractions of the canvas, read every frame; default `XR_INSET`, so nothing changes unless you pass it). Draw your own border and pass `inset={false}` to `XrMirrorFrame`.
 - 2026-12-01: first ready version.
 - 2026-12-02, additive: `roundXrSeats(players)` for `rules.create` (a headset is always returned; see Seats).
 - 2026-12-02, additive: `XrHeadset.ready` (report not-worn until the game says so), `XrMirror.parts` (the avatar's pieces by name), `outside.clearFog`, and `XrHud` now drifts after a gaze held far above or below level.
@@ -445,7 +447,7 @@ Options: `--out <file.mp4>`, `--fps 30`, `--max-seconds 120` (the scenario fails
 
 **How it stays smooth on a machine that renders in software:** nothing runs in real time. The recorder starts the party server in its own process on a clock it owns, makes the room through the ordinary lobby, and then freezes every page's clock (Date, `performance.now`, timers, `requestAnimationFrame`). For each video frame it moves all the clocks on by exactly one thirtieth of a second, lets the server tick, lets each page run that slice, and takes the picture the compositor already drew (the DevTools screencast). Producing a frame may take a second; the video plays at true speed. Expect roughly ten to thirty minutes of work for a hundred seconds of video, depending on how busy the machine is.
 
-A scenario is a module whose default export looks like this (see `packages/games/wall-gremlins/tools/demo.mjs`):
+A scenario is a module whose default export looks like this (see `packages/games/duck-duck-splat/tools/demo.mjs`):
 
 ```js
 export default {

@@ -17,6 +17,7 @@
  *
  * A scenario module's default export:
  *   { game, title, viaPicker?, phones: ['Sam', 'Bo'], subtitle?, headsetViewport?,
+ *     phoneEvery?   photograph the phones every Nth video frame (default 3: ten pictures a second); 1 for games whose phones show fast 3D
  *     lobby?(ctx)   real time, before the clocks freeze: change settings through the real UI (ctx.tv is in the lobby)
  *     play(ctx)     frozen time: drive the session. ctx = { tv, headset, phones: [{ name, page }], frame(n), seconds(s),
  *                   until(test, maxSeconds), standIn(method, ...args), tap(page, text | { selector }), tapAt(page, x, y) } }
@@ -57,7 +58,7 @@ try {
   const page = async (viewport, mobile = false) => { const opened = await openPage(browser, { viewport, mobile, init }); await opened.clock.install(); return opened; };
   const tv = await page({ width: 1280, height: 720 }), headset = await page(scenario.headsetViewport ?? { width: 960, height: 540 }), names = (scenario.phones ?? ['Sam', 'Bo']).slice(0, 2), phones = [];
   for (const name of names) phones.push({ name, page: await page({ width: 390, height: 844 }, true) });
-  const pages = [tv, headset, ...phones.map(phone => phone.page)], panes = [['tv', tv, 1], ['wearer', headset, 1], ...phones.map((phone, index) => [`phone${index}`, phone.page, 3])];
+  const pages = [tv, headset, ...phones.map(phone => phone.page)], panes = [['tv', tv, 1], ['wearer', headset, 1], ...phones.map((phone, index) => [`phone${index}`, phone.page, scenario.phoneEvery ?? 3])];
   // Pictures come from the DevTools screencast: the compositor hands over each frame it has already drawn, where a
   // screenshot re-rasters the whole page (seconds, in software). Each screencast frame carries the real time it was
   // produced, so after a page has drawn a step the recorder waits for a frame made after that moment: the picture is the
@@ -151,7 +152,7 @@ try {
   await backdrop.evaluate(() => document.fonts.ready.then(() => true)); await sleep(300); await backdrop.screenshot({ path: `${work}/backdrop.png` });
 
   const inputs = ['-loop', '1', '-framerate', String(fps), '-i', `${work}/backdrop.png`, '-framerate', String(fps), '-i', `${work}/tv/%05d.jpg`, '-framerate', String(fps), '-i', `${work}/wearer/%05d.jpg`];
-  const present = phones.map((_, index) => index).filter(index => existsSync(`${work}/phone${index}/00000.jpg`)); for (const index of present) inputs.push('-framerate', String(fps / 3), '-i', `${work}/phone${index}/%05d.jpg`);
+  const present = phones.map((_, index) => index).filter(index => existsSync(`${work}/phone${index}/00000.jpg`)); for (const index of present) inputs.push('-framerate', String(fps / (scenario.phoneEvery ?? 3)), '-i', `${work}/phone${index}/%05d.jpg`);
   if (wav) inputs.push('-i', `${work}/audio.wav`);
   const place = (key, input, tag, from, to) => `[${input}:v]scale=${layout[key][2]}:${layout[key][3]}:flags=lanczos${key.startsWith('phone') ? `,fps=${fps}` : ''}[${tag}];[${from}][${tag}]overlay=${layout[key][0]}:${layout[key][1]}:shortest=0[${to}]`;
   const chain = [place('tv', 1, 'tv', '0:v', 'a'), place('wearer', 2, 'we', 'a', 'b'), ...present.map((index, order) => place(`phone${index}`, 3 + order, `p${index}`, order ? `c${order - 1}` : 'b', `c${order}`))];
