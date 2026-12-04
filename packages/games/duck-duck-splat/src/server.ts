@@ -9,12 +9,14 @@ const record = (raw: unknown, keys: readonly string[]) => {
   return raw as Record<string, unknown>;
 };
 const finite = (value: unknown, limit: number): number => { if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > limit) throw new Error('Invalid number.'); return value; };
+const count = (value: unknown): number => { const n = finite(value, 1e9); if (!Number.isInteger(n) || n < 0) throw new Error('Invalid counter.'); return n; };
+const aim = (value: unknown): [number, number] => { if (!Array.isArray(value) || value.length !== 2) throw new Error('Invalid aim.'); return [finite(value[0], 5), finite(value[1], 5)]; };
 
 export const rules: GameRules<State, Input, Action, Settings, View, null> = {
   validateSettings(raw) {
-    const value = record(raw, ['turnSeconds', 'bots']), turnSeconds = value.turnSeconds ?? DEFAULT_SETTINGS.turnSeconds, bots = value.bots ?? DEFAULT_SETTINGS.bots;
-    if (![30, 60, 90].includes(turnSeconds as number) || (bots !== 'auto' && bots !== 'none')) throw new Error('Choose a turn length and whether computer throwers join in.');
-    return { turnSeconds, bots } as Settings;
+    const value = record(raw, ['length', 'bots', 'world']), length = value.length ?? DEFAULT_SETTINGS.length, bots = value.bots ?? DEFAULT_SETTINGS.bots, world = value.world ?? DEFAULT_SETTINGS.world;
+    if ((length !== 'full' && length !== 'quick') || (bots !== 'auto' && bots !== 'none') || (world !== 'ar' && world !== 'vr')) throw new Error('Choose a turn length, whether computer throwers join in, and where the glasses play.');
+    return { length, bots, world };
   },
   parseLobbyChoice: raw => parseXrSeat(raw),
   validateStart(players, settings) {
@@ -23,18 +25,16 @@ export const rules: GameRules<State, Input, Action, Settings, View, null> = {
   },
   neutralInput: () => ({ k: 'n' }),
   parseInput(raw) {
-    const value = record(raw, ['k', 't', 'p', 'u', 'v']);
+    const value = record(raw, ['k', 't', 'p', 'n', 'f', 'm', 'w', 'a']);
     if (value.k === 'n') return { k: 'n' };
-    if (value.k === 'p') return { k: 'p', u: finite(value.u, 5), v: finite(value.v, 5) };
+    if (value.k === 'p') return { k: 'p', n: count(value.n), f: aim(value.f), m: count(value.m), w: count(value.w), ...(value.a !== undefined ? { a: aim(value.a) } : {}) };
     if (value.k !== 'h') throw new Error('Invalid held input.');
     unpackPose(value.p);
     return { k: 'h', t: finite(value.t, 1e15), p: value.p as number[] };
   },
   parseAction(raw) {
-    const value = record(raw, ['type', 'turn', 'u', 'v']), turn = finite(value.turn, 1e9);
-    if (!Number.isInteger(turn)) throw new Error('Invalid turn.');
-    if (value.type === 'throw') return { type: 'throw', turn, u: finite(value.u, 5), v: finite(value.v, 5) };
-    if ((value.type !== 'start' && value.type !== 'again' && value.type !== 'skip') || 'u' in value || 'v' in value) throw new Error('Invalid action.');
+    const value = record(raw, ['type', 'turn']), turn = finite(value.turn, 1e9);
+    if (!Number.isInteger(turn) || (value.type !== 'start' && value.type !== 'again' && value.type !== 'skip')) throw new Error('Invalid action.');
     return { type: value.type, turn };
   },
   create: createState,

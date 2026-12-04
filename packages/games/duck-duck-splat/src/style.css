@@ -1,31 +1,46 @@
 /* Duck Duck Splat. Shared tokens only; everything is scoped dds-. */
 
-/* Phones */
-.dds-phone { display: grid; grid-template-rows: auto 1fr; gap: .5rem; min-height: calc(100dvh - 96px); }
-.dds-phone-sling { display: flex; flex-direction: column; height: max(330px, calc(100dvh - 96px)); min-height: 0; }
-.dds-bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 44px; padding: .25rem .8rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--kp-ink); }
-.dds-bar > span { display: flex; align-items: center; gap: .45rem; min-width: 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Phones: DOM over the chef's-eye 3D view. The picture takes the touches; only buttons are interactive here. */
+.dds-phone { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: .5rem; pointer-events: none; color: var(--kp-cream); }
+.dds-phone button { pointer-events: auto; }
+.dds-bar { align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 40px; padding: .2rem .7rem; border: 1px solid var(--border); border-radius: .9rem; background: rgba(5, 7, 26, .82); }
+.dds-bar > span { display: flex; align-items: center; gap: .4rem; min-width: 0; flex: 1 1 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dds-bar > span > b { flex: none; width: .9rem; height: .9rem; border-radius: 50%; border: 2px solid var(--kp-cream); }
-.dds-bar > strong { font-size: 1.5rem; color: var(--kp-sun); white-space: nowrap; }
-.dds-bar > strong small { font: 800 .75rem var(--font-body); color: var(--muted-foreground); }
-.dds-bar > output { min-width: 2.6rem; padding: .1rem .5rem; border-radius: .6rem; background: var(--secondary); font-size: 1.5rem; text-align: center; }
-.dds-target { margin: 0; text-align: center; font-weight: 800; font-size: 1rem; overflow-wrap: anywhere; }
-.dds-target i { color: var(--kp-sun); font-style: normal; }
-.dds-phone-sling > .kp-btn { align-self: center; margin: 0; }
-.dds-phone-sling > .kp-notice { margin: 0; }
-.dds-sling { position: relative; flex: 1; min-height: 0; border: 2px solid var(--border); border-radius: 1rem; overflow: hidden; background: var(--kp-navy); }
-.dds-sling canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.dds-sling canvas:focus-visible { outline: 3px solid var(--kp-cream); outline-offset: -3px; }
-.dds-note { position: absolute; left: 50%; top: .6rem; translate: -50% 0; margin: 0; padding: .35rem .9rem; border-radius: 99px; background: var(--kp-ink); border: 2px solid var(--kp-sun); color: var(--kp-sun); font-weight: 800; white-space: nowrap; pointer-events: none; }
-.dds-tray { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; font-size: .85rem; color: var(--muted-foreground); }
-.dds-tray b { color: var(--kp-cream); }
-.dds-last { margin-left: auto; padding: .15rem .6rem; border-radius: 99px; background: var(--kp-ink); border: 1px solid var(--border); color: var(--kp-cream); font-weight: 800; }
-.dds-last[data-verdict='hit'] { border-color: var(--kp-coral); color: var(--kp-coral); }
-.dds-last[data-verdict='splash'] { border-color: var(--kp-sky); color: var(--kp-sky); }
-.dds-card { display: grid; align-content: center; justify-items: center; gap: .6rem; padding: 1.2rem 1rem; border: 2px solid var(--border); border-radius: 1.2rem; background: linear-gradient(160deg, rgba(31, 39, 87, .94), rgba(11, 16, 48, .94)); text-align: center; }
-.dds-card h1 { margin: 0; font-size: clamp(1.8rem, 8vw, 3rem); line-height: 1.05; overflow-wrap: anywhere; }
+.dds-bar > em { flex: none; display: flex; align-items: center; gap: .4rem; font: 400 1rem var(--font-display); font-style: normal; text-transform: uppercase; letter-spacing: .04em; color: var(--kp-lime); }
+.dds-bar > em[data-stage='frenzy'] { color: var(--kp-sun); } .dds-bar > em[data-stage='charge'], .dds-bar > em[data-stage='cake'] { color: var(--kp-pink, #ff8ac0); }
+.dds-bar > em output { min-width: 2rem; padding: 0 .4rem; border-radius: .5rem; background: var(--secondary); color: var(--kp-cream); font-size: 1.3rem; text-align: center; }
+.dds-bar > strong { flex: 1 1 0; text-align: right; font-size: 1.4rem; color: var(--kp-sun); white-space: nowrap; }
+.dds-bar > strong small { font: 800 .7rem var(--font-body); color: var(--muted-foreground); }
+.dds-toast { margin: 0; padding: .25rem 1rem; border: 2px solid; border-radius: 99px; background: rgba(5, 7, 26, .88); font: 400 1.5rem/1.2 var(--font-display); white-space: nowrap; animation: dds-pop .35s cubic-bezier(.2, 1.6, .4, 1) both, dds-fade .4s 1.3s both; }
+.dds-call { margin: 0; max-width: 100%; display: grid; justify-items: center; gap: .15rem; padding: .45rem .9rem; border: 2px solid var(--kp-coral); border-radius: 1rem; background: rgba(5, 7, 26, .88); font-weight: 800; text-align: center; }
+.dds-call b { font: 400 1.6rem/1 var(--font-display); color: var(--kp-coral); }
+.dds-call output { font-size: 1.6rem; color: var(--kp-sun); }
+.dds-call[data-tone='pink'] { border-color: #ff8ac0; } .dds-call[data-tone='pink'] b { color: #ff8ac0; }
+.dds-call small { color: var(--muted-foreground); }
+.dds-pump { margin-top: auto; margin-bottom: 12%; animation: dds-throb .45s ease-in-out infinite alternate; }
+.dds-pump b { font-size: 2.2rem; }
+.dds-tray { margin-top: auto; align-self: stretch; display: grid; gap: .25rem; padding: .45rem .7rem; border: 1px solid var(--border); border-radius: .9rem; background: rgba(5, 7, 26, .82); }
+.dds-tray p { margin: 0; display: grid; }
+.dds-tray p b { font: 400 1.25rem/1.1 var(--font-display); color: var(--kp-sun); }
+.dds-tray p span { font-size: .85rem; font-weight: 700; }
+.dds-tray small { color: var(--muted-foreground); font-size: .75rem; }
+.dds-reload { position: relative; height: 1.5rem; border-radius: 99px; overflow: hidden; background: var(--secondary); }
+.dds-reload i { position: absolute; inset: 0 auto 0 0; background: var(--kp-coral); }
+.dds-reload[data-ready='true'] i { background: var(--kp-lime); }
+.dds-reload span { position: absolute; inset: 0; display: grid; place-items: center; font-size: .78rem; font-weight: 800; color: var(--kp-ink); mix-blend-mode: normal; }
+.dds-reload:not([data-ready='true']) span { color: var(--kp-cream); }
+.dds-card { margin: auto 0; max-width: 100%; min-height: 0; overflow-y: auto; pointer-events: auto; display: grid; justify-items: center; gap: .5rem; padding: 1rem; border: 2px solid var(--border); border-radius: 1.2rem; background: linear-gradient(160deg, rgba(31, 39, 87, .93), rgba(11, 16, 48, .93)); text-align: center; }
+.dds-card-low { margin: auto 0 4%; }
+.dds-card h1 { margin: 0; font-size: clamp(1.5rem, 7vw, 2.6rem); line-height: 1.05; overflow-wrap: anywhere; }
 .dds-card p { margin: 0; max-width: 30rem; }
 .dds-card .kp-eyebrow { margin: 0; }
+/* A long list scrolls inside its card; the button under it stays in reach. */
+.dds-card .kp-btn { margin: 0; position: sticky; bottom: 0; }
+/* Cream on a thrower's screen: over the picture, under the bar, and it takes the finger. */
+.dds-smear { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+/* The platform makes every canvas in a scene a block, which would un-hide the clean sheet and leave it swallowing touches. */
+.dds-smear[hidden] { display: none; }
+.kp-scene-surface canvas[data-role='phone'] { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
 /* Shared lists */
 .dds-standings { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; width: min(100%, 26rem); }
@@ -37,42 +52,61 @@
 .dds-standings em { color: var(--kp-lime); font-style: normal; font-size: .8em; }
 .dds-standings li[data-bot='true'] span { color: var(--muted-foreground); }
 .dds-standings b { font-size: 1.3rem; color: var(--kp-sun); }
-.dds-tally { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem .9rem; }
+.dds-tally { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem .9rem; }
 .dds-tally li { display: flex; align-items: baseline; gap: .35rem; font-weight: 800; }
 .dds-tally li[data-zero='true'] { opacity: .5; }
 .dds-tally b { font-size: 1.5em; color: var(--kp-sun); }
+.dds-cake-line { margin: 0; font-weight: 800; color: #ff8ac0; } .dds-cake-line[data-won='true'] { color: var(--kp-sun); }
+.dds-cake-meter { display: flex; flex-direction: column-reverse; align-items: center; gap: .18em; padding: .2em; }
+.dds-cake-meter i { position: relative; height: .75em; border-radius: .3em; background: rgba(255, 246, 229, .18); overflow: hidden; }
+.dds-cake-meter i:nth-child(1) { width: 6.4em; } .dds-cake-meter i:nth-child(2) { width: 5.2em; } .dds-cake-meter i:nth-child(3) { width: 4em; } .dds-cake-meter i:nth-child(4) { width: 2.8em; }
+.dds-cake-meter i::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--fill); background: #ff8ac0; }
+.dds-cake-meter i:first-child::after { width: 100%; }
 .dds-results { display: grid; justify-items: center; gap: .7rem; text-align: center; }
 .dds-results h1 { margin: 0; font-size: clamp(2rem, 6vw, 4rem); overflow-wrap: anywhere; }
 .dds-results p { margin: 0; }
-.dds-settings label { display: grid; gap: .25rem; flex: 1 1 14rem; }
+.dds-settings label { display: grid; gap: .25rem; flex: 1 1 12rem; }
 /* The foundation's stand-in label sits bottom left; the game's own keys go bottom right. */
-.pxr-headset > .dds-standin-hint { position: absolute; right: max(.6rem, var(--safe-right)); bottom: max(.6rem, var(--safe-bottom)); max-width: min(27rem, 52%); margin: 0; padding: .4rem .9rem; border-radius: 1rem; background: rgba(5, 7, 26, .82); color: var(--muted-foreground); font-size: .85rem; text-align: right; pointer-events: none; }
+.pxr-headset > .dds-standin-hint { position: absolute; right: max(.6rem, var(--safe-right)); bottom: max(.6rem, var(--safe-bottom)); max-width: min(30rem, 56%); margin: 0; padding: .4rem .9rem; border-radius: 1rem; background: rgba(5, 7, 26, .82); color: var(--muted-foreground); font-size: .8rem; text-align: right; pointer-events: none; }
 .dds-standin-hint b { color: var(--kp-sun); }
 
 /* The TV overlay: sized in vw so 720p and 1080p look the same. */
 .dds-tv { position: absolute; inset: 0; font-size: clamp(.7rem, 1.25vw, 1.6rem); color: var(--kp-cream); }
 .dds-tv-top { position: absolute; top: 9%; left: 2.4%; right: 2.4%; display: flex; align-items: flex-start; justify-content: space-between; }
-.dds-tv-wearer { margin: 0; display: flex; align-items: center; gap: .5em; padding: .3em .9em .3em .5em; border-radius: 99px; background: rgba(5, 7, 26, .8); border: .12em solid var(--kp-lime); font-weight: 800; max-width: 30vw; }
+.dds-tv-wearer { margin: 0; display: flex; align-items: center; gap: .5em; padding: .3em .9em .3em .5em; border-radius: 99px; background: rgba(5, 7, 26, .8); border: .12em solid var(--kp-lime); font-weight: 800; max-width: 44vw; }
 .dds-tv-wearer i { flex: none; width: 1.1em; height: 1.1em; border-radius: 50%; border: .12em solid var(--kp-cream); }
 .dds-tv-wearer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.15em; }
-.dds-tv-wearer b { font-size: 1.7em; line-height: 1; color: var(--kp-sun); }
 .dds-tv-wearer small { color: var(--muted-foreground); font-size: .7em; white-space: nowrap; }
-.dds-tv-clock { min-width: 2.2em; padding: 0 .3em; border-radius: .35em; background: rgba(5, 7, 26, .8); border: .06em solid var(--kp-cream); font-size: 3.4em; line-height: 1.15; text-align: center; }
-.dds-tv-clock[data-low='true'] { color: var(--kp-coral); border-color: var(--kp-coral); }
-.dds-tv-scores { position: absolute; top: 21%; left: 2.4%; width: 19vw; }
+.dds-tv-wearer em { font-style: normal; font-size: .8em; color: var(--kp-lime); white-space: nowrap; } .dds-tv-wearer em b { font-size: 1.5em; } .dds-tv-wearer em[data-zero='true'] { color: var(--muted-foreground); }
+.dds-tv-clock { margin: 0; display: flex; align-items: center; gap: .5em; padding: .1em .3em .1em .8em; border-radius: .6em; background: rgba(5, 7, 26, .8); border: .1em solid var(--kp-lime); color: var(--kp-lime); }
+.dds-tv-clock span { font: 400 1.4em var(--font-display); text-transform: uppercase; letter-spacing: .04em; padding-right: .5em; }
+.dds-tv-clock output { min-width: 1.6em; font-size: 3em; line-height: 1.1; text-align: center; color: var(--kp-cream); }
+.dds-tv-clock[data-stage='frenzy'] { border-color: var(--kp-sun); color: var(--kp-sun); } .dds-tv-clock[data-stage='charge'], .dds-tv-clock[data-stage='cake'] { border-color: #ff8ac0; color: #ff8ac0; }
+.dds-tv-clock[data-low='true'] output { color: var(--kp-coral); }
+.dds-tv-scores { position: absolute; top: 21%; left: 2.4%; width: 17vw; }
 .dds-tv-scores .dds-standings { width: 100%; gap: .22em; }
 .dds-tv-scores .dds-standings li { padding: .12em .5em; gap: .45em; border-radius: .6em; background: rgba(5, 7, 26, .74); }
 .dds-tv-scores .dds-standings i { width: 1.25em; height: 1.25em; font-size: .8em; border-width: .1em; }
 .dds-tv-scores .dds-standings span { font-size: .85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dds-tv-scores .dds-standings b { font-size: 1.15em; }
-.dds-tv-feed { position: absolute; left: 2.4%; bottom: 5%; width: 44vw; margin: 0; padding: 0; list-style: none; display: grid; gap: .25em; }
+.dds-tv-feed { position: absolute; left: 2.4%; bottom: 5%; width: 40vw; margin: 0; padding: 0; list-style: none; display: grid; gap: .25em; }
 .dds-tv-feed li { display: flex; align-items: center; justify-content: space-between; gap: .8em; padding: .2em .7em; border-left: .3em solid; border-radius: .4em; background: rgba(5, 7, 26, .78); font-weight: 800; }
 .dds-tv-feed li:not(:last-child) { opacity: .62; font-size: .86em; }
 .dds-tv-feed span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dds-tv-pop { position: absolute; left: 50%; top: 22%; translate: -50% 0; margin: 0; display: grid; justify-items: center; font: 400 5.2em/1 var(--font-display); -webkit-text-stroke: .05em var(--kp-ink); text-shadow: 0 .08em 0 var(--kp-ink); white-space: nowrap; animation: dds-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
-.dds-tv-pop small { font: 800 .3em var(--font-body); color: var(--kp-cream); -webkit-text-stroke: 0; padding: .1em .7em; border-radius: 99px; background: rgba(5, 7, 26, .8); }
+.dds-tv-pop { position: absolute; left: 50%; top: 20%; translate: -50% 0; margin: 0; font: 400 5.2em/1 var(--font-display); -webkit-text-stroke: .05em var(--kp-ink); text-shadow: 0 .08em 0 var(--kp-ink); white-space: nowrap; animation: dds-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.dds-tv-call { position: absolute; left: 50%; top: 9%; translate: -50% 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .1em .6em; max-width: 46vw; padding: .3em 1em; border: .14em solid var(--kp-coral); border-radius: 1em; background: rgba(5, 7, 26, .88); font-weight: 800; font-size: 1.15em; text-align: center; }
+.dds-tv-call b { font: 400 1.7em/1 var(--font-display); color: var(--kp-coral); }
+.dds-tv-call output { font-size: 1.9em; line-height: 1; color: var(--kp-sun); }
+.dds-tv-call[data-tone='sun'] { border-color: var(--kp-sun); } .dds-tv-call[data-tone='sun'] b { color: var(--kp-sun); }
+.dds-tv-call[data-tone='pink'] { border-color: #ff8ac0; } .dds-tv-call[data-tone='pink'] b { color: #ff8ac0; }
+.dds-tv-call .dds-cake-meter { flex-basis: 100%; }
+.dds-tv-replay { position: absolute; left: 2.4%; top: 9%; margin: 0; display: flex; align-items: center; gap: .7em; padding: .3em 1em .3em .4em; border-radius: 99px; background: rgba(5, 7, 26, .85); font-weight: 800; font-size: 1.2em; }
+.dds-tv-replay b { padding: .1em .7em; border-radius: 99px; background: var(--kp-coral); color: var(--kp-ink); font: 400 1.2em var(--font-display); text-transform: uppercase; letter-spacing: .06em; animation: dds-throb .5s ease-in-out infinite alternate; }
 .dds-tv-card { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(46vw, 90%); display: grid; justify-items: center; gap: .5em; padding: 1.1em 1.4em; border: .14em solid var(--kp-sun); border-radius: 1.2em; background: rgba(11, 16, 48, .93); text-align: center; }
 .dds-tv-card h1 { margin: 0; font-size: 2.6em; line-height: 1.02; overflow-wrap: anywhere; }
+/* Before a turn the card sits under the picture, clear of the wearer and beside the inset. */
+.dds-tv-low { top: auto; bottom: 4%; left: 2.5%; translate: none; width: 68%; padding: .7em 1.2em; gap: .25em; }
+.dds-tv-low h1 { font-size: 2em; }
 .dds-tv-card p { margin: 0; }
 .dds-tv-card .kp-eyebrow { font-size: .8em; }
 .dds-tv-card .dds-standings { width: 100%; font-size: 1.05em; }
@@ -81,11 +115,15 @@
 .dds-tv-card .dds-standings b { font-size: 1.3em; }
 .dds-tv-final { top: 47%; width: min(52vw, 92%); }
 @keyframes dds-pop { from { scale: .3; opacity: 0; } to { scale: 1; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .dds-tv-pop { animation: none; } }
-/* Short landscape phones: the bar and the tray shrink so the slingshot keeps its room. */
+@keyframes dds-fade { to { opacity: 0; } }
+@keyframes dds-throb { from { scale: 1; } to { scale: 1.06; } }
+@media (prefers-reduced-motion: reduce) { .dds-tv-pop, .dds-toast, .dds-pump, .dds-tv-replay b { animation: none; } }
+/* Short landscape phones: everything shrinks so the picture keeps its room. */
 @media (max-height: 430px) and (orientation: landscape) {
-  .dds-phone-sling { height: max(224px, calc(100dvh - 84px)); gap: .25rem; }
-  .dds-bar { min-height: 36px; padding: .1rem .7rem; } .dds-bar > strong, .dds-bar > output { font-size: 1.15rem; }
-  .dds-target { font-size: .85rem; } .dds-tray { font-size: .75rem; }
-  .dds-card { padding: .6rem .8rem; gap: .35rem; } .dds-card h1 { font-size: 1.6rem; }
+  .dds-phone { padding: .3rem; gap: .25rem; }
+  .dds-bar { min-height: 32px; padding: .05rem .6rem; } .dds-bar > strong, .dds-bar > em output { font-size: 1.05rem; }
+  .dds-tray { align-self: flex-start; min-width: 13.5rem; max-width: 46%; padding: .3rem .6rem; gap: .15rem; } .dds-tray p b { font-size: 1rem; } .dds-tray p span { font-size: .75rem; }
+  .dds-reload { height: 1.2rem; } .dds-reload span { font-size: .68rem; } .dds-call { padding: .25rem .7rem; } .dds-call b, .dds-pump b { font-size: 1.3rem; } .dds-toast { font-size: 1.15rem; }
+  .dds-card { padding: .5rem .8rem; gap: .3rem; } .dds-card h1 { font-size: 1.4rem; } .dds-card p { font-size: .85rem; }
+  .dds-pump { margin-bottom: 2%; }
 }

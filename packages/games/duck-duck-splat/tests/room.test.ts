@@ -1,6 +1,6 @@
 /**
  * A whole evening over real sockets: the platform's room server, a TV, a headset seat that streams stamped poses as held
- * input, and two phone seats that throw with reliable actions. Needs the platform checkout around the games repository.
+ * input, and two phone seats that throw, tap and wipe with held counters. Needs the platform checkout around the games repository.
  */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -9,7 +9,7 @@ import { WebSocket } from 'ws';
 import { createRoomServer } from '../../../../../apps/party-server/src/room-server';
 import { packPose, restPose, unpackPose, type Vec3 } from '../../../party-xr/src/index';
 import { manifest } from '../src/manifest';
-import type { View } from '../src/model';
+import { CAKE, PLAN, POINTS, SWING_MS, TH, type View } from '../src/model';
 import { rules } from '../src/server';
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -33,13 +33,14 @@ class Peer {
 
 test('real room: a headset seat and two phones play both turns, the finale and the results, and the room goes again with its seats', async () => {
   let now = 1000;
-  const server = createServer(), room = createRoomServer(server, [{ manifest, rules, actionLimits: { perPlayer: 256, maxBytes: 1024, history: 'window' } }], { now: () => now, tickMs: 5, startDelayMs: 0, prepareTimeoutMs: 20000 });
+  // Registered exactly as the platform registers it: no raised action limit, because throws, taps and wipes are held counters.
+  const server = createServer(), room = createRoomServer(server, [{ manifest, rules }], { now: () => now, tickMs: 5, startDelayMs: 0, prepareTimeoutMs: 20000 }), settings = { length: 'quick', bots: 'none', world: 'vr' };
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address(); assert(address && typeof address !== 'string');
   const connect = async () => { const peer = new Peer(new WebSocket(`ws://127.0.0.1:${address.port}/ws`)); await new Promise<void>(resolve => peer.socket.once('open', resolve)); return peer; };
   try {
     const tv = await connect(); tv.send('room.create'); const created = await tv.take('room.welcome'); assert.equal(created.playerId, null, 'the TV is a display, not a seat');
-    tv.send('game.select', { gameId: 'duck-duck-splat', settings: { turnSeconds: 30, bots: 'none' } });
+    tv.send('game.select', { gameId: 'duck-duck-splat', settings });
     const lobby = (await tv.take('room.state', packet => packet.room.gameId === 'duck-duck-splat' && packet.room.phase === 'lobby')).room;
     const seat = async (name: string) => { const peer = await connect(); peer.send('room.join', { code: created.room.code, name }); return { peer, id: (await peer.take('room.welcome')).playerId as string }; };
     const glasses = await seat('Glasses'), mia = await seat('Mia'), jo = await seat('Jo');
@@ -53,9 +54,9 @@ test('real room: a headset seat and two phones play both turns, the finale and t
     tv.send('round.start'); const preparing = await tv.take('round.prepare'), roundId = preparing.roundId as string, screens = [tv, glasses.peer, mia.peer, jo.peer];
     for (const peer of screens) peer.send('round.ready', { roundId });
     const first = await tv.take('game.snapshot', packet => packet.roundId === roundId);
-    // The roster and booth order ride on a socket's first snapshot and again whenever they change.
+    // The roster and who stands where ride on a socket's first snapshot and again whenever they change.
     let base = first.publicView.base as View['base'], view = { ...first.publicView, base } as View;
-    assert.deepEqual(base.roster.map(person => person.name).sort(), ['Jo', 'Mia']); assert.equal(base.headset, glasses.id); assert.equal(view.phase, 'handoff'); assert.equal(first.privateView, null);
+    assert.deepEqual(base.roster.map(person => person.name).sort(), ['Jo', 'Mia']); assert.equal(base.headset, glasses.id); assert.equal(base.length, 'quick'); assert.equal(view.phase, 'handoff'); assert.equal(first.privateView, null);
 
     // The headset: a head at `head`, stamped with the server clock, sent as held input. `selects` is the pinch counter.
     let head: Vec3 = [0, 1.6, 0], selects = 0, worn = true;
@@ -66,52 +67,55 @@ test('real room: a headset seat and two phones play both turns, the finale and t
       for (const end = now + ms; now < end;) { now += Math.min(step, end - now); pose(); await glasses.peer.flush(); await delay(7); }
       return read(await tv.take('game.snapshot', packet => packet.roundId === roundId && packet.serverTime === now));
     };
-    const until = async (done: (view: View) => boolean, step = 50, limitMs = 60000) => { for (const start = now; !done(await advance(step, step));) if (now - start > limitMs) throw Error(`Stuck in ${view.phase}`); return view; };
+    const until = async (done: (view: View) => boolean, step = 50, limitMs = 60000) => { for (const start = now; !done(await advance(step, step));) if (now - start > limitMs) throw Error(`Stuck in ${view.phase} ${view.stage}`); return view; };
+    const phones = { [mia.id]: mia.peer, [jo.id]: jo.peer }, held = new Map<string, Record<string, unknown>>();
+    /** A phone's whole held state: counters for throws, taps and wipes, and the aim while a finger is down. */
+    const hold = async (id: string, change: Record<string, unknown>) => { const next = { k: 'p', n: 0, f: [0, 1.6], m: 0, w: 0, ...held.get(id), ...change }; if (!('a' in change)) delete (next as Record<string, unknown>).a; held.set(id, next); phones[id].send('input.state', { roundId, seq: ++phones[id].seq, payload: next }); await phones[id].flush(); return next as { n: number; m: number; w: number }; };
 
     for (let turn = 1; turn <= 2; turn++) {
       await until(v => v.phase === 'ready'); assert.equal(view.turn, turn);
-      const wearer = base.roster[base.wearer], thrower = base.roster[base.throwers[0]], phones = { [mia.id]: mia.peer, [jo.id]: jo.peer }; assert.equal(base.throwers.length, 1); assert.notEqual(wearer.id, thrower.id);
+      const w = base.wearer, by = base.throwers[0], wearer = base.roster[w], thrower = base.roster[by]; assert.equal(base.throwers.length, 1); assert.notEqual(wearer.id, thrower.id);
       assert.equal(unpackPose(view.pose!).head.p[1], 1.6, 'the TV receives the wearer’s pose');
       assert.match((await phones[thrower.id].act(roundId, { type: 'start', turn })).reason, /Only the person wearing/);
       if (turn === 1) { selects++; await until(v => v.phase === 'live'); } else assert.equal((await phones[wearer.id].act(roundId, { type: 'start', turn })).accepted, true, 'the wearer’s own phone starts the turn');
-      await until(v => v.phase === 'live' && now >= v.hands[base.throwers[0]][0], 100);
-      // The slingshot stretching is public, so the wearer and the TV see who is taking aim.
-      phones[thrower.id].send('input.state', { roundId, seq: ++phones[thrower.id].seq, payload: { k: 'p', u: .1, v: 1.5 } }); await phones[thrower.id].flush();
-      assert.deepEqual((await advance(50)).pulls, [base.throwers[0], 100, 1500]);
-      phones[thrower.id].send('input.release', { roundId, seq: ++phones[thrower.id].seq });
-      // A pie at a head that stands still: a hit for the thrower.
-      assert.equal((await phones[thrower.id].act(roundId, { type: 'throw', turn, u: 0, v: 1.6 })).accepted, true);
-      const shot = (await advance(50)).shots[0]; assert.equal(shot.by, base.throwers[0]); assert.equal(view.pulls.length, 0);
-      assert.match((await phones[thrower.id].act(roundId, { type: 'throw', turn, u: 0, v: 1.6 })).reason, /reloading/);
-      assert.match((await phones[wearer.id].act(roundId, { type: 'throw', turn, u: 0, v: 1.6 })).reason, /wearing the glasses/);
-      assert.match((await phones[thrower.id].act(roundId, { type: 'throw', turn: turn + 5, u: 0, v: 1.6 })).reason, /turn is over/);
+      await until(v => v.phase === 'live' && now >= v.th[by][TH.readyAt], 100); assert.equal(view.clean, PLAN.quick.clean); assert.equal(view.turnScores[w], PLAN.quick.clean);
+      // A finger down: the chef's arm goes up on every screen, aimed where the phone is aiming.
+      const start = await hold(thrower.id, { a: [.1, 1.5] }); await advance(100); assert(view.th[by][TH.windAt] > 0); assert.deepEqual([view.th[by][TH.u], view.th[by][TH.v]], [100, 1500]);
+      // Let go: one more on the throw counter. The pie leaves after the swing and hits a head that stands still.
+      await hold(thrower.id, { n: start.n + 1, f: [0, 1.6] }); await advance(SWING_MS + 100); const shot = view.shots.find(item => item.by === by)!; assert(shot, 'the pie is in the air'); assert.equal(shot.kind, 'pie'); assert.equal(view.th[by][TH.n], start.n + 1);
       await until(v => v.results.some(result => result.id === shot.id), 50, 4000);
-      assert.equal(view.results.find(result => result.id === shot.id)!.verdict, 'hit'); assert.equal(view.scores[base.throwers[0]], turn === 1 ? 3 : view.scores[base.throwers[0]]); assert.equal(view.tally.hits, 1);
+      assert.equal(view.results.find(result => result.id === shot.id)!.verdict, 'hit'); assert.equal(view.turnScores[by], POINTS.hit); assert.equal(view.clean, PLAN.quick.clean - 1); assert.equal(view.tally.taken, 1); assert.equal(view.cream.length, 6, 'cream on the visor'); assert.equal(view.marks.length, 4);
       // The next one is dodged: the wearer leans half a metre while it is in the air.
-      await until(v => now >= v.hands[base.throwers[0]][0], 100);
-      assert.equal((await phones[thrower.id].act(roundId, { type: 'throw', turn, u: 0, v: 1.6 })).accepted, true);
-      const second = (await advance(50)).shots[0], launched = now;
-      await until(v => { head = [Math.min(.55, Math.max(0, (now - launched - 300) / 400 * .55)), 1.6, 0]; return v.results.some(result => result.id === second.id); }, 50, 4000);
-      assert.equal(view.results.find(result => result.id === second.id)!.verdict, 'dodge'); assert.equal(view.turnScores[base.wearer], 1); head = [0, 1.6, 0];
+      await until(v => now >= v.th[by][TH.readyAt], 100); await hold(thrower.id, { n: start.n + 2, f: [0, 1.6] }); await advance(SWING_MS + 100);
+      const second = view.shots.find(item => item.by === by)!, launched = second.t0;
+      await until(v => { head = [Math.min(.5, Math.max(0, (now - launched - 300) / 400 * .5)), 1.6, 0]; return v.results.some(result => result.id === second.id); }, 50, 4000);
+      assert.equal(view.results.find(result => result.id === second.id)!.verdict, 'dodge'); assert.equal(view.clean, PLAN.quick.clean - 1); head = [0, 1.6, 0];
       if (turn === 1) {
         // Glasses off: the clock stops, the room says so, and it carries on when they are back.
         worn = false; await until(v => v.phase === 'paused', 100); const left = view.left; await advance(3000, 500); assert.equal(view.left, left);
-        assert.match((await phones[thrower.id].act(roundId, { type: 'throw', turn, u: 0, v: 1.6 })).reason, /Paused/);
         worn = true; await until(v => v.phase === 'live', 100);
       }
-      // Nothing else happens: big steps to the end of the turn. The simulation drops steps it cannot keep up with; the clock does not.
-      await until(v => v.phase === 'recap', 500); assert.equal(view.left, 0); assert.deepEqual([view.tally.hits, view.tally.dodges], [1, 1]);
+      // The room charges the big cake with taps, at a thumb's pace.
+      await until(v => v.stage === 'charge', 250); let taps = (held.get(thrower.id) as { m: number }).m;
+      await until(v => { void hold(thrower.id, { m: ++taps }); return v.stage === 'cake'; }, 100, 8000); assert(view.th[by][TH.pumps] > 20, `${view.th[by][TH.pumps]} taps counted`); assert.equal(view.cake[1], CAKE.tiers);
+      const cake = view.shots.find(item => item.kind === 'cake')!; assert.equal(cake.tiers, CAKE.tiers);
+      // Turn one stands there and is buried. Turn two has no hands in view, and pinches as it arrives.
+      if (turn === 2) { await until(() => now >= cake.t0 + 2300, 50); selects++; }
+      await until(v => v.results.some(result => result.id === cake.id), 50, 5000); const landed = view.results.find(result => result.id === cake.id)!;
+      assert.equal(landed.verdict, turn === 1 ? 'land' : 'punch'); assert.equal(view.tally.cake, turn === 1 ? -1 : 1);
+      if (turn === 1) { assert.equal(view.clean, 0); assert.equal(view.turnScores[by], POINTS.hit + POINTS.cakeLand + CAKE.tiers); } else assert.equal(view.turnScores[w], PLAN.quick.clean - 1 + POINTS.cakePunch + CAKE.tiers);
+      await until(v => v.phase === 'recap', 250); assert.equal(view.left, 0); assert.equal(view.replay?.kind, 'cake'); assert.equal(view.replay?.verdict, landed.verdict);
       await until(v => v.phase !== 'recap', 500);
     }
-    assert.equal(view.phase, 'finale'); assert.equal(view.base.wearer, -1); assert.deepEqual([...view.scores].sort(), [4, 4], 'each person: one dodge in the glasses, one hit on the other');
+    assert.equal(view.phase, 'finale'); assert.equal(view.base.wearer, -1); assert.equal(view.scores.length, 2); assert(view.scores.every(score => score > 0));
     assert.match((await mia.peer.act(roundId, { type: 'again', turn: 1 })).reason, /turn is over/);
-    // Left alone, the finale hands over to the platform's results: people only, and it is a tie.
-    for (let i = 0; i < 60 && !tv.packets.some(packet => packet.type === 'round.results'); i++) { now += 500; pose(); await glasses.peer.flush(); await delay(12); }
+    // Left alone, the finale hands over to the platform's results: people only.
+    for (let i = 0; i < 80 && !tv.packets.some(packet => packet.type === 'round.results'); i++) { now += 500; pose(); await glasses.peer.flush(); await delay(12); }
     const results = await tv.take('round.results', packet => packet.roundId === roundId), outcome = results.outcome;
-    assert(outcome.complete); assert.deepEqual(outcome.rows.map((row: any) => row.playerId).sort(), [mia.id, jo.id].sort()); assert.deepEqual(outcome.rows.map((row: any) => row.rank), [1, 1]); assert.equal(outcome.winners.length, 2);
+    assert(outcome.complete); assert.deepEqual(outcome.rows.map((row: any) => row.playerId).sort(), [mia.id, jo.id].sort()); assert.deepEqual(outcome.rows.map((row: any) => row.score).sort(), [...view.scores].sort());
     assert(!outcome.rows.some((row: any) => row.playerId === glasses.id), 'the glasses are a device, not a person');
     // Play again: same room, same seats, the glasses still the glasses.
-    const before = room.roomView().revision; tv.send('game.select', { gameId: 'duck-duck-splat', settings: { turnSeconds: 30, bots: 'none' } });
+    const before = room.roomView().revision; tv.send('game.select', { gameId: 'duck-duck-splat', settings });
     const again = (await tv.take('room.state', packet => packet.room.revision > before && packet.room.phase === 'lobby' && packet.room.roundId === null)).room;
     assert.deepEqual(again.players.map((player: any) => player.id), [glasses.id, mia.id, jo.id]); assert.equal(room.roomView().code, created.room.code);
   } finally { await room.close(); await new Promise<void>(resolve => server.close(() => resolve())); }

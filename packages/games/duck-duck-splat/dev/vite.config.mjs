@@ -8,6 +8,6 @@ import { existsSync, realpathSync } from 'node:fs';
 const here = realpathSync(fileURLToPath(new URL('.', import.meta.url))), path = relative => fileURLToPath(new URL(relative, import.meta.url));
 // Inside the platform checkout its public folder carries the shell fonts. DDS_PUBLIC names a smaller folder for a static build.
 const assets = process.env.DDS_PUBLIC ?? (existsSync(path('../../../../../public/fonts')) ? path('../../../../../public') : path('../../../../public'));
-// A recording must not be reloaded when somebody edits a shared package mid-capture: record from a static build
-// (`vite build --outDir <dir>` then `vite preview --outDir <dir>`), not from the dev server.
+// For screenshots, build it (`vite build --outDir <dir>`) and serve the folder: a dev server reloads the page whenever
+// somebody edits a shared package. The demo video and the QA runs use a real room instead (see tools/).
 export default defineConfig({ root: here, publicDir: assets, server: { fs: { strict: false } } });

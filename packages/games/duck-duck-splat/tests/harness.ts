@@ -1,13 +1,13 @@
 /**
- * In-process table for rule tests: the real rules, a fake clock at the platform's 60 Hz, and a headset that samples a
- * scripted head, stamps it and delivers it `lagMs` later at the held-input cadence. No sockets.
+ * In-process table for rule tests: the real rules, a fake clock at the platform's 60 Hz, a headset that samples a scripted
+ * wearer, stamps it and delivers it `lagMs` later at the held-input cadence, and phones that hold their counters. No sockets.
  */
 import { assertSerializable } from '../../../party-contract/src/serializable';
 import { packPose, quatFromYawPitch, restPose, type Vec3 } from '../../../party-xr/src/pose';
-import type { Input, Settings, View } from '../src/model';
+import { TH, type Input, type PhoneInput, type Settings, type View } from '../src/model';
 import { rules, type State } from '../src/server';
 
-export type Head = { p: Vec3; yaw?: number; left?: Vec3; right?: Vec3; worn?: boolean };
+export type Head = { p: Vec3; yaw?: number; pitch?: number; left?: Vec3; right?: Vec3; worn?: boolean; select?: boolean; ray?: Vec3 };
 export const STILL: Vec3 = [0, 1.6, 0];
 export class Table {
   now = 1000; state: State; inputs = new Map<string, Input>();
@@ -16,7 +16,10 @@ export class Table {
   /** Uplink delay of the pose stream. */
   lagMs = 0;
   selects = 0;
+  /** A frozen uplink: nothing new arrives, and the last pose stays as the held input. */
+  frozen = false;
   private nextSend = 0;
+  private phones = new Map<string, PhoneInput>();
   readonly ids: string[];
   constructor(people = 2, settings: Partial<Settings> = { bots: 'none' }, seed = 7, readonly headset = true) {
     const seats = Array.from({ length: people }, (_, i) => ({ id: `p${i}`, name: `Person ${i}`, color: '#ff5748' }));
@@ -26,23 +29,41 @@ export class Table {
   step(ms: number, each?: () => void) {
     for (const end = this.now + ms; this.now < end - 1e-6;) {
       this.now += 1000 / 60;
-      if (this.now >= this.nextSend) {
+      if (!this.frozen && this.now >= this.nextSend) {
         this.nextSend = this.now + 25; const t = this.now - this.lagMs, head = this.head(t);
-        this.inputs.set('hs', head ? rules.parseInput(JSON.parse(JSON.stringify({ k: 'h', t, p: packPose({ ...restPose('standin'), worn: head.worn ?? true, selects: this.selects, head: { p: head.p, q: quatFromYawPitch(head.yaw ?? 0, 0) }, ...(head.left || head.right ? { hands: { ...(head.left ? { left: head.left } : {}), ...(head.right ? { right: head.right } : {}) } } : {}) }) }))) : { k: 'n' });
+        const hands = head && (head.left || head.right) ? { ...(head.left ? { left: head.left } : {}), ...(head.right ? { right: head.right } : {}) } : null;
+        this.inputs.set('hs', head ? rules.parseInput(JSON.parse(JSON.stringify({ k: 'h', t, p: packPose({ ...restPose('standin'), worn: head.worn ?? true, selects: this.selects, select: !!head.select, head: { p: head.p, q: quatFromYawPitch(head.yaw ?? 0, head.pitch ?? 0) }, ray: { o: head.p, d: head.ray ?? [0, 0, -1] }, ...(hands ? { hands, palms: hands } : {}) }) }))) : { k: 'n' });
       }
       rules.tick(this.state, this.inputs, 1 / 60, this.now); each?.();
     }
   }
-  until(done: () => boolean, maxMs = 200000) { for (let spent = 0; !done(); spent += 50) { if (spent > maxMs) throw new Error(`Timed out in phase ${this.state.turns.phase}`); this.step(50); } }
-  /** Wear the glasses and pinch: handoff → ready → live. */
-  toLive() { this.until(() => this.state.turns.phase === 'ready'); this.selects++; this.until(() => this.state.turns.phase === 'live'); for (const hand of this.state.hands) hand.readyAt = 0; }
+  until(done: () => boolean, maxMs = 200000) { for (let spent = 0; !done(); spent += 50) { if (spent > maxMs) throw new Error(`Timed out in phase ${this.state.turns.phase}, stage ${this.state.stage}`); this.step(50); } }
+  /** Wear the glasses and pinch: handoff → ready → live, with everyone loaded. */
+  toLive() { this.until(() => this.state.turns.phase === 'ready'); this.selects++; this.until(() => this.state.turns.phase === 'live'); this.load(); }
+  /** Everyone may throw now. */
+  load() { for (const thrower of this.state.th) thrower.readyAt = 0; }
+  /** Play on to a stage of the turn. */
+  toStage(stage: State['stage']) { this.until(() => this.state.stage === stage); this.load(); }
+  /** A phone's held state: merge `change` into what that phone last sent. */
+  phone(id: string, change: Partial<PhoneInput> & { a?: [number, number] | null } = {}) {
+    const next = { k: 'p' as const, n: 0, f: [0, 1.6] as [number, number], m: 0, w: 0, ...this.phones.get(id), ...change };
+    if (change.a === null || !('a' in change)) delete (next as Partial<PhoneInput>).a;
+    this.phones.set(id, next as PhoneInput); this.inputs.set(id, rules.parseInput(JSON.parse(JSON.stringify(next)))); return next as PhoneInput;
+  }
   act(id: string, action: Record<string, unknown>) { rules.applyAction(this.state, id, rules.parseAction(JSON.parse(JSON.stringify({ turn: this.state.turns.turn, ...action }))), this.now); }
   tryAct(id: string, action: Record<string, unknown>) { try { this.act(id, action); return null; } catch (error) { return (error as Error).message; } }
-  /** Throw as the person at roster index `by` and return the flight. */
-  throw(by: number, u: number, v: number) { this.act(this.state.roster[by].id, { type: 'throw', u, v }); return this.state.flights.at(-1)!; }
+  /** Throw as the person at roster index `by` through their phone, wait out the swing and return the flight (or null if it was refused). */
+  throw(by: number, u: number, v: number) {
+    const id = this.state.roster[by].id, before = this.state.nextId; if (!this.phones.has(id)) { this.phone(id); this.step(20); }
+    this.phone(id, { n: this.phones.get(id)!.n + 1, f: [u, v] }); this.step(20);
+    if (!this.state.th[by].fire) return null;
+    this.until(() => !this.state.th[by].fire, 2000);
+    return this.state.flights.find(flight => flight.id >= before && flight.by === by) ?? null;
+  }
   view(): View { const view = rules.publicView(this.state, { nowMs: this.now, phase: 'playing' }); assertSerializable(view); assertSerializable(rules.outcome(this.state)); return view; }
   /** Run until flight `id` is decided and return its verdict. */
-  verdict(id: number) { this.until(() => this.state.results.some(result => result.id === id), 6000); return this.state.results.find(result => result.id === id)!; }
+  verdict(id: number) { this.until(() => this.state.results.some(result => result.id === id), 8000); return this.state.results.find(result => result.id === id)!; }
+  th(index: number, field: keyof typeof TH) { return this.view().th[index][TH[field]]; }
   get wearer() { return this.state.wearer; }
   get thrower() { return this.state.throwers[0]; }
 }
