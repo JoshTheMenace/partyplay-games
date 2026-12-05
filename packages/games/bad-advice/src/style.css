@@ -1,0 +1,97 @@
+/* Bad Advice. Shared tokens only; everything is scoped ba-. */
+
+/* Shared: a thing's paint and badge, the turn's pips, a ranked list. */
+.ba-badge { display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: 50%; border: .14em solid var(--kp-cream); box-shadow: 0 .1em 0 rgba(5, 7, 26, .5); vertical-align: middle; flex: none; }
+.ba-badge svg { width: 62%; height: 62%; fill: #1a1730; }
+.ba-pips { display: inline-flex; align-items: center; gap: .3em; vertical-align: middle; }
+.ba-pips i { width: .8em; height: .8em; border-radius: 50%; background: rgba(255, 246, 229, .22); }
+.ba-pips i[data-state='ok'] { background: var(--kp-lime); } .ba-pips i[data-state='bad'] { background: var(--kp-coral); } .ba-pips i[data-state='now'] { background: var(--kp-sun); box-shadow: 0 0 .5em var(--kp-sun); }
+.ba-gains { margin: 0; padding: 0; list-style: none; display: grid; gap: .3em; width: 100%; }
+.ba-gains li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .55em; padding: .28em .7em; border-radius: .75em; background: rgba(255, 246, 229, .09); text-align: left; }
+.ba-gains li[data-me='true'] { outline: .14em solid var(--kp-sun); } .ba-gains li[data-bot='true'] { opacity: .72; }
+.ba-gains b, .ba-scores b, .ba-advisers b { display: inline-block; width: .8em; height: .8em; border-radius: 50%; border: .12em solid var(--kp-cream); vertical-align: -.05em; }
+.ba-gains span { font-weight: 800; overflow-wrap: anywhere; line-height: 1.1; }
+.ba-gains em { font-style: normal; font-weight: 900; color: var(--kp-lime); }
+.ba-gains strong { font-family: var(--font-display); font-weight: 400; font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: right; }
+.ba-hint { margin: 0; color: var(--muted-foreground); font-size: .86em; line-height: 1.25; }
+.ba-settings { display: grid; gap: .75rem; } .ba-settings label { display: grid; gap: .3rem; font-weight: 800; }
+.ba-results { display: grid; gap: .7rem; justify-items: center; text-align: center; } .ba-results h1 { margin: 0; } .ba-results .ba-gains { max-width: 26rem; }
+
+/* TV overlay, inside the mirror frame. Sizes follow the screen width so 720p and 1080p read the same. While the bench is on show the overlay keeps to the edges. */
+.ba-hud { position: absolute; inset: 0; font-size: clamp(.78rem, 1.25vw, 1.7rem); color: var(--kp-cream); }
+.ba-hud p { margin: 0; }
+/* While the name cards are up the camera is on the machine's sign: the frame's own label would sit on its words. */
+.pxr-visor:has(> .ba-hud[data-stage='accuse'], > .ba-hud[data-phase='recap']) > .pxr-visor-label { display: none; }
+.ba-scores, .ba-advisers { position: absolute; left: 1.6%; top: 8.5%; width: 17%; margin: 0; padding: 0; list-style: none; display: grid; gap: .22em; font-size: .86em; }
+.ba-scores li, .ba-advisers li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .45em; padding: .2em .6em; border-radius: .7em; background: rgba(5, 7, 26, .78); border: .12em solid transparent; }
+.ba-advisers li { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 1.9em; } .ba-advisers .ba-badge { font-size: .72em; }
+.ba-advisers q { grid-column: 1 / -1; quotes: '“' '”'; font-family: var(--font-display, inherit); font-size: .95em; line-height: 1.15; color: var(--kp-sun, #ffd24a); padding-bottom: .1em; }
+.ba-scores span, .ba-advisers span { font-weight: 800; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ba-scores em, .ba-advisers em { font-style: normal; font-size: .64em; font-weight: 900; text-transform: uppercase; letter-spacing: .05em; padding: .1em .5em; border-radius: 99px; background: var(--secondary); color: var(--muted-foreground); }
+.ba-scores strong { font-family: var(--font-display); font-weight: 400; font-variant-numeric: tabular-nums; min-width: 1.6em; text-align: right; }
+.ba-scores li[data-wearer='true'] { border-color: var(--kp-sun); } .ba-scores li[data-wearer='true'] em { background: var(--kp-sun); color: var(--kp-ink); }
+.ba-scores li[data-bot='true'] { opacity: .72; font-size: .88em; } .ba-scores li[data-away='true'] span { opacity: .55; }
+.ba-status { position: absolute; top: 2.6%; right: 1.6%; display: grid; justify-items: end; gap: .35em; text-align: right; }
+.ba-stage { padding: .12em .8em; border-radius: 99px; background: var(--kp-sun); color: var(--kp-ink); font: 400 1.05em/1.3 var(--font-display); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.ba-stage[data-stage='accuse'] { background: var(--kp-grape); } .ba-stage[data-stage='result'] { background: var(--kp-cream); }
+.ba-clock { padding: .02em .4em; font-size: 2.5em; line-height: 1.15; border-radius: .32em; background: rgba(5, 7, 26, .82); border: .06em solid var(--kp-lime); }
+.ba-clock[data-low='true'] { border-color: var(--kp-coral); color: var(--kp-coral); animation: ba-pulse 1s ease-in-out infinite; }
+.ba-status .ba-pips { padding: .3em .6em; border-radius: 99px; background: rgba(5, 7, 26, .78); font-size: 1.1em; }
+.ba-caption { position: absolute; left: 1.6%; bottom: 3.4%; width: 46%; display: grid; gap: .1em; padding: .5em 1em; border-radius: .9em; background: rgba(5, 7, 26, .9); border: .16em solid var(--kp-sun); text-align: left; animation: ba-slide .3s cubic-bezier(.2, 1.3, .4, 1); }
+.ba-caption[data-tone='lime'] { border-color: var(--kp-lime); } .ba-caption[data-tone='coral'] { border-color: var(--kp-coral); } .ba-caption[data-tone='grape'] { border-color: var(--kp-grape); }
+.ba-caption h2 { margin: 0; font: 400 1.6em/1.08 var(--font-display); overflow-wrap: anywhere; } .ba-caption p { font-weight: 800; }
+.ba-caption[data-tone='lime'] h2 { color: var(--kp-lime); } .ba-caption[data-tone='coral'] h2 { color: var(--kp-coral); }
+/* Cards between turns sit lower left, clear of the machine's face. */
+.ba-card { position: absolute; left: 1.6%; bottom: 5%; width: min(33%, 28em); display: grid; grid-template-columns: minmax(0, 1fr); gap: .5em; justify-items: start; padding: 1em 1.2em; border-radius: 1.2em; background: rgba(5, 7, 26, .9); border: .16em solid var(--kp-sun); text-align: left; transform-origin: 0 100%; animation: ba-in .4s cubic-bezier(.2, 1.3, .4, 1); }
+.ba-card h1 { margin: 0; font-size: 1.7em; line-height: 1.05; color: var(--kp-sun); overflow-wrap: anywhere; }
+.ba-card p { font-weight: 700; font-size: 1.02em; }
+.ba-card[data-tone='lime'] { border-color: var(--kp-lime); } .ba-card[data-tone='lime'] h1 { color: var(--kp-lime); }
+.ba-card[data-tone='coral'] { border-color: var(--kp-coral); } .ba-card[data-tone='coral'] h1 { color: var(--kp-coral); }
+.ba-card-small { left: 50%; bottom: auto; top: 46%; translate: -50% -50%; width: auto; padding: .8em 1.6em; justify-items: center; text-align: center; }
+.ba-steps { margin: 0; padding-left: 1.2em; display: grid; gap: .25em; font-weight: 700; } .ba-steps b { color: var(--kp-sun); }
+.ba-sums { width: min(30%, 25em); gap: .3em; padding: .7em 1em; } .ba-sums h1 { font-size: 1.3em; } .ba-sums .ba-gains { font-size: .92em; gap: .2em; } .ba-sums .ba-gains li { padding: .14em .6em; }
+.ba-finale { width: min(34%, 28em); } .ba-finale .ba-gains { font-size: 1.05em; }
+
+/* A phone: controls over its own view of the workshop. The overlay fills the stage; the 3D view frames the bench in whatever the bar and the tray leave free. */
+.kp-scene-stage:has(> .kp-scene-overlay > .ba-phone) > .kp-scene-overlay { inset: 0; }
+.ba-phone { position: absolute; inset: 0; color: var(--kp-cream); font-size: clamp(.86rem, 1.5vmin + .58rem, 1.15rem); pointer-events: none; user-select: none; -webkit-user-select: none; }
+.ba-phone p { margin: 0; }
+.ba-top { position: absolute; top: .4rem; left: .5rem; right: .5rem; display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.ba-goal { padding: .3em .8em; border-radius: 1.1em; background: rgba(5, 7, 26, .82); border: .14em solid var(--kp-sky); font-weight: 900; line-height: 1.15; }
+.ba-time { flex: none; padding: .1em .5em; border-radius: .6em; background: rgba(5, 7, 26, .82); font-size: 1.3em; } .ba-time[data-low='true'] { color: var(--kp-coral); }
+.ba-toast { position: absolute; left: 50%; top: 30%; translate: -50% 0; padding: .5em 1em; border-radius: 1em; background: rgba(5, 7, 26, .88); font-weight: 900; text-align: center; white-space: nowrap; }
+.ba-tray { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .4rem; padding: .55rem max(.7rem, var(--safe-right)) max(.6rem, var(--safe-bottom)) max(.7rem, var(--safe-left)); max-height: 60%; overflow-y: auto; background: rgba(5, 7, 26, .93); border-top: 3px solid var(--kp-sun); border-radius: 1.1rem 1.1rem 0 0; pointer-events: auto; }
+.ba-low { justify-items: center; text-align: center; }
+/* The part: one size, one ink, whichever it is. */
+.ba-role { font-weight: 800; color: var(--muted-foreground); font-size: .9em; } .ba-role b { color: var(--kp-cream); font: 400 1.5em/1 var(--font-display); letter-spacing: .03em; margin-left: .15em; }
+.ba-clues { margin: 0; padding: 0; list-style: none; display: grid; gap: .25rem; }
+.ba-clues li { display: flex; align-items: center; flex-wrap: wrap; gap: .1em .45em; padding: .3em .7em; border-radius: .8em; background: rgba(255, 246, 229, .1); line-height: 1.15; }
+.ba-clues b { font: 400 1.35em/1.1 var(--font-display); color: var(--kp-cream); } .ba-clues i { font-style: normal; font-weight: 900; font-size: .78em; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); } .ba-clues em { font-style: normal; font-weight: 800; font-size: .85em; color: var(--muted-foreground); }
+.ba-clues .ba-badge { font-size: .8em; }
+.ba-chips { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .3rem; }
+.ba-chips button { display: grid; place-items: center; min-height: 48px; padding: .2em 0; border-radius: .8em; border: 2px solid var(--border); background: var(--secondary); color: inherit; font: inherit; }
+.ba-chips button:active { transform: translateY(2px); } .ba-chips button:disabled { opacity: .4; }
+.ba-chips button[data-on='true'] { background: var(--kp-cream); border-color: var(--kp-sun); opacity: 1; box-shadow: 0 0 0 2px var(--kp-sun); }
+.ba-mine { font-size: .95em; font-weight: 800; line-height: 1.2; } .ba-mine b { color: var(--kp-sun); }
+.ba-tray .kp-notice { margin: 0; } .ba-tray > .kp-btn { margin: .1rem .3rem .4rem; }
+/* The cards between turns sit low and centred. */
+.ba-sheet { left: 50%; right: auto; bottom: max(.8rem, calc(var(--safe-bottom) + .5rem)); translate: -50% 0; width: min(92%, 26rem); max-height: calc(100% - 1.2rem); gap: .6rem; justify-items: center; padding: 1rem 1.1rem; border: 3px solid var(--kp-sun); border-radius: 1.3rem; text-align: center; }
+.ba-sheet h1 { margin: 0; font-size: 1.7em; line-height: 1.05; color: var(--kp-sun); overflow-wrap: anywhere; }
+.ba-sheet .kp-row { justify-content: center; }
+.ba-sheet.ba-low { gap: .25rem; padding: .6rem 1rem; } .ba-sheet.ba-low h1 { font-size: 1.4em; }
+.ba-gain { font-size: 2.8em; line-height: 1; color: var(--kp-lime); }
+/* A phone on its side: the tray moves to the right-hand edge and the workshop gets the rest. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .ba-tray:not(.ba-sheet) { left: auto; top: 0; width: min(48%, 20rem); max-height: none; align-content: center; gap: .3rem; padding: .4rem max(.6rem, var(--safe-right)) .4rem .6rem; border-top: 0; border-left: 3px solid var(--kp-sun); border-radius: 1.1rem 0 0 1.1rem; }
+  .ba-tray.ba-low:not(.ba-sheet) { top: auto; bottom: 0; width: auto; max-width: 48%; border-top: 3px solid var(--kp-sun); border-radius: 1.1rem 0 0 0; padding: .4rem .8rem; }
+  .ba-top { right: calc(min(48%, 20rem) + .5rem); } .ba-phone:has(.ba-low) .ba-top { right: .5rem; }
+  .ba-chips button { min-height: 44px; } .ba-clues b { font-size: 1.15em; } .ba-role b { font-size: 1.25em; }
+  .ba-sheet { left: auto; right: max(.5rem, var(--safe-right)); top: 50%; bottom: auto; translate: 0 -50%; width: min(46%, 19rem); max-height: calc(100% - .8rem); gap: .35rem; padding: .55rem .8rem; } .ba-sheet h1 { font-size: 1.4em; }
+  .ba-sheet.ba-low { top: auto; bottom: .4rem; translate: 0 0; }
+  .ba-phone[data-phase='finale'] .ba-sheet { width: min(56%, 24rem); } .ba-phone[data-phase='finale'] .ba-gains { grid-template-columns: 1fr 1fr; font-size: .9em; }
+}
+
+@keyframes ba-pulse { 50% { transform: scale(1.06); } }
+@keyframes ba-in { from { transform: scale(.85); opacity: 0; } }
+@keyframes ba-slide { from { transform: translateY(40%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ba-clock[data-low='true'] { animation: none; } .ba-card, .ba-caption { animation: none; } }
