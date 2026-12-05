@@ -1,7 +1,7 @@
 import type { GameRules } from '../../../party-contract/src/index';
 import { unpackPose } from '../../../party-xr/src/pose';
 import { parseXrSeat, validateXrStart } from '../../../party-xr/src/seats';
-import type { Action, Own, Settings, View } from './model';
+import { SCALE, type Action, type Own, type Settings, type View } from './model';
 import { act, create, outcome, playerView, presence, publicView, tick, type Input, type State } from './sim.server';
 
 export type { Input, State } from './sim.server';
@@ -11,15 +11,20 @@ const record = (raw: unknown, keys: readonly string[], what: string) => {
 };
 export const rules: GameRules<State, Input, Action, Settings, View, Own | null> = {
   validateSettings(raw) {
-    const v = record(raw, ['seconds', 'hiders'], 'settings'), seconds = v.seconds ?? 90, hiders = v.hiders ?? 3;
-    if (seconds !== 45 && seconds !== 90 && seconds !== 120 || !Number.isInteger(hiders) || (hiders as number) < 0 || (hiders as number) > 4) throw Error('Choose a 45, 90 or 120 second turn and up to four computer mice.');
+    const v = record(raw, ['seconds', 'hiders'], 'settings'), seconds = v.seconds ?? 90, hiders = v.hiders ?? 4;
+    if (seconds !== 45 && seconds !== 90 && seconds !== 120 && seconds !== 150 || !Number.isInteger(hiders) || (hiders as number) < 0 || (hiders as number) > 6) throw Error('Choose a 45, 90, 120 or 150 second turn and up to six computer mice.');
     return { seconds, hiders: hiders as number };
   },
   parseLobbyChoice: raw => parseXrSeat(raw),
-  validateStart(players) { validateXrStart(players, { maxPeople: 8 }); },
-  // The glasses hold their packed pose; a phone holds its stick.
+  validateStart(players) { validateXrStart(players, { maxPeople: 10 }); },
+  // The glasses hold their packed pose in the house's frame and how large they show the house; a phone holds its stick.
   parseInput(raw) {
-    if (Array.isArray(raw)) return { pose: unpackPose(raw) };
+    if (Array.isArray(raw)) return { pose: unpackPose(raw), scale: 1 };
+    if (raw && typeof raw === 'object' && 'pose' in raw) {
+      const { pose, scale } = record(raw, ['pose', 'scale'], 'pose');
+      if (typeof scale !== 'number' || !(scale >= SCALE.min && scale <= SCALE.max)) throw Error('Invalid scale.');
+      return { pose: unpackPose(pose), scale };
+    }
     const { x, y } = record(raw, ['x', 'y'], 'stick');
     if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1 || Math.abs(y) > 1) throw Error('Invalid stick.');
     const length = Math.max(1, Math.hypot(x, y));

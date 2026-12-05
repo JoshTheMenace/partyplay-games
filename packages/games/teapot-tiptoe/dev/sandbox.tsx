@@ -1,8 +1,8 @@
 /* Dev-only harness: the real rules run in the page at 30 Hz and feed the real client views, as the room server would.
- * Query: view=headset (a stand-in plays the wearer) | tv | phone; phones (people, default 2); seconds (45|90|120); hiders; seed;
- * as=<player id> picks the phone; auto=1 rings the bell as soon as the turn is ready; seeker=0 leaves the glasses to you on
+ * Query: view=headset (a stand-in plays the wearer) | tv | phone; phones (people, default 2); seconds (45|90|120|150); hiders; seed;
+ * as=<player id> picks the phone; auto=1 starts the turn as soon as the turn is ready; seeker=0 leaves the glasses to you on
  * tv/phone views (they are scripted there by default); at=<x,y,z> pins the scripted seeker's head; stare=1 keeps its gaze on
- * the phone's own mouse; shared=1 joins the room of the parent page (demo.html). window.__room exposes the room. */
+ * the phone's own mouse; shared=1 joins the room of the parent page. window.__room exposes the room. */
 import '../../../party-ui/src/style.css';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
