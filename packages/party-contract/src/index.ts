@@ -31,6 +31,8 @@ export type GameRules<State, Input, Action, Settings, PublicView, PrivateView> =
   tick(state: State, inputs: ReadonlyMap<PlayerId, Input>, dtSeconds: number, nowMs: number): void;
   onPresenceChange(state: State, playerId: PlayerId, connected: boolean, nowMs: number): void;
   publicView(state: State, ctx: ViewContext): PublicView; playerView(state: State, playerId: PlayerId, ctx: ViewContext): PrivateView;
+  /** Optional: what a screen with no seat (the shared display) is sent as its private view. Without it a display gets null, as before. */
+  displayView?(state: State, ctx: ViewContext): PrivateView;
   exportSave?(state: State): unknown;
   loadSave?(ctx: RoundContext, raw: unknown, currentSettings: Settings): { state: State; settings: Settings };
   finish?(state: State, nowMs: number): void;
