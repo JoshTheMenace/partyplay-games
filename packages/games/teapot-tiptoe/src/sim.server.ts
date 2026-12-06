@@ -144,7 +144,7 @@ export function tick(s: State, inputs: ReadonlyMap<string, Input>, dt: number, n
     if (hider.caught) continue;
     let stick = ZERO; const input = inputs.get(hider.person.id);
     if (hider.mind) {
-      const move = think(hider.mind, { x: hider.x, z: hider.z, kind: hider.kind, carry: hider.carry, exposed: now < hider.exposedUntil, watch: hider.watch, squeakReady: now >= hider.squeakAt, done: hider.done }, { now, hunt, hideLeft: s.hideUntil - now, eye: eye?.p ?? null, crumbs: s.crumbs, random: () => random(s) });
+      const move = think(hider.mind, { x: hider.x, z: hider.z, kind: hider.kind, carry: hider.carry, exposed: now < hider.exposedUntil, watch: hider.watch, squeakReady: now >= hider.squeakAt, done: hider.done }, { now, hunt, hideLeft: s.hideUntil - now, eye: eye?.p ?? null, crumbs: hunt ? s.crumbs : [], random: () => random(s) });
       stick = move;
       // A bot's wish the rules refuse is simply not granted.
       for (const wish of [() => disguise(s, hider, move.disguise, now), () => { if (move.squeak) squeak(s, hider, now); }]) try { wish(); } catch { /* Refused. */ }
@@ -160,7 +160,8 @@ export function tick(s: State, inputs: ReadonlyMap<string, Input>, dt: number, n
     if (hider.trail >= RULES.dustGap) { hider.trail = 0; s.dust.push({ x: hider.x, z: hider.z, at: now, seenAt: NEVER }); }
     hider.x = x; hider.z = z;
     if (hider.carry) { const hole = HOLES.findIndex(item => Math.hypot(item.x - x, item.z - z) < RULES.drop); if (hole >= 0) { hider.carry = false; award(hider, RULES.points.crumb); if (hunt) fx(s, now, 'home', HOLES[hole].x, HOLES[hole].z, { kind: hole }); } }
-    else { const crumb = s.crumbs.findIndex(item => Math.hypot(item.x - x, item.z - z) < RULES.pick); if (crumb >= 0) { s.crumbs.splice(crumb, 1); hider.carry = true; } }
+    // Crumbs wait for the hunt: the hide is for hiding, not for scoring unseen.
+    else if (hunt) { const crumb = s.crumbs.findIndex(item => Math.hypot(item.x - x, item.z - z) < RULES.pick); if (crumb >= 0) { s.crumbs.splice(crumb, 1); hider.carry = true; } }
     // Mischief: step up to a room's gadget and it goes off, once a turn for each mouse. It pays, and everybody hears it.
     const gadget = hunt ? GADGETS.findIndex((item, i) => !(hider.done >> i & 1) && Math.hypot(item.x - x, item.z - z) < RULES.reach) : -1;
     if (gadget >= 0) { hider.done |= 1 << gadget; award(hider, RULES.points.gadget + (hider.done === (1 << GADGETS.length) - 1 ? RULES.points.tour : 0)); fx(s, now, 'prank', GADGETS[gadget].at[0], GADGETS[gadget].at[2], { kind: gadget }); }

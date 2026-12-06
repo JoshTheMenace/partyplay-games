@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
 import { claimHeadset, click, hostGame, joinSeat, openPage, readyPhone, sleep, standIn } from '../../../party-xr/tools/room.mjs';
 import { unpackPose } from '../../../party-xr/src/pose.ts';
 import { route } from '../src/bot.ts';
-import { GADGETS, HOLES, KIND_NAMES, RATTLES, ROOMS, TALL, inSight, roomAt, standable, underTable } from '../src/model.ts';
+import { GADGETS, HOLES, KIND_NAMES, RATTLES, ROOMS, RULES, TALL, inSight, roomAt, standable, underTable } from '../src/model.ts';
 import { Phone, Seeker, readMice, readProps, tap } from './driver.mjs';
 import { openRig } from './rig.mjs';
 
@@ -102,7 +102,7 @@ try {
   for (const name of ['turn', 'turn', 'turn', 'turn', 'size', 'size', 'size', 'size']) { seeker.hand = name; await frame(10); await standIn(glasses, 'tap'); await frame(name === 'turn' ? 13 : 16); if (seeker.seen?.hold.scale > .8) await peek('large'); }
   seeker.hand = null; await attend(0, 0, 16);
   await until(() => view().phase === 'ready', 20);
-  caption(`${wearer} pinches Start. The mice get ten seconds under a dust sheet.`);
+  caption(`${wearer} pinches Start. The mice get ${RULES.hideMs / 1000} seconds under a dust sheet.`);
   await seeker.press('start'); await until(() => view().sub === 'hide', 10); await attend(0, 0); await frame(4);
 
   // Hide. The phone nearer a good spot in a far room becomes a prop there; the other fetches a crumb.
@@ -115,10 +115,10 @@ try {
   prop.go(...nook); runner.go(crumb.x, crumb.z); await frame(50);
   await prop.swing(170, 26, frame, 30); prop.go(...nook); await frame(20); await runner.swing(-150, 20, frame, 26); runner.go(crumb.x, crumb.z);
   await until(() => prop.arrived, 14); await prop.tap('Disguise'); await frame(8);
-  caption(`${prop.name} reaches the ${room} and puts on a disguise: ${KIND_NAMES[prop.me?.kind] ?? 'a prop'}. ${runner.name} fetches a crumb to carry home.`);
-  await until(() => runner.me?.carry || runner.arrived, 12);
+  caption(`${prop.name} reaches the ${room} and puts on a disguise: ${KIND_NAMES[prop.me?.kind] ?? 'a prop'}. ${runner.name} waits by a crumb: crumbs only count once the hunt is on.`);
+  await until(() => runner.arrived, 12);
+  await until(() => view().sub === 'hunt', RULES.hideMs / 1000 + 5);
   const hole = [...HOLES].sort((a, b) => far(runner.mouse, [a.x, a.z]) - far(runner.mouse, [b.x, b.z]))[0]; runner.go(hole.x + hole.nx * .06, hole.z + hole.nz * .06);
-  await until(() => view().sub === 'hunt', 14);
 
   // The hunt. The near rooms first; then the light crosses the far room where a prop is not a prop.
   caption('The sheet lifts. The glasses and the TV are sent only what the seeker’s head can see: behind walls and under tables stays blank.');

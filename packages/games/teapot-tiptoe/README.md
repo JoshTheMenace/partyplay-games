@@ -63,6 +63,8 @@ On 2026-12-04, on one isolated build of this source, with headless Chromium, sof
 
 Not run: three to nine phones in a browser room; portrait phones in a real room; a 1920 × 1080 TV in a real room; anything with people. Scores in the ten-phone run came from scripts (51 to 76 for the socket phones), so the balance between seeker and hiders is a guess. On a phone the final standings scroll: with ten players the lower rows, which may include your own, start off screen.
 
+On 2026-12-06 the hide went from 10 to 45 seconds and crumbs stopped being pickable during it. After that change the rule tests pass (22) and one two-phone room ran to the end on the stepped clock (two turns, results, Play again). The demo video is older and still shows a 10-second hide; `tools/demo.mjs` was edited for the new rule but not rerun.
+
 ## What is not known without glasses
 
 - **Handling the house.** Sliding it with a pinch on the floor, and turning and resizing it with two hands, have never been tried with tracked hands. The maths is tested (`tests/rules.test.ts`, "holding the house") and the slide, **Turn** and **Size** were driven through the stand-in in a real room; the two-handed gesture has only ever run in that test, because the stand-in has one pointer. Whether a pinch on the floor at arm's length tracks steadily, and whether the house swimming under the wearer is comfortable, is unknown.

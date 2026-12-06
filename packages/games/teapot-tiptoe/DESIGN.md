@@ -20,7 +20,7 @@ Walls are 26 cm tall and stop both movement and sight; doorways are gaps in them
 
 1. **Handoff.** The TV names who wears the glasses. The wearer sits down, looks at the floor and pinches to put the house there. It starts 1.9 m across (45% size).
 2. **Start.** The wearer pinches **Start** under the sign. Their own phone has a Start button in case the pinch is not recognised.
-3. **Hide, 10 seconds.** A dust sheet covers the house in the glasses and on the TV. The server sends the seeker's screens nothing about it. Mice run in from the five mouse holes.
+3. **Hide, 45 seconds.** A dust sheet covers the house in the glasses and on the TV. The server sends the seeker's screens nothing about it. Mice run in from the five mouse holes.
 4. **Hunt, 45, 90, 120 or 150 seconds** (90 by default). A turn ends early when every mouse is caught.
 5. **Recap, 9 seconds.** Everyone is shown where they hid. Then the next person wears the glasses. After everyone has had a turn the standings show and the platform round ends.
 
@@ -47,7 +47,7 @@ The server judges sight from the head pose **in the house's own frame and measur
 
 **Disguise.** A mouse can become the kind of prop nearest to it in the room it is in, so a disguise belongs where it stands. Still, it is sent to the seeker's screens exactly as a real prop is. Moving, it slides at a third of running speed.
 
-**Crumbs.** Up to ten lie around the house, a new one every 4 seconds. A mouse picks one up by touching it, runs a little slower, and scores by reaching any mouse hole.
+**Crumbs.** Up to ten lie around the house, a new one every 4 seconds. They cannot be picked up during the hide, so those 45 seconds are for finding a spot, not for scoring unseen. Once the hunt is on a mouse picks one up by touching it, runs a little slower, and scores by reaching any mouse hole.
 
 **Gadgets.** Stepping up to a room's gadget sets it off, once a turn for each mouse: 2 points, and 5 more for all seven. Everyone hears it and the seeker's screens show which.
 

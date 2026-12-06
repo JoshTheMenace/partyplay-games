@@ -65,7 +65,7 @@ function Hider({ publicView: view, privateView, setInput, releaseInput, sendActi
   };
   const choose = () => { const next = !flat; setFlat(next); try { localStorage.setItem('teapot.view', next ? 'map' : '3d'); } catch { /* Storage unavailable. */ } };
   const hiding = view.sub === 'hide', exposed = me.exposed > 0, level = me.caught ? 'caught' : exposed ? 'spotted' : hiding ? 'hide' : `watch${me.watch}`, disguised = me.kind >= 0, pranks = GADGETS.filter((_, i) => me.done >> i & 1).length;
-  const [title, hint] = me.caught ? ['Caught!', 'You are out until the next turn. Watch the TV.'] : exposed ? ['Spotted! Run!', 'No disguise until it wears off.'] : hiding ? [`Hide! ${Math.ceil(view.hide / 1000)}`, 'The seeker cannot see yet. Find a crumb or some cover.'] : view.phase === 'paused' ? ['Paused', 'The glasses came off.'] : WATCH[me.watch];
+  const [title, hint] = me.caught ? ['Caught!', 'You are out until the next turn. Watch the TV.'] : exposed ? ['Spotted! Run!', 'No disguise until it wears off.'] : hiding ? [`Hide! ${Math.ceil(view.hide / 1000)}`, 'The seeker cannot see yet. Find a good spot: crumbs wait for the hunt.'] : view.phase === 'paused' ? ['Paused', 'The glasses came off.'] : WATCH[me.watch];
   return <div className="tt-phone" data-level={level} data-flat={map || undefined}>
     <div className="tt-view">
       {map ? <Chart feed={feed} shade={keep.current} mini={false}/> : <Suspense fallback={<Chart feed={feed} shade={keep.current} mini={false}/>}><Third feed={feed} yaw={yaw} stick={stick} shade={keep.current} onFail={() => setBroken(true)}/></Suspense>}

@@ -21,7 +21,7 @@ const hook: BotHook = {
     if (!view || !me || !mouse || me.caught || view.phase !== 'live' || view.sub !== 'hide' && view.sub !== 'hunt') return { x: 0, y: 0 };
     let state = minds.get(bot); if (!state || state.turn !== view.turn) minds.set(bot, state = { mind: newMind(Math.random), turn: view.turn, next: 0 });
     const hunt = view.sub === 'hunt', pose = hunt && view.pose ? unpackPose(view.pose) : null;
-    const move = think(state.mind, { x: mouse.x, z: mouse.z, kind: me.kind, carry: me.carry, exposed: me.exposed > 0, watch: me.watch, squeakReady: me.squeak === 0, done: me.done }, { now: snapshot.serverTime, hunt, hideLeft: view.hide, eye: pose?.worn ? pose.head.p : null, crumbs: readCrumbs(own.crumbs), random: Math.random });
+    const move = think(state.mind, { x: mouse.x, z: mouse.z, kind: me.kind, carry: me.carry, exposed: me.exposed > 0, watch: me.watch, squeakReady: me.squeak === 0, done: me.done }, { now: snapshot.serverTime, hunt, hideLeft: view.hide, eye: pose?.worn ? pose.head.p : null, crumbs: hunt ? readCrumbs(own.crumbs) : [], random: Math.random });
     // One thumb: an action at most every 400 ms.
     const wish = move.disguise !== me.kind >= 0 ? { t: 'disguise', turn: view.turn, on: move.disguise } : move.squeak ? { t: 'squeak', turn: view.turn } : null;
     if (wish && snapshot.serverTime >= state.next) { state.next = snapshot.serverTime + 400; void bot.act(wish); }

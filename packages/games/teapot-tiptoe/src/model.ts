@@ -23,7 +23,7 @@ export const TALL = { mouse: .055, prop: .09, dust: .02 };
 /** Metres a second. A stick pushed past `dust` of the way leaves a trail; a gentler one tiptoes. */
 export const SPEED = { run: .36, slide: .12, carry: .9, dust: .72 };
 export const RULES = {
-  hideMs: 10000, exposedMs: 3000, heatUp: .7, heatDown: .5, squeakMs: 8000, pokeMs: 700, missMs: 8000, rattleMs: 4000, graceMs: 500,
+  hideMs: 45000, exposedMs: 3000, heatUp: .7, heatDown: .5, squeakMs: 8000, pokeMs: 700, missMs: 8000, rattleMs: 4000, graceMs: 500,
   props: 24, crumbs: 10, crumbMs: 4000, pick: .05, drop: .1, blur: .14, dustMs: 4500, dustGap: .11, reach: .08,
   points: { catch: 5, sweep: 5, spot: 1, crumb: 2, gadget: 2, tour: 5, survive: 3, squeak: [1, 2, 3] },
 } as const;

@@ -253,7 +253,8 @@ test('a wrong poke in the last seconds ends the turn', () => {
 test('crumbs: carried to any hole for points, replaced, shown to the seeker only in sight, and dropped where a mouse is caught', () => {
   const g = game({ phones: 2, settings: { hiders: 0 } }); g.start();
   const [hider] = g.state.hiders, id = hider.person.id, crumb = { ...g.state.crumbs[0] }, mine = () => readCrumbs(g.own(id)!.crumbs);
-  assert.deepEqual(g.view().crumbs, [], 'hidden with the house during the hide'); assert.equal(mine().length, RULES.crumbs); g.advance(RULES.hideMs + 100);
+  assert.deepEqual(g.view().crumbs, [], 'hidden with the house during the hide'); assert.equal(mine().length, RULES.crumbs);
+  assert(RULES.hideMs >= 45000, 'at least 45 seconds to hide'); put(hider, crumb.x, crumb.z); g.advance(66); assert.equal(g.own(id)!.me!.carry, false, 'crumbs wait for the hunt'); put(hider, 0, 0); g.advance(RULES.hideMs + 100);
   put(hider, crumb.x, crumb.z); g.advance(66); assert.equal(g.own(id)!.me!.carry, true); assert.equal(mine().some(item => item.x === crumb.x && item.z === crumb.z), false);
   const other = g.state.crumbs[0]; put(hider, other.x + .2, other.z); put(hider, other.x, other.z); g.advance(66); assert.equal(g.state.crumbs.includes(other), true, 'one at a time');
   put(hider, ...OPEN); g.advance(RULES.crumbMs); assert.equal(g.state.crumbs.length, RULES.crumbs - 1, 'the house holds ten, counting the one being carried');
