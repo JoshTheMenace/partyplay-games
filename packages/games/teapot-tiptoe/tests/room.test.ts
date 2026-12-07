@@ -4,16 +4,19 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { WebSocket } from 'ws';
 import { createRoomServer } from '../../../../../apps/party-server/src/room-server';
+import { SnapshotDecoder } from '../../../party-contract/src/snapshot-cache';
 import { packPose, restPose, type Vec3 } from '../../../party-xr/src/pose';
 import { manifest } from '../src/manifest';
 import { rules } from '../src/server';
-import { RULES, TALL, inSight, lookAt, readMice, readProps, type Own, type View } from '../src/model';
+import { houseOf } from '../src/houses';
+import { RULES, TALL, catchPoints, inSight, lookAt, players, readMice, readProps, readTune, type Own, type View } from '../src/model';
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 type Packet = Record<string, any>;
 class Peer {
-  packets: Packet[] = []; sequence = 0;
-  constructor(public socket: WebSocket) { socket.on('message', data => this.packets.push(JSON.parse(data.toString()))); socket.on('error', () => {}); }
+  packets: Packet[] = []; sequence = 0; decoder = new SnapshotDecoder();
+  // Who is playing and the tuning travel only when they change: a screen puts each snapshot back together, as the browser client does.
+  constructor(public socket: WebSocket) { socket.on('message', data => { const packet = JSON.parse(data.toString()); this.packets.push(packet.type === 'game.snapshot' ? this.decoder.decode(packet, manifest.snapshotCache) ?? packet : packet); }); socket.on('error', () => {}); }
   send(type: string, payload: Record<string, unknown> = {}) { this.socket.send(JSON.stringify({ v: '1.0', type, ...payload })); }
   async take(type: string, predicate: (packet: Packet) => boolean = () => true): Promise<Packet> {
     for (let attempt = 0; attempt < 800; attempt++) {
@@ -27,7 +30,7 @@ class Peer {
   async act(roundId: string, payload: unknown): Promise<Packet> { const actionId = String(++this.sequence); this.send('game.action', { roundId, actionId, retireThrough: this.sequence - 1, payload }); return this.take('action.ack', packet => packet.actionId === actionId); }
 }
 /** A seated wearer south of the house, in the house's own measure at the size it starts at; the pose travels with that size. */
-const SOUTH: Vec3 = [0, 2.4, 2.6];
+const SOUTH: Vec3 = [0, 2.4, 2.6], D = houseOf('dollhouse');
 const pose = (head: Vec3, at: Vec3, worn = true, scale = .45) => ({ pose: packPose({ ...restPose(), worn, head: { p: head, q: lookAt(head, at) }, ray: { o: head, d: [0, -.6, -.8] } }), scale });
 
 test('Teapot Tiptoe real room: glasses, two phones and a TV play both turns to the platform results; the seeker’s screens are never sent a hidden mouse', async () => {
@@ -38,7 +41,7 @@ test('Teapot Tiptoe real room: glasses, two phones and a TV play both turns to t
   const connect = async () => { const peer = new Peer(new WebSocket(`ws://127.0.0.1:${address.port}/ws`)); await new Promise<void>(resolve => peer.socket.once('open', resolve)); return peer; };
   try {
     const tv = await connect(); tv.send('room.create'); const created = await tv.take('room.welcome');
-    tv.send('game.select', { gameId: manifest.id, settings: { seconds: 45, hiders: 3 } }); let lobby = (await tv.take('room.state', packet => packet.room.gameId === manifest.id && packet.room.phase === 'lobby')).room;
+    tv.send('game.select', { gameId: manifest.id, settings: { seconds: 45, hiders: 3, house: 'dollhouse' } }); let lobby = (await tv.take('room.state', packet => packet.room.gameId === manifest.id && packet.room.phase === 'lobby')).room;
     const join = async (name: string) => { const peer = await connect(); peer.send('room.join', { code: created.room.code, name }); return { peer, id: (await peer.take('room.welcome')).playerId as string }; };
     const specs = await join('Glasses'), ann = await join('Ann'), bo = await join('Bo'), phones = [ann, bo];
     // No glasses yet: the start is refused with a sentence the TV can show.
@@ -76,15 +79,19 @@ test('Teapot Tiptoe real room: glasses, two phones and a TV play both turns to t
       assert.equal((await hider.peer.act(roundId, { t: 'start', turn: turnId })).accepted, false, 'a hider cannot start the turn');
       // Turn one starts from the glasses, turn two from the wearer's own phone.
       assert.equal((await (turn ? seeker.peer : specs.peer).act(roundId, { t: 'start', turn: turnId })).accepted, true);
-      shot = await advance(); assert.equal(shot.view.sub, 'hide'); assert.deepEqual([shot.view.props, shot.view.mice, shot.view.crumbs, shot.view.dust], [[], [], [], []], 'nothing about the house during the hide');
+      shot = await advance(); assert.equal(shot.view.sub, 'hide'); assert.deepEqual([shot.view.props, shot.view.mice, shot.view.crumbs, shot.view.dust], [[], [], [], []], 'nothing about the house during the hide'); assert(shot.view.hide > 44000, 'forty-five seconds to hide');
       assert.equal(readMice(shot.own[hider.id].mice).length, 3); assert.deepEqual(shot.own[seekerId], { role: 'seek', me: null, mice: [], props: [], crumbs: [] }, 'the wearer’s phone is a seeker’s screen');
       // The hider runs in from its mouse hole for a second on a held stick, then lets go.
       const me = () => readMice(shot.own[hider.id].mice).find(mouse => mouse.slot === shot.own[hider.id].me!.slot)!, from = me();
       hider.peer.send('input.state', { roundId, seq: 1 + turn * 10, payload: { x: from.x > 0 ? -.7 : .7, y: from.z > 0 ? -.7 : .7 } }); shot = await advance(1000);
       assert(Math.hypot(me().x - from.x, me().z - from.z) > .12, 'held input moves the mouse into the house'); hider.peer.send('input.release', { roundId, seq: 2 + turn * 10 });
-      shot = await until(view => view.sub === 'hunt'); assert(readProps(shot.view.props).length >= 5, 'the house appears');
+      // The wearer warms up on the dust sheet meanwhile, and tunes the glasses: the new number reaches every screen.
+      shot = await until(view => view.drill.length > 0); assert.equal((await specs.peer.act(roundId, { t: 'poke', turn: turnId, id: shot.view.drill[0] })).accepted, true); shot = await advance(); assert.equal(shot.view.popped, 1);
+      assert.equal((await hider.peer.act(roundId, { t: 'tune', turn: turnId, key: 'pool', value: 40 })).accepted, false); assert.equal((await specs.peer.act(roundId, { t: 'tune', turn: turnId, key: 'pool', value: turn ? 30 : 40 })).accepted, true); shot = await advance();
+      assert.equal(readTune(shot.view.tune).pool, turn ? 30 : 40); assert.equal(shot.view.cast.length, 4, 'and the cast is still there');
+      const hideFrom = now; shot = await until(view => view.sub === 'hunt'); assert(now - hideFrom > 40000, 'the hide ran its length'); assert(readProps(shot.view.props).length >= 5, 'the house appears');
       // Every tick of the hunt: a mouse the head cannot see is absent from the seeker's view.
-      const unseen = (eye: Vec3, mouse: { x: number; z: number; kind: number }) => [[0, 0], [.004, 0], [-.004, 0], [0, .004], [0, -.004]].every(([dx, dz]) => !inSight(eye, mouse.x + dx, mouse.z + dz, mouse.kind >= 0 ? TALL.prop : TALL.mouse));
+      const unseen = (eye: Vec3, mouse: { x: number; z: number; kind: number }) => [[0, 0], [.004, 0], [-.004, 0], [0, .004], [0, -.004]].every(([dx, dz]) => !inSight(D, eye, mouse.x + dx, mouse.z + dz, mouse.kind >= 0 ? TALL.prop : TALL.mouse));
       const hidden = (current: typeof shot, eye: Vec3) => { for (const mouse of readMice(current.own[hider.id].mice)) if (!mouse.caught && !mouse.exposed && unseen(eye, mouse)) assert.equal([...readProps(current.view.props), ...readMice(current.view.mice)].some(item => Math.abs(item.x - mouse.x) < .0006 && Math.abs(item.z - mouse.z) < .0006), false, 'a hidden mouse was sent'); };
       // From twenty viewpoints around the house, low and high, compare what the phone knows with what the TV was sent in the same snapshot.
       for (let i = 0; i < 20; i++) { const eye: Vec3 = [Math.sin(i / 3) * 2.8, .5 + i % 3 * .8, Math.cos(i / 3) * 2.2]; look(eye); await advance(200); look(eye); shot = await advance(); hidden(shot, eye); }
@@ -99,7 +106,9 @@ test('Teapot Tiptoe real room: glasses, two phones and a TV play both turns to t
       assert(shot.view.left <= left - RULES.missMs && shot.view.fx.some(item => item.t === 'miss'), 'a real prop costs time');
       assert.match((await specs.peer.act(roundId, { t: 'poke', turn: turnId, id: pretend.id })).reason, /Too quick/); look(high, [me().x, 0, me().z]); await advance(800);
       assert.equal((await specs.peer.act(roundId, { t: 'poke', turn: turnId, id: pretend.id })).accepted, true); look(high); shot = await advance();
-      assert(shot.view.fx.some(item => item.t === 'catch' && item.slot === me().slot)); assert.equal(shot.own[hider.id].me!.caught, true); assert(shot.view.cast.find(person => person.id === seekerId)!.turn >= RULES.points.catch);
+      assert(shot.view.fx.some(item => item.t === 'catch' && item.slot === me().slot)); assert.equal(shot.own[hider.id].me!.caught, true); assert(players(shot.view).find(person => person.id === seekerId)!.turn >= catchPoints(3));
+      // Caught, the hider's phone is a ghost's: it may squeak a decoy, and a stranger to the round may do nothing.
+      assert.equal((await hider.peer.act(roundId, { t: 'squeak', turn: turnId })).accepted, true); assert.equal((await tv.act(roundId, { t: 'squeak', turn: turnId })).accepted, false, 'the TV is no player');
       assert.equal((await specs.peer.act(roundId, { t: 'poke', turn: turnId + 1, id: pretend.id })).accepted, false, 'a stale turn id is refused');
       // The glasses drop off the network for a moment longer than the grace: the room pauses and comes back.
       if (!turn) { specs.peer.send('input.release', { roundId, seq: ++seq }); shot = await until(view => view.phase === 'paused', null); assert.equal(shot.view.pose, null); shot = await until(view => view.phase === 'live'); }
@@ -109,7 +118,7 @@ test('Teapot Tiptoe real room: glasses, two phones and a TV play both turns to t
     // After the finale the platform takes over with a result that lists the two people.
     for (let waited = 0; room.roomView().phase !== 'results'; waited += 100) { now += 100; await delay(6); assert(waited < 20000, 'the round should complete'); }
     const result = (await tv.take('round.results', packet => packet.roundId === roundId)).outcome;
-    assert.deepEqual(result.rows.map((row: Packet) => row.playerId).sort(), [ann.id, bo.id].sort()); assert(result.rows.every((row: Packet) => row.score >= RULES.points.catch), 'each caught the other once');
+    assert.deepEqual(result.rows.map((row: Packet) => row.playerId).sort(), [ann.id, bo.id].sort()); assert(result.rows.every((row: Packet) => row.score >= catchPoints(3)), 'each caught the other once');
     assert.equal(result.winners.length >= 1, true);
   } finally { room.close(); await new Promise(resolve => server.close(resolve)); }
 });

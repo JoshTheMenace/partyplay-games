@@ -1,22 +1,31 @@
 import type { GameRules } from '../../../party-contract/src/index';
 import { unpackPose } from '../../../party-xr/src/pose';
 import { parseXrSeat, validateXrStart } from '../../../party-xr/src/seats';
-import { SCALE, type Action, type Own, type Settings, type View } from './model';
+import { HOUSE_IDS, RULE_IDS, SCALE, isTuneKey, snapTune, type Action, type Own, type Settings, type Tune, type View } from './model';
 import { act, create, outcome, playerView, presence, publicView, tick, type Input, type State } from './sim.server';
 
 export type { Input, State } from './sim.server';
+/** People on phones besides the glasses. Everybody but the wearer hides at once, and past this the houses have nowhere left to hide. */
+export const MAX_PEOPLE = 32;
 const record = (raw: unknown, keys: readonly string[], what: string) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !keys.includes(key))) throw Error(`Invalid ${what}.`);
   return raw as Record<string, unknown>;
 };
+const among = <T>(value: unknown, options: readonly T[], what: string): T => { if (!options.includes(value as T)) throw Error(`Choose ${what}.`); return value as T; };
 export const rules: GameRules<State, Input, Action, Settings, View, Own | null> = {
   validateSettings(raw) {
-    const v = record(raw, ['seconds', 'hiders'], 'settings'), seconds = v.seconds ?? 90, hiders = v.hiders ?? 4;
-    if (seconds !== 45 && seconds !== 90 && seconds !== 120 && seconds !== 150 || !Number.isInteger(hiders) || (hiders as number) < 0 || (hiders as number) > 6) throw Error('Choose a 45, 90, 120 or 150 second turn and up to six computer mice.');
-    return { seconds, hiders: hiders as number };
+    const v = record(raw, ['seconds', 'hide', 'hiders', 'house', 'rule', 'seekers', 'music', 'tune'], 'settings'), hiders = v.hiders ?? 4, tune: Partial<Tune> = {};
+    if (!Number.isInteger(hiders) || (hiders as number) < 0 || (hiders as number) > 6) throw Error('Choose up to six computer mice.');
+    for (const [key, value] of Object.entries(record(v.tune ?? {}, Object.keys(v.tune ?? {}).filter(isTuneKey), 'tuning'))) { if (typeof value !== 'number' || !Number.isFinite(value)) throw Error('Invalid tuning.'); tune[key as keyof Tune] = snapTune(key as keyof Tune, value); }
+    return {
+      seconds: among(v.seconds ?? 90, [45, 90, 120, 150] as const, 'a 45, 90, 120 or 150 second hunt'),
+      // Never under 45 seconds: the owner's rule. Longer is on offer; shorter is not.
+      hide: among(v.hide ?? 45, [45, 60, 90] as const, 'a 45, 60 or 90 second hide'), hiders: hiders as number,
+      house: among(v.house ?? 'tour', ['tour', ...HOUSE_IDS] as const, 'a house'), rule: among(v.rule ?? 'classic', RULE_IDS, 'house rules'), seekers: among(v.seekers ?? 8, [0, 3, 5, 8] as const, 'how many wear the glasses'), music: among(v.music ?? true, [true, false] as const, 'music on or off'), tune,
+    };
   },
   parseLobbyChoice: raw => parseXrSeat(raw),
-  validateStart(players) { validateXrStart(players, { maxPeople: 10 }); },
+  validateStart(players) { validateXrStart(players, { maxPeople: MAX_PEOPLE }); },
   // The glasses hold their packed pose in the house's frame and how large they show the house; a phone holds its stick.
   parseInput(raw) {
     if (Array.isArray(raw)) return { pose: unpackPose(raw), scale: 1 };
@@ -32,15 +41,16 @@ export const rules: GameRules<State, Input, Action, Settings, View, Own | null> 
   },
   neutralInput: () => ({ stick: { x: 0, y: 0 } }),
   parseAction(raw) {
-    const v = record(raw, ['t', 'turn', 'id', 'on'], 'action'), { t, turn, id, on } = v, only = (...keys: string[]) => Object.keys(v).every(key => key === 't' || key === 'turn' || keys.includes(key));
+    const v = record(raw, ['t', 'turn', 'id', 'on', 'key', 'value'], 'action'), { t, turn, id, on, key, value } = v, only = (...keys: string[]) => Object.keys(v).every(name => name === 't' || name === 'turn' || keys.includes(name));
     if (!Number.isInteger(turn)) throw Error('Invalid action.');
-    if ((t === 'start' || t === 'squeak') && only()) return { t, turn: turn as number };
+    if ((t === 'start' || t === 'squeak' || t === 'shake' || t === 'haunt' || t === 'pass') && only()) return { t, turn: turn as number };
     if (t === 'poke' && only('id') && Number.isInteger(id)) return { t, turn: turn as number, id: id as number };
     if (t === 'disguise' && only('on') && typeof on === 'boolean') return { t, turn: turn as number, on };
+    if (t === 'tune' && only('key', 'value') && (key === 'reset' || isTuneKey(key)) && typeof value === 'number' && Number.isFinite(value)) return { t, turn: turn as number, key, value };
     throw Error('Invalid action.');
   },
   create, applyAction: act, tick,
-  onPresenceChange: (state, playerId, connected) => presence(state, playerId, connected),
+  onPresenceChange: presence,
   publicView, playerView, outcome, dispose() {},
 };
 export default rules;

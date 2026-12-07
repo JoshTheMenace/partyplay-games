@@ -6,10 +6,12 @@
  * reaches into the server. Both move a little every frame: call `tick()` on each, then let a frame pass.
  */
 import { standIn } from '../../../party-xr/tools/room.mjs';
-import { route } from '../src/bot.ts';
+import { HOUSES, route } from '../src/houses.ts';
+import { TALL, readMice as mice, readProps as props } from '../src/model.ts';
 
-export const readProps = flat => Array.from({ length: flat.length / 5 }, (_, i) => ({ id: flat[i * 5], kind: flat[i * 5 + 1], x: flat[i * 5 + 2] / 1000, z: flat[i * 5 + 3] / 1000, tall: .09 }));
-export const readMice = flat => Array.from({ length: flat.length / 6 }, (_, i) => ({ id: flat[i * 6], slot: flat[i * 6 + 1], x: flat[i * 6 + 2] / 1000, z: flat[i * 6 + 3] / 1000, exposed: !!(flat[i * 6 + 5] & 1), caught: !!(flat[i * 6 + 5] & 4), tall: .055 }));
+/** The seeker's view as suspects: what is in it, with how tall each stands. */
+export const readProps = flat => props(flat).map(prop => ({ ...prop, tall: TALL.prop }));
+export const readMice = flat => mice(flat).map(mouse => ({ ...mouse, tall: TALL.mouse }));
 
 export class Seeker {
   /**
@@ -28,18 +30,18 @@ export class Seeker {
       if (gaze && (game.placed || typeof gaze !== 'string')) { const [x, y, z] = game.placed ? game.at(gaze) : gaze, dx = x - at[0], dy = y - at[1], dz = z - at[2], yaw = Math.atan2(-dx, -dz); head0.look(head0.yaw + Math.atan2(Math.sin(yaw - head0.yaw), Math.cos(yaw - head0.yaw)) * .14, mix(head0.pitch, Math.atan2(dy, Math.hypot(dx, dz)), .14)); }
       const to = !hand ? null : typeof hand === 'string' ? game.button(hand) : hand.length === 3 ? game.project(hand) : hand, was = window.__teapotHand; window.__teapotHand = to && (was ? [mix(was[0], to[0], .35), mix(was[1], to[1], .35)] : to);
       if (window.__teapotHand) head0.aim(...window.__teapotHand); else head0.aim(null);
-      return { placed: game.placed, view: game.view, hold: game.hold, aimed: game.aimed };
+      return { placed: game.placed, view: game.view, hold: game.hold, aimed: game.aimed, dwell: game.dwell, tune: game.tune };
     }, { gaze: this.gaze, hand: this.hand, head: this.head }).catch(error => { this.error = String(error).split('\n')[0]; return null; });
     return this.seen;
   }
   get view() { return this.seen?.view ?? null; }
   /** A pinch held until the stand-in has drawn it, so a page drawing slowly still sees both edges. */
   async pinch(frames = 3) { await standIn(this.page, 'press'); try { await this.drawn(frames); } finally { await standIn(this.page, 'release'); } await this.drawn(2); }
-  /** Look at one of the in-world buttons, point at it and pinch. */
-  async press(name) { this.gaze = this.hand = name; for (let i = 0; i < 4; i++) { await this.frame(4); await this.drawn(1); } await standIn(this.page, 'tap'); await this.drawn(3); await this.frame(); this.hand = null; }
+  /** Look at one of the in-world buttons (or keep the eyes on `look`), point at it and pinch. */
+  async press(name, look = name) { this.hand = name; this.gaze = look; for (let i = 0; i < 4; i++) { await this.frame(4); await this.drawn(1); } await standIn(this.page, 'tap'); await this.drawn(3); await this.frame(); this.hand = null; }
   /** Look and point at a suspect; pinch once its ring is lit. Says whether the pinch was made. */
   async poke(suspect, patience = 36) {
-    this.gaze = this.hand = [suspect.x, suspect.tall / 2, suspect.z];
+    this.gaze = this.hand = [suspect.x, (suspect.y ?? 0) + suspect.tall / 2, suspect.z];
     let lit = 0; for (let i = 0; i < patience && lit < 3; i++) { await this.drawn(1); await this.frame(); lit = this.seen?.aimed === suspect.id ? lit + 1 : 0; }
     if (lit >= 3) await this.pinch(); this.hand = null; return lit >= 3;
   }
@@ -54,21 +56,21 @@ export class Seeker {
 }
 
 export class Phone {
-  /** Floor points still to run through, and how hard the stick is pushed (1 runs and raises dust; .6 tiptoes). */
-  path = []; pace = 1; seen = null; held = false;
+  /** Floor points still to run through, how hard the stick is pushed (1 runs and raises dust; .6 tiptoes), and the house this turn is played in. */
+  path = []; pace = 1; seen = null; held = false; house = HOUSES[0];
   constructor(page, name) { this.page = page; this.name = name; }
   get mouse() { return this.seen?.mouse ?? null; }
   get me() { return this.seen?.me ?? null; }
   get arrived() { return !this.path.length; }
-  /** Head for a spot on the floor by the game's own route through the doorways. */
-  go(x, z, pace = 1) { const at = this.mouse; this.path = at ? route(at.x, at.z, x, z) : []; this.pace = pace; }
+  /** Head for a spot on the floor by the game's own route through the doorways (a ghost floats straight there, through the walls). */
+  go(x, z, pace = 1) { const at = this.mouse; this.path = !at ? [] : at.caught ? [[x, z]] : route(this.house, at.x, at.z, x, z); this.pace = pace; }
   stop() { this.path = []; }
   async tick() {
     this.seen = await this.page.evaluate(() => {
       const phone = window.__teapotTiptoePhone, pad = document.querySelector('.kp-steer-pad')?.getBoundingClientRect(), view = document.querySelector('.tt-view')?.getBoundingClientRect();
-      return phone ? { mouse: phone.mouse, me: phone.me, mice: phone.mice, crumbs: phone.crumbs, yaw: phone.yaw, flat: phone.flat, level: document.querySelector('.tt-phone')?.dataset.level ?? null, pad: pad ? [pad.x, pad.y, pad.width, pad.height] : null, view: view ? [view.x, view.y, view.width, view.height] : null } : null;
+      return phone ? { mouse: phone.mouse, me: phone.me, mice: phone.mice, crumbs: phone.crumbs, props: phone.props, yaw: phone.yaw, flat: phone.flat, level: document.querySelector('.tt-phone')?.dataset.level ?? null, pad: pad ? [pad.x, pad.y, pad.width, pad.height] : null, view: view ? [view.x, view.y, view.width, view.height] : null } : null;
     }).catch(() => null);
-    const at = this.mouse; if (!at || at.caught) return this.stick(0, 0);
+    const at = this.mouse; if (!at) return this.stick(0, 0);
     while (this.path.length && Math.hypot(this.path[0][0] - at.x, this.path[0][1] - at.z) < (this.path.length > 1 ? .07 : .025)) this.path.shift();
     if (!this.path.length) return this.stick(0, 0);
     // The stick is relative to the camera: turn the wanted push in the house into the push on the screen.

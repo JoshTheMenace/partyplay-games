@@ -7,7 +7,7 @@ import { AdditiveBlending, BoxGeometry, BufferAttribute, CapsuleGeometry, Color,
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ResourceScope } from '../../../party-runtime/src/resources';
 import type { XrPose } from '../../../party-xr/src/pose';
-import { GAZE, gazeSpot } from './model';
+import { GAZE, gazeSpot, type Gaze } from './model';
 import { INK, SKY, SUN } from './house';
 
 const FORWARD = new Vector3(0, 0, -1);
@@ -30,14 +30,14 @@ export function buildGiant(scope: ResourceScope) {
     /** Where the head is drawn (smoothed), for a camera that wants to look up at it. */
     head: head.position,
     /** `pose` is in the house's measure; `scale` is how large the wearer shows the house, so the giant is 1 / scale of a person. `loom` draws the head and shoulders larger than life: a phone is small. */
-    show(pose: XrPose | null, scale: number, color: string, dt: number, watching = false, loom = 1) {
+    show(pose: XrPose | null, scale: number, color: string, dt: number, watching = false, loom = 1, gaze: Gaze = GAZE) {
       group.visible = !!pose; if (!pose) { seen = false; return; }
       const k = 1 / scale, ease = seen ? 1 - Math.exp(-dt / .1) : 1, spot = gazeSpot(pose.head); seen = true;
       head.position.lerp(at.set(...pose.head.p), ease); head.quaternion.slerp(to.set(...pose.head.q), ease); head.scale.setScalar(k * loom); clothes.color.set(color);
       body.position.set(head.position.x, head.position.y - .5 * k * loom, head.position.z); body.scale.setScalar(k * loom);
       hands.forEach((mesh, index) => { const side = index ? 'right' : 'left', palm = pose.palms?.[side] ?? pose.hands?.[side]; mesh.visible = !!palm; if (palm) { mesh.position.set(...palm); mesh.scale.setScalar(k * (pose.select && pose.selectHand === side ? .8 : 1)); mesh.quaternion.copy(head.quaternion); } });
       cone.visible = !!spot; glow.color.set(watching ? '#ff5748' : SKY);
-      if (spot) { const far = Math.hypot(spot[0] - pose.head.p[0], pose.head.p[1], spot[1] - pose.head.p[2]), wide = far * Math.tan(Math.min(GAZE.watch, Math.atan(GAZE.pool / far))); cone.position.copy(head.position); cone.quaternion.copy(head.quaternion); cone.scale.set(wide, wide, far); (cone.material as MeshBasicMaterial).opacity = watching ? .3 : .16; (cone.material as MeshBasicMaterial).color.set(watching ? '#ff8f7d' : '#fff3c4'); }
+      if (spot) { const far = Math.hypot(spot[0] - pose.head.p[0], pose.head.p[1], spot[1] - pose.head.p[2]), wide = far * Math.tan(Math.min(gaze.watch, Math.atan(gaze.pool / far))); cone.position.copy(head.position); cone.quaternion.copy(head.quaternion); cone.scale.set(wide, wide, far); (cone.material as MeshBasicMaterial).opacity = watching ? .3 : .16; (cone.material as MeshBasicMaterial).color.set(watching ? '#ff8f7d' : '#fff3c4'); }
       // The pointing ray, down to the floor.
       const d = pose.ray.d, reach = d[1] < -.05 ? Math.min(9, -pose.ray.o[1] / d[1]) : 1.2 * k; ray.position.set(...pose.ray.o); ray.quaternion.setFromUnitVectors(FORWARD, aim.set(...d)); ray.scale.set(k * (pose.select ? 2.2 : 1), k * (pose.select ? 2.2 : 1), reach); (ray.material as MeshBasicMaterial).opacity = pose.select ? .95 : .45;
     },
