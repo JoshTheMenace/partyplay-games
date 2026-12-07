@@ -107,3 +107,17 @@ What: nothing in the code. The README's recorder section says "see `packages/gam
 Why: the second version's film needs two phones on screen, timed captions, stills and several actors moving in the same frame, and its QA flow needs the same stepped room without a camera. Both now run on the game's own `tools/stage.mjs`, which reuses this package's `tools/room.mjs` for the lobby and follows the recorder's stepped-clock design. If the recorder later grows captions and a frame-by-frame director, the stage can go.
 
 > Answer (2026-12-04): the README now points at `packages/games/duck-duck-splat/tools/demo.mjs`.
+
+## 2026-12-06 · thin-air · A lobby without the word "prototype"
+What: `XrLobbyView` takes an optional `note` (a node, or `null` for nothing) in place of the host's line "… is a AR prototype. The TV mirrors what the wearer sees; it receives no video." Added in `src/react.tsx` (one prop, one expression); when the prop is left out the line is drawn exactly as before, so no other game changes.
+Why: Thin Air is moving from prototype to a finished catalogue game, and its lobby should not tell the room otherwise. The game passes `note={null}` and puts its own how-to-play in `children`.
+
+## 2026-12-07 · thin-air · A game's own reading during the emulated stereo session
+What: `tools/emulated-xr.mjs` takes an optional `--probe "<expression>"`. Once the emulated device is drawing two eyes the expression is evaluated on the headset page, logged, and saved as `probe` in report.json. One option and one line; without the flag nothing changes.
+Why: a game needs to state what its scene costs in stereo, and the emulated session is the only place on the development machine where two eyes are drawn. Thin Air reads its own `window.__thinAirMetrics` (draw calls and triangles a frame) there and compares it with the same state on the stand-in.
+
+## 2026-12-07 · thin-air · Two things the demo recorder does under load and after a reload
+What: nothing in the code; two findings from `tools/record-demo.mjs`, both worked around inside the game's own scenarios.
+1. A page reloaded after the clocks freeze runs on the wrong server time for the rest of the recording. On socket open the client sends `clock.ping` before `room.rejoin`; the hub (`apps/party-server/src/room-hub.ts`) answers that first ping with `Date.now()`, not the clock the recorder gave the room, and because the page's clock is frozen the round trip measures 0 ms, so no later (correct) pong from the room ever replaces it. In a real room the two clocks are the same one. Seen as: a TV reloaded mid-evening skipped the whole finale show and drew the final scores at once. Thin Air's QA scenario adds an init script before a reload that sends the first ping after the rejoin (`packages/games/thin-air/tools/qa-room.mjs`, `ROOM_CLOCK`). A one-line cure at the source would be for the hub to answer pings on `roomOptions.now` when one is given; that file is platform code, so it is only suggested here.
+2. The freeze allows 400 ms for every page to accept `clock.pauseAt(instant)`. At a load average near 60 one page was later than that and the run stopped at the start with "Cannot fast-forward to the past". Running it again worked. A larger margin, or pausing each page at its own `Date.now()` and reading the instant back, would make the start independent of load.
+Why: both cost a full QA run each to find, and the next game that reloads a page in a recording will meet the first one.

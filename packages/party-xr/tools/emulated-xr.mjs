@@ -8,6 +8,7 @@
  *
  *   PLAYWRIGHT_CORE=<dir containing playwright-core> node packages/party-xr/tools/emulated-xr.mjs \
  *     --port 4410 --game xr-lab --via-picker "XR Lab" [--https-port 4411] [--out output/xr-prototypes/emulated/xr-lab]
+ *     [--probe "<expression>"]   evaluated on the headset page once two eyes are drawing; its value goes into report.json
  *
  * What it proves: support detection, the lobby's one-tap "These are the glasses", a refused permission, session start from
  * the Enter button, stereo frames, head pose into the game and on to the TV mirror, hand pinch as select with the hand's
@@ -19,7 +20,7 @@ import { parseArgs } from 'node:util';
 import { claimHeadset, click, hostGame, joinSeat, launch, openPage, readyPhone, sleep } from './room.mjs';
 
 const IWER_URL = 'https://cdn.jsdelivr.net/npm/iwer@2.9.2/build/iwer.min.js';
-const { values: args } = parseArgs({ options: { port: { type: 'string' }, 'https-port': { type: 'string' }, game: { type: 'string' }, 'via-picker': { type: 'string' }, out: { type: 'string' }, device: { type: 'string', default: 'metaQuest3' } } });
+const { values: args } = parseArgs({ options: { port: { type: 'string' }, 'https-port': { type: 'string' }, game: { type: 'string' }, 'via-picker': { type: 'string' }, out: { type: 'string' }, device: { type: 'string', default: 'metaQuest3' }, probe: { type: 'string' } } });
 if (!args.port || !args.game) throw new Error('Usage: node packages/party-xr/tools/emulated-xr.mjs --port <port> --game <id> [--via-picker "<Title>"] [--https-port <port>] [--out <dir>]');
 const out = args.out ?? `output/xr-prototypes/emulated/${args.game}`, base = `http://127.0.0.1:${args.port}`, headsetBase = args['https-port'] ? `https://127.0.0.1:${args['https-port']}` : base;
 mkdirSync(out, { recursive: true });
@@ -66,6 +67,8 @@ try {
   check('the session frame loop is running', b.frames - a.frames >= 2, { framesInTwoSeconds: b.frames - a.frames });
   const eyes = await device('const views = []; const session = device.activeSession; return { stereo: device.stereoEnabled, canvas: [device.appCanvas?.width, device.appCanvas?.height] };');
   check('the emulated device draws two eyes', eyes.stereo === true, eyes);
+  // Optional: a game's own reading of the headset page while two eyes are being drawn (say, its draw calls), kept in the report.
+  if (args.probe) { report.probe = await glasses.evaluate(new Function(`return (${args.probe});`)); console.log('probe', JSON.stringify(report.probe)); }
   await sleep(500); await glasses.screenshot({ path: `${out}/05-in-session-stereo.png` });
 
   await device('device.position.set(values[0], values[1], values[2]); device.quaternion.set(0, Math.sin(values[3] / 2), 0, Math.cos(values[3] / 2));', .3, 1.45, -.2, .6);

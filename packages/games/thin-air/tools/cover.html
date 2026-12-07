@@ -1,0 +1,74 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face { font-family: Lilita; src: url('__FONT__'); }
+html, body { margin: 0; background: #05071a; }
+svg { display: block; }
+text { font-family: Lilita, sans-serif; }
+</style>
+<svg id="art" xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <defs>
+    <radialGradient id="sky" cx="62%" cy="38%" r="85%"><stop offset="0" stop-color="#20307e"/><stop offset=".5" stop-color="#0c1238"/><stop offset="1" stop-color="#05071a"/></radialGradient>
+    <radialGradient id="plate" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#3c78ff" stop-opacity=".5"/><stop offset=".7" stop-color="#28c6e7" stop-opacity=".16"/><stop offset="1" stop-color="#28c6e7" stop-opacity="0"/></radialGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#05071a" flood-opacity=".8"/></filter>
+  </defs>
+  <rect width="1280" height="800" fill="url(#sky)"/>
+  <g id="stars"></g>
+  <g id="floor"></g>
+  <g id="pool" filter="url(#soft)" opacity=".5"></g>
+  <g id="ink" filter="url(#glow)" fill="none" stroke-linecap="round" stroke-linejoin="round"></g>
+  <g id="core" fill="none" stroke-linecap="round" stroke-linejoin="round"></g>
+  <g id="bubbles" font-size="31"></g>
+  <g filter="url(#drop)">
+    <g id="specs" transform="translate(92 168)" fill="none" stroke="#fff6e5" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="0" y="0" width="74" height="46" rx="18"/><rect x="100" y="0" width="74" height="46" rx="18"/><path d="M74 20 q13 -12 26 0 M0 16 l-20 -10 M174 16 l20 -10"/>
+      <circle cx="56" cy="14" r="4" fill="#28c6e7" stroke="none"/><circle cx="156" cy="14" r="4" fill="#28c6e7" stroke="none"/>
+    </g>
+    <text x="85" y="390" font-size="176" fill="#ffd24a" letter-spacing="2">Thin Air</text>
+    <text x="80" y="383" font-size="176" fill="#fff6e5" letter-spacing="2">Thin Air</text>
+    <text x="88" y="452" font-size="40" fill="#28c6e7">Draw it in mid-air.</text>
+    <text x="88" y="502" font-size="40" fill="#fff6e5">Everyone else guesses on their phone.</text>
+  </g>
+</svg>
+<script>
+const NS = 'http://www.w3.org/2000/svg', el = (parent, name, attrs) => { const node = document.createElementNS(NS, name); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v); document.getElementById(parent).append(node); return node; };
+let seed = 7; const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+for (let i = 0; i < 150; i++) el('stars', 'circle', { cx: rnd() * 1280, cy: rnd() * 800, r: .6 + rnd() * 1.8, fill: rnd() < .3 ? '#7f97ff' : '#fff6e5', opacity: .12 + rnd() * .5 });
+// The plate under the drawing, as the TV draws it: rings and ticks on the floor, seen at a low angle.
+const CX = 890, FY = 672, RX = 300, RY = 66;
+el('floor', 'ellipse', { cx: CX, cy: FY, rx: RX * 1.25, ry: RY * 1.25, fill: 'url(#plate)' });
+for (const k of [.3, .58, .86]) el('floor', 'ellipse', { cx: CX, cy: FY, rx: RX * k, ry: RY * k, fill: 'none', stroke: '#fff6e5', 'stroke-opacity': .34, 'stroke-width': 2 });
+for (let s = 0; s < 24; s++) { const a = s * Math.PI / 12; el('floor', 'line', { x1: CX + Math.cos(a) * RX * .92, y1: FY + Math.sin(a) * RY * .92, x2: CX + Math.cos(a) * RX, y2: FY + Math.sin(a) * RY, stroke: '#fff6e5', 'stroke-opacity': .34, 'stroke-width': 2 }); }
+// The same parachute the demo draws: a dome of ribs, turned a little so its depth shows, in the game's own ink colours.
+const yaw = -.5, pitch = .24, S = 1080, OX = 890, OY = 372;
+const project = ([x, y, z]) => { const cx = Math.cos(yaw), sx = Math.sin(yaw), X = x * cx + z * sx, Z = -x * sx + z * cx, cp = Math.cos(pitch), sp = Math.sin(pitch), Y = y * cp - Z * sp, D = y * sp + Z * cp, k = 1 / (1 + D * .9); return [OX + X * S * k, OY - Y * S * k, D]; };
+const R = .17, RIM = .07, DOME = .12, HANG = -.06;
+const rib = (angle, steps = 26) => Array.from({ length: steps + 1 }, (_, i) => { const t = Math.PI * i / steps, a = angle * Math.PI / 180; return [Math.cos(a) * R * Math.cos(t), RIM + DOME * Math.sin(t), -Math.sin(a) * R * Math.cos(t)]; });
+const rim = (steps = 60) => Array.from({ length: steps + 1 }, (_, i) => { const a = 2 * Math.PI * i / steps; return [Math.cos(a) * R, RIM + Math.abs(Math.sin(a * 3)) * .012, -Math.sin(a) * R]; });
+const edge = angle => { const a = angle * Math.PI / 180; return [Math.cos(a) * R, RIM, -Math.sin(a) * R]; };
+const seg = (a, b, n = 14) => Array.from({ length: n + 1 }, (_, i) => a.map((v, k) => v + (b[k] - v) * i / n));
+const circle = (x, y, z, r, steps = 20) => Array.from({ length: steps + 1 }, (_, i) => { const a = 2 * Math.PI * i / steps; return [x + Math.cos(a) * r, y + Math.sin(a) * r, z]; });
+const C = ['#fff6e5', '#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff'];
+const strokes = [[2, rim()], [2, rib(0)], [1, rib(60)], [1, rib(120)], [0, [...seg(edge(210), [0, HANG, 0]), ...seg([0, HANG, 0], edge(330))]], [0, [...seg(edge(150), [0, HANG, 0]), ...seg([0, HANG, 0], edge(30))]],
+  [3, circle(0, HANG - .035, 0, .026)], [3, seg([0, HANG - .061, 0], [0, HANG - .14, 0])], [3, [...seg([-.05, HANG - .02, 0], [0, HANG - .08, 0], 6), ...seg([0, HANG - .08, 0], [.05, HANG - .02, 0], 6)]], [3, [...seg([-.04, HANG - .21, 0], [0, HANG - .14, 0], 6), ...seg([0, HANG - .14, 0], [.045, HANG - .2, 0], 6)]]];
+// A hand is never ruler-straight: every point wanders a little.
+const wobble = pts => pts.map(([x, y, z], i) => [x + Math.sin(i * .55 + x * 30) * .0022, y + Math.cos(i * .45 + y * 40) * .0022, z]);
+const path = pts => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+for (const [c, pts] of strokes) {
+  const flat = wobble(pts).map(project), depth = flat.reduce((s, p) => s + p[2], 0) / flat.length, width = 11 * (1 - depth * 1.4);
+  // Its light on the floor.
+  el('pool', 'path', { d: path(wobble(pts).map(([x, , z]) => { const p = project([x, RIM - .43, z]); return [CX + (p[0] - OX) * .8, FY + (p[1] - project([0, RIM - .43, 0])[1]) * .8]; })), stroke: C[c], 'stroke-width': 9, fill: 'none', 'stroke-linecap': 'round' });
+  el('ink', 'path', { d: path(flat), stroke: C[c], 'stroke-width': width, 'stroke-opacity': .92 });
+  el('core', 'path', { d: path(flat), stroke: '#ffffff', 'stroke-width': width * .28, 'stroke-opacity': .85 });
+}
+// The pen tip at the end of the last line, and a few sparks.
+const tip = project([.045, HANG - .2, 0]); el('ink', 'circle', { cx: tip[0], cy: tip[1], r: 11, fill: '#28c6e7', stroke: 'none' }); el('core', 'circle', { cx: tip[0], cy: tip[1], r: 5, fill: '#fff', stroke: 'none' });
+for (let i = 0; i < 16; i++) { const a = rnd() * 6.283, d = 18 + rnd() * 46; el('ink', 'circle', { cx: tip[0] + Math.cos(a) * d, cy: tip[1] + Math.sin(a) * d, r: 1.5 + rnd() * 3, fill: C[[3, 0, 1][i % 3]], stroke: 'none', opacity: .9 }); }
+// The room's guesses, as the TV's feed shows them.
+const bubble = (x, y, name, text, right) => { const g = el('bubbles', 'g', { filter: 'url(#drop)' }); g.id = `b${y}`;
+  const box = el(g.id, 'rect', { y: 0, height: 54, rx: 22, fill: right ? '#78d955' : '#0b1030', stroke: right ? '#05071a' : '#4a58b0', 'stroke-width': 3 });
+  const t = el(g.id, 'text', { x: 22, y: 38, fill: right ? '#05071a' : '#fff6e5' }); const who = document.createElementNS(NS, 'tspan'); who.setAttribute('fill', right ? '#05071a' : '#28c6e7'); who.textContent = name + '  '; t.append(who, text);
+  const w = t.getComputedTextLength() + 44; box.setAttribute('width', w); g.setAttribute('transform', `translate(${x - w} ${y})`); };
+document.fonts.ready.then(() => { bubble(1244, 448, 'Sam', 'an umbrella?', false); bubble(1244, 514, 'Bo', 'jellyfish?', false); bubble(1244, 580, 'Sam', 'got it!', true); document.title = 'ready'; });
+</script>

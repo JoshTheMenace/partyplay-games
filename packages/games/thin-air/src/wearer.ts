@@ -1,120 +1,206 @@
 /**
  * The wearer's side: the pen, the line that appears under the finger at once, and everything the wearer reads or presses
- * in-world (the word cards, the palette, the status strip, guesses drifting past). None of this exists in the TV's scene,
- * and the data behind the word cards arrives only in this seat's private view.
+ * in-world (the lesson, the word cards, the palette, the status strip, the tuning panel). None of this exists in the TV's
+ * scene, and the data behind the word cards arrives only in this seat's private view.
+ *
+ * Laid out for a narrow display: one thing at a time, straight ahead. The space in front of the chest and face is kept
+ * clear for the drawing: the word and the guesses sit just above it, the palette at the waist. Nothing depends on a dark fill. Every distance and size here that real optics or real hands might disagree with comes
+ * from `tuning()`. The glasses make only the wearer's own sounds (pen, buttons); the TV is the room's speaker.
  */
-import { CircleGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
+import { CircleGeometry, Color, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import type { ResourceScope } from '../../../party-runtime/src/resources';
 import type { SceneViewProps } from '../../../party-ui/src/index';
-import { XrBanner, XrHud, forward, yawOf, type XrHeadset, type XrPanel, type XrPanelContent, type XrSfx, type XrStage, type XrView } from '../../../party-xr/src/client';
+import { XrBanner, XrHud, forward, yawOf, type XrHeadset, type XrPanel, type XrPanelContent, type XrSfx, type XrStage, type XrTone, type XrView } from '../../../party-xr/src/client';
+import { Sparks } from './fx';
 import { INK, packPoint, tailOf, type P3 } from './ink';
-import { PenFilter, penPoint } from './pen';
-import type { Ribbon } from './ribbon';
-import { COLORS, COLOR_TONES, LEVELS, type Pen, type PrivateView, type PublicView, type Settings, type WireInput } from './types';
+import { PenFilter, PinchLatch, penHand, penPoint, tooFast } from './pen';
+import type { InkMaterials, Ribbon } from './ribbon';
+import { TUNABLES, formatTuning, setTuning, tuning, tuningVersion } from './tuning';
+import { COLORS, COLOR_TONES, LEVELS, TWISTS, packName, type Action, type HeadsetView, type Pen, type PrivateView, type PublicView, type Settings, type Tool, type WireInput } from './types';
 
 type Props = SceneViewProps<Settings, PublicView, PrivateView>;
 type Local = { k: number; c: number; pts: P3[]; d: string; done: boolean };
+type Ink = { materials: InkMaterials; closed: Ribbon; open: Ribbon };
 const clock = (ms: number) => { const seconds = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
+const LESSON: XrPanelContent[] = [
+  { title: 'Pinch, hold and move', lines: ['Touch thumb to finger and draw a line in the air'] },
+  { title: 'Look down, pinch a colour', lines: ['The palette floats at your waist'] },
+  { title: 'Now pinch Undo', lines: ['It rubs out your last line'] },
+  { title: 'Last one: pinch Done', lines: ['In the game it gives the room a last ten seconds'] },
+];
+const CARD_TONES: XrTone[] = ['lime', 'sun', 'coral', 'grape'], TOOL_TONES: XrTone[] = ['cream', 'coral', 'lime'], TINTS = COLORS.map(color => new Color(color));
 
-export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrStage, ribbon: Ribbon, sfx: XrSfx, props: () => Props) {
-  const ui = headset.ui, hud = headset.hud.group;
-  const act = (action: Record<string, unknown>) => { const view = props().publicView; sfx.play('press'); if (view) void props().sendAction({ ...action, turn: view.turn }); };
-  // Head-level HUD, 1.5 m away. Buttons that share a plane sit more than the kit's hit slack apart, so a wobbly ray cannot land on a neighbour.
-  const notice = ui.panel(.86, .18), unlock = ui.button(.9, .36, {}, () => act({ kind: 'here' })), banner = new XrBanner(ui.panel(.8, .16));
-  const cards = [0, 1, 2].map(index => { const card = ui.button(.84, .19, {}, () => act({ kind: 'pick', index })); card.mesh.position.set(0, .3 - index * .3, 0); return card; });
-  notice.mesh.position.set(0, .56, 0); unlock.mesh.position.set(0, .04, 0); banner.panel.mesh.position.set(0, .44, 0);
-  // Guesses drift up past the drawing on either side.
-  const floats = Array.from({ length: 4 }, () => ({ panel: ui.panel(.46, .1), born: -1e9, x: 0 }));
-  hud.add(notice.mesh, unlock.mesh, banner.panel.mesh, ...cards.map(card => card.mesh), ...floats.map(float => float.panel.mesh));
-  // The desk: palette and status, low and within reach, tilted up at the eyes. It follows the wearer as lazily as the HUD does.
-  const desk = new XrHud(.62, -.34), tilt = new Group(); tilt.rotation.x = -.5; desk.group.add(tilt); ui.root.add(desk.group);
-  // The word and the clock sit above the drawing space, a glance up; the palette is a glance down.
-  const status = ui.panel(.62, .15); status.mesh.position.set(0, .66, 0); hud.add(status.mesh);
-  let color = 1;
-  const disc = scope.own(new CircleGeometry(.024, 24));
+export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrStage, ink: Ink, sfx: XrSfx, props: () => Props) {
+  const ui = headset.ui;
+  const send = (action: Action) => void props().sendAction(action);
+  const act = (action: { kind: 'here' | 'taught' | 'again' } | { kind: 'pick'; index: number } | { kind: 'tool'; tool: Tool }) => { const view = props().publicView; sfx.play('press'); if (view) send({ ...action, turn: view.turn } as Action); };
+  // The cards: head level, straight ahead, one thing at a time. The shared HUD is left alone; this one's distance is tunable.
+  const cards = new XrHud(), hud = cards.group; ui.root.add(hud);
+  const notice = ui.panel(.72, .26), unlock = ui.button(.72, .3, {}, () => act({ kind: 'here' })), status = ui.panel(.66, .15), banner = new XrBanner(ui.panel(.72, .13));
+  let shown = 0, deck = 0, stale = true;
+  const card = ui.button(.72, .3, {}, () => act({ kind: 'pick', index: shown })), other = ui.button(.72, .13, { title: 'Show me another card', tone: 'cream' }, () => { shown = (shown + 1) % Math.max(1, deck); stale = true; sfx.play('press'); });
+  const again = ui.button(.5, .15, { title: 'Play again', tone: 'lime' }, () => act({ kind: 'again' })), skip = ui.button(.4, .1, { title: 'Skip the lesson', tone: 'cream' }, () => act({ kind: 'taught' }));
+  // The tuning panel: one number at a time, big − and +, and a practice pen so a change can be felt at once.
+  let tuneOn = false, tuneAt = 0;
+  const press = (change: () => void) => () => { change(); stale = true; sfx.play('press'); };
+  const nudge = (sign: number) => press(() => { const item = TUNABLES[tuneAt]; setTuning({ [item.key]: tuning()[item.key] + sign * item.step }); });
+  const turnTo = (sign: number) => press(() => { tuneAt = (tuneAt + sign + TUNABLES.length) % TUNABLES.length; });
+  const tuneOpen = ui.button(.4, .1, { title: 'Tune the glasses', tone: 'sky' }, press(() => { tuneOn = true; })), tunePanel = ui.panel(.74, .34);
+  const tuneKeys = [ui.button(.22, .14, { title: '−', tone: 'coral' }, nudge(-1)), ui.button(.22, .14, { title: '+', tone: 'lime' }, nudge(1)), ui.button(.2, .11, { title: 'Back', tone: 'cream' }, turnTo(-1)), ui.button(.2, .11, { title: 'Next', tone: 'cream' }, turnTo(1)), ui.button(.22, .11, { title: 'Close', tone: 'sky' }, press(() => { tuneOn = false; }))];
+  unlock.mesh.position.set(0, .02, 0); status.mesh.position.set(0, .31, 0); banner.panel.mesh.position.set(0, .46, 0);
+  card.mesh.position.set(0, .06, 0); other.mesh.position.set(0, -.21, 0); again.mesh.position.set(0, -.28, 0); skip.mesh.position.set(0, .56, 0); tuneOpen.mesh.position.set(0, -.3, 0);
+  tunePanel.mesh.position.set(0, .36, 0); [[-.25, .08], [.25, .08], [-.26, -.1], [.26, -.1], [0, -.1]].forEach(([x, y], index) => tuneKeys[index].mesh.position.set(x, y, 0));
+  // What sits above the middle rises a little while the wearer looks down at the palette, so the two never overlap.
+  const rise = new Group(); rise.add(notice.mesh, status.mesh, banner.panel.mesh, skip.mesh);
+  hud.add(rise, unlock.mesh, card.mesh, other.mesh, again.mesh, tuneOpen.mesh, tunePanel.mesh, ...tuneKeys.map(key => key.mesh));
+  // The desk: palette and tools at the waist, below where anybody draws, tilted up at the eyes. Big targets, well apart, so a wobbly pinch cannot land on a neighbour.
+  const desk = new XrHud(), tilt = new Group(); desk.group.add(tilt); ui.root.add(desk.group);
+  let color = 1, lessonStep = 0, lessonTurn = -1, dirty = false;
+  const practice: Local[] = [], pending: Local[] = [];
+  const practising = () => tuneOn || lessonTurn === props().publicView?.turn;
+  // Each step got right is told to the room, so the TV can tick the lesson off as it goes.
+  const learned = (step: number) => { const view = props().publicView; if (!tuneOn && view && lessonTurn === view.turn && lessonStep === step) { lessonStep++; stale = true; sfx.play('lesson'); send({ kind: 'step', turn: view.turn, step: lessonStep }); } };
+  const disc = scope.own(new CircleGeometry(.036, 24));
   const swatches = COLORS.map((value, index) => {
-    const button = ui.button(.07, .065, { tone: COLOR_TONES[index] }, () => { color = index; sfx.play('press'); }, { density: 3000 });
+    const button = ui.button(.13, .115, { tone: COLOR_TONES[index] }, () => { color = index; stale = true; sfx.play('color', { gain: index / 5 }); learned(1); }, { density: 2400 });
     const dot = new Mesh(disc, scope.own(new MeshBasicMaterial({ color: value, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false })));
-    dot.position.z = .001; dot.renderOrder = 905; dot.layers.set(ui.layer); button.mesh.add(dot); button.mesh.position.set((index % 3 - 1) * .12, index < 3 ? .115 : 0, 0); tilt.add(button.mesh);
+    dot.position.z = .001; dot.renderOrder = 905; dot.layers.set(ui.layer); button.mesh.add(dot); button.mesh.position.set((index % 3 - 1) * .15, index < 3 ? .135 : 0, 0); tilt.add(button.mesh);
     return { button, dot };
   });
-  const tools = (['undo', 'clear', 'done'] as const).map((tool, index) => {
-    const button = ui.button(.1, .07, { title: ['Undo', 'Clear', 'Done'][index], tone: (['cream', 'coral', 'lime'] as const)[index] }, () => act({ kind: 'tool', tool }), { density: 3000 });
-    button.mesh.position.set((index - 1) * .155, -.125, 0); tilt.add(button.mesh); return button;
-  });
-  const tip = new Mesh(scope.own(new SphereGeometry(.007, 12, 8)), scope.own(new MeshBasicMaterial({ color: COLORS[color], toneMapped: false, fog: false })));
-  tip.visible = false; stage.group.add(tip); scope.defer(() => tip.removeFromParent());
+  const useTool = (tool: Tool) => {
+    if (!practising()) { act({ kind: 'tool', tool }); return; }
+    // The lesson and the tuning panel draw on a scrap that never leaves the glasses.
+    sfx.play(tool === 'done' ? 'press' : tool); stale = dirty = true;
+    if (tool === 'undo') { practice.pop(); learned(2); } else if (tool === 'clear') practice.length = 0;
+    else if (!tuneOn && lessonStep === 3) { practice.length = 0; act({ kind: 'taught' }); }
+  };
+  const tools = (['undo', 'clear', 'done'] as const).map((tool, index) => { const button = ui.button(.16, .115, {}, () => useTool(tool), { density: 2400 }); button.mesh.position.set((index - 1) * .185, -.15, 0); tilt.add(button.mesh); return button; });
+  const tip = new Mesh(scope.own(new SphereGeometry(.007, 12, 8)), scope.own(new MeshBasicMaterial({ color: COLORS[color], toneMapped: false, fog: false }))), sparks = new Sparks(scope, 48, 14, 3, -.15);
+  tip.visible = false; stage.group.add(tip, sparks.points); scope.defer(() => { tip.removeFromParent(); sparks.points.removeFromParent(); });
 
-  const filter = new PenFilter(), at = new Vector3(), pending: Local[] = [];
-  let k = 0, turn = -1, placed = -1, dirty = false, seen = 0, phase = '', lastCall = false, humAt = 0, humFrom: P3 | null = null, tipPacked = '', deskSnap = true, deskOn = false;
-  const show = (panel: XrPanel, content: XrPanelContent | null) => { panel.mesh.visible = !!content; if (content) panel.set(content); };
+  const filter = new PenFilter(), latch = new PinchLatch(), at = new Vector3(), sentTip = new Vector3(), limbo: P3[] = [], lastRaw: [number, number, number] = [0, 0, 0], standRaw: [number, number, number] = [0, 0, 0];
+  let k = 0, turn = -1, placed = -1, phase = '', lastCall = false, humAt = 0, tipPacked = '', snap = true, deskOn = false, blocked = false, sparkAt = 0, seen = 0, humX = 0, humY = 0, humZ = 0, hummed = false;
+  let stroke: Local | null = null, strokeHand: 'left' | 'right' | null = null, rawAt = 0, cheered = -1e9, version = -1, sentVersion = -1, seenTuning: unknown = undefined, holdUntil = 0, standDepth = .5;
+  let seenPub: PublicView | null = null, seenMine: PrivateView | null = null, lesson = false, scrap = false, running = false, waiting = false;
+  const show = (panel: XrPanel, content: XrPanelContent | null | undefined | false) => { panel.mesh.visible = !!content; if (content) panel.set(content); };
+  const add = (to: Local, x: number, y: number, z: number, step: number) => { const last = to.pts.at(-1); if (to.pts.length >= INK.strokePoints || last && Math.hypot(x - last[0], y - last[1], z - last[2]) < step) return; const point: P3 = [x, y, z]; to.pts.push(point); to.d += packPoint(point); dirty = true; };
+  const lift = () => { if (stroke) { stroke.done = true; stroke = null; sfx.play('dab'); } limbo.length = 0; };
+  // A stand-in has no depth of its own: the wheel (or a script) pushes the pen away from the eye and pulls it back.
+  const reach = (metres: number) => { standDepth = Math.max(.25, Math.min(.95, metres)); };
+  scope.listen(window, 'wheel', event => reach(standDepth - Math.sign((event as WheelEvent).deltaY) * .03));
   // For QA scripts and the demo: where each control is on the stand-in's view (−1…1, y up), to aim the pointer at, and what this seat has been told.
-  const secret = () => { const mine = props().privateView; return mine?.seat === 'headset' ? { word: mine.word, choices: mine.choices?.map(choice => choice.word) ?? null } : { word: null, choices: null }; };
-  const spot = (panel: XrPanel) => { const p = panel.mesh.getWorldPosition(new Vector3()).project(headset.camera); return panel.mesh.visible && (panel.mesh.parent === hud || desk.group.visible) ? [p.x, p.y] : null; };
-  const targets = () => ({ ...secret(), desk: deskOn, unlock: spot(unlock), cards: cards.map(spot), colors: swatches.map(item => spot(item.button)), undo: spot(tools[0]), clear: spot(tools[1]), done: spot(tools[2]) });
-  (window as { __thinAirTargets?: typeof targets }).__thinAirTargets = targets; scope.defer(() => { delete (window as { __thinAirTargets?: unknown }).__thinAirTargets; });
+  const secret = () => { const mine = props().privateView; return mine?.seat === 'headset' ? { word: mine.word, choices: mine.choices?.map(choice => choice.word) ?? null, fresh: mine.fresh, locked: mine.locked } : { word: null, choices: null, fresh: false, locked: true }; };
+  const spot = (panel: XrPanel) => { let visible = panel.mesh.visible; panel.mesh.traverseAncestors(parent => { visible &&= parent.visible; }); const p = panel.mesh.getWorldPosition(new Vector3()).project(headset.camera); return visible ? [p.x, p.y] : null; };
+  const targets = () => ({ ...secret(), desk: deskOn, shown, lesson: lesson ? lessonStep : null, tuning: tuneOn ? TUNABLES[tuneAt].key : null, unlock: spot(unlock), card: spot(card), other: spot(other), colors: swatches.map(item => spot(item.button)), undo: spot(tools[0]), clear: spot(tools[1]), done: spot(tools[2]), skip: spot(skip), again: spot(again), tune: spot(tuneOpen), tuneKeys: tuneKeys.map(spot) });
+  const hooks = { depth: reach };
+  Object.assign(window, { __thinAirTargets: targets, __thinAirPen: hooks });
+  scope.defer(() => { const page = window as { __thinAirTargets?: unknown; __thinAirPen?: unknown }; if (page.__thinAirTargets === targets) delete page.__thinAirTargets; if (page.__thinAirPen === hooks) delete page.__thinAirPen; });
+
+  /** What the wearer reads: one thing at a time, in the middle. Redrawn when the room or a button changed something, not every frame. */
+  const refresh = (pub: PublicView, mine: HeadsetView | null) => {
+    const name = pub.roster.find(seat => seat.id === pub.wearer)?.name ?? '', solo = pub.wearer === pub.headsetId, me = pub.roster.findIndex(seat => seat.id === pub.wearer);
+    const choices = pub.phase === 'ready' && !lesson ? mine?.choices ?? null : null, order = `Drawing ${pub.index + 1} of ${pub.turns}`, twist = pub.twist ? TWISTS[pub.twist] : null, next = pub.next === undefined ? '' : pub.roster[pub.next]?.name ?? '';
+    show(notice, tuneOn ? null
+      : lesson ? { eyebrow: `Lesson ${Math.min(4, lessonStep + 1)} of 4`, ...LESSON[Math.min(3, lessonStep)], tone: 'sky' }
+      : choices ? twist && { eyebrow: 'Twist this turn', title: twist[0], footer: twist[1], tone: 'grape' }
+      : pub.phase === 'handoff' ? { eyebrow: order, title: solo ? 'Get ready to draw' : `${name} wears the glasses next`, ...(twist ? { footer: `Twist: ${twist[0]}` } : {}) }
+      : pub.phase === 'recap' ? { eyebrow: `It was ${pub.word ?? ''}`, title: pub.got.length ? `${pub.got.length} of ${pub.of} got it` : 'Nobody got it', footer: `+${pub.gains?.[me] ?? 0} for the drawing${next && !solo ? ` · pass the glasses to ${next}` : ''}`, tone: pub.got.length ? 'lime' : 'coral' }
+      : pub.phase === 'finale' && { eyebrow: 'Final scores', lines: pub.roster.map((seat, index) => ({ seat, score: pub.scores[index] })).filter(row => !row.seat.bot).sort((a, b) => b.score - a.score).slice(0, 4).map(row => `${row.seat.name}  ${row.score}`) });
+    notice.mesh.position.y = pub.phase === 'recap' || pub.phase === 'finale' ? .08 : pub.phase === 'handoff' ? .1 : .37;
+    show(unlock, pub.phase === 'ready' && mine?.locked && !tuneOn && { eyebrow: order, title: solo ? 'Pinch to begin' : `I am ${name}`, footer: solo ? 'Aim here and pinch' : 'Pinch here when the glasses are on your head', tone: 'lime' });
+    deck = choices?.length ?? 0; const at = Math.min(shown, deck - 1), choice = choices?.[at];
+    show(card, choice && { eyebrow: `Card ${at + 1} of ${deck} · ${choice.pack === 'hat' ? 'written by the room' : LEVELS[choice.level]}`, title: choice.word, footer: `${packName(choice.pack)} · pinch this card to draw it`, tone: choice.pack === 'hat' ? 'grape' : CARD_TONES[choice.level] });
+    other.mesh.visible = !!choice; again.mesh.visible = pub.phase === 'finale'; skip.mesh.visible = lesson && !tuneOn; tuneOpen.mesh.visible = waiting && !tuneOn;
+    const item = TUNABLES[tuneAt];
+    show(tunePanel, tuneOn && { eyebrow: `Tuning ${tuneAt + 1} of ${TUNABLES.length}`, title: `${item.label}: ${formatTuning(item, tuning()[item.key])}`, lines: [`Raise it if ${item.raise}.`, `Lower it if ${item.lower}.`], footer: 'Pinch and draw to feel the change', tone: 'sky' });
+    for (const key of tuneKeys) key.mesh.visible = tuneOn;
+    desk.group.visible = running || scrap; status.mesh.visible = running;
+    const seconds = Math.ceil(pub.remainingMs / 1000), blind = pub.twist === 'blind';
+    const aside = pub.used >= 1 ? 'Out of ink: undo or clear' : pub.used > .8 ? 'Ink is running low' : twist ? `${twist[0]}: ${blind ? 'only the room can see your lines' : twist[1].toLowerCase()}` : '';
+    if (running) status.set({ eyebrow: `${clock(pub.remainingMs)} · ${pub.got.length} of ${pub.of} got it`, title: mine?.word ?? '', tone: pub.lastCall || seconds <= 10 ? 'coral' : 'sun', progress: seconds * 1000 / pub.turnMs, ...(aside ? { footer: aside } : {}) });
+    // An artist with invisible ink sees the pen tip and nothing else, until the reveal.
+    ink.closed.group.visible = ink.open.group.visible = !(running && blind);
+    swatches.forEach(({ button, dot }, index) => { button.set({ tone: COLOR_TONES[index], ...(index === color ? { progress: 1 } : {}) }); dot.scale.setScalar(index === color ? 1.2 : .85); });
+    // During the lesson the tool to pinch next is lit.
+    const wanted = lesson ? [-1, -1, 0, 2][Math.min(3, lessonStep)] : -1;
+    tools.forEach((button, index) => button.set({ title: ['Undo', 'Clear', 'Done'][index], tone: index === wanted ? 'sky' : TOOL_TONES[index], ...(index === wanted ? { progress: 1 } : {}) }));
+  };
 
   return {
     frame(view: XrView) {
-      const { publicView: pub, privateView } = props(), mine = privateView?.seat === 'headset' ? privateView : null, input = view.input;
-      banner.update(view.nowMs);
-      desk.update(input.head.p, yawOf(input.head.q), view.dtSeconds, deskSnap); deskSnap = false;
-      if (!pub) { for (const panel of [notice, unlock, ...cards, status]) panel.mesh.visible = false; desk.group.visible = tip.visible = false; return; }
-      const live = pub.phase === 'live', name = pub.roster.find(seat => seat.id === pub.wearer)?.name ?? '', solo = pub.wearer === pub.headsetId, who = solo ? 'You are' : `${name} is`;
-      if (pub.turn !== turn) { turn = pub.turn; k = 0; seen = 0; pending.length = 0; dirty = true; lastCall = false; }
+      const { publicView: pub, privateView } = props(), mine = privateView?.seat === 'headset' ? privateView : null, input = view.input, t = tuning();
+      // The room's copy of the tuning follows this device and the other way round; a change made here is not undone by an older echo.
+      if (pub && pub.tuning !== seenTuning) { const first = seenTuning === undefined; seenTuning = pub.tuning; if (!first && view.nowMs > holdUntil && setTuning(pub.tuning)) sentVersion = tuningVersion(); }
+      if (pub && sentVersion !== tuningVersion()) { sentVersion = tuningVersion(); holdUntil = view.nowMs + 1500; send({ kind: 'tune', values: t }); }
+      if (version !== tuningVersion()) {
+        version = tuningVersion(); Object.assign(cards, { distance: t.cardDist / 100, height: t.cardDrop / 100 }); Object.assign(desk, { distance: t.deskDist / 100, height: -t.deskDrop / 100 });
+        hud.scale.setScalar(t.cardSize / 100); tilt.scale.setScalar(t.deskSize / 100); tilt.rotation.x = -Math.atan2(t.deskDrop, t.deskDist); ink.materials.style(t.width / 2000, t.glow / 100); snap = stale = true;
+      }
+      const gaze = forward(input.head.q), yaw = yawOf(input.head.q), pitch = Math.asin(Math.max(-1, Math.min(1, gaze[1])));
+      banner.update(view.nowMs); cards.update(input.head.p, yaw, view.dtSeconds, snap, pitch); desk.update(input.head.p, yaw, view.dtSeconds, snap); snap = false; sparks.update(view.dtSeconds);
+      if (!pub) { for (const panel of [notice, unlock, card, other, status, again, skip, tuneOpen, tunePanel, ...tuneKeys]) panel.mesh.visible = false; desk.group.visible = tip.visible = false; return; }
+      const live = pub.phase === 'live';
+      if (pub.turn !== turn) { turn = pub.turn; k = 0; seen = 0; pending.length = 0; practice.length = 0; lift(); latch.reset(); dirty = true; lastCall = false; shown = 0; }
       // Each turn's drawing sits where its wearer stands and faces the way they face.
-      if (live && placed !== pub.turn && input.worn) { placed = pub.turn; stage.placeAt([view.local.head.p[0], 0, view.local.head.p[2]], yawOf(view.local.head.q)); filter.reset(); deskSnap = true; }
-      if (pub.phase !== phase) { if (live && phase === 'ready') sfx.play('start'); if (pub.phase === 'paused') banner.hold({ title: 'Paused', footer: 'Put the glasses back on', tone: 'coral' }); else if (phase === 'paused') banner.hide(); phase = pub.phase; }
-
-      // What the wearer reads.
-      const choices = mine?.choices ?? null, guessers = pub.roster.filter(seat => seat.id !== pub.wearer).length, mineIndex = pub.roster.findIndex(seat => seat.id === pub.wearer);
-      show(notice, pub.phase === 'handoff' ? { eyebrow: `Turn ${pub.index + 1} of ${pub.turns}`, title: solo ? 'Get ready to draw' : `${name} wears the glasses next` }
-        : pub.phase === 'ready' ? choices ? { eyebrow: 'Your secret word', title: 'Pinch one to draw it' } : { eyebrow: `Turn ${pub.index + 1} of ${pub.turns}`, title: `${who} drawing` }
-        : pub.phase === 'recap' ? { eyebrow: `It was ${pub.word ?? ''}`, title: pub.got.length ? `${pub.got.length} of ${guessers} got it` : 'Nobody got it', footer: `+${pub.gains?.[mineIndex] ?? 0} points for the drawing`, tone: pub.got.length ? 'lime' : 'coral' }
-        : pub.phase === 'finale' ? { eyebrow: 'Final scores', lines: pub.roster.map((seat, index) => ({ seat, score: pub.scores[index] })).filter(row => !row.seat.bot).sort((a, b) => b.score - a.score).slice(0, 4).map(row => `${row.seat.name}  ${row.score}`), footer: 'Thanks for playing' } : null);
-      notice.mesh.position.y = pub.phase === 'ready' && choices ? .56 : pub.phase === 'ready' ? .4 : .2;
-      show(unlock, pub.phase === 'ready' && !choices ? { title: solo ? 'Pinch to begin' : `I am ${name}`, footer: solo ? 'Aim here and pinch' : 'Pinch here when the glasses are on your head', tone: 'lime' } : null);
-      cards.forEach((card, index) => show(card, pub.phase === 'ready' && choices ? { eyebrow: LEVELS[choices[index].level], title: choices[index].word, tone: (['lime', 'sun', 'coral'] as const)[index] } : null));
-      desk.group.visible = status.mesh.visible = live || pub.phase === 'paused';
-      const seconds = Math.ceil(pub.remainingMs / 1000);
-      status.set({ eyebrow: `${clock(pub.remainingMs)} · ${pub.got.length} of ${guessers} got it`, title: mine?.word ?? '', tone: pub.lastCall ? 'coral' : 'sun', progress: seconds * 1000 / pub.turnMs, ...(pub.used > .8 ? { footer: pub.used >= 1 ? 'Out of ink: undo or clear' : 'Ink is running low' } : {}) });
-      swatches.forEach(({ button, dot }, index) => { button.set({ tone: COLOR_TONES[index], ...(index === color ? { progress: 1 } : {}) }); dot.scale.setScalar(index === color ? 1.2 : .85); });
-      // The palette answers only while the wearer looks down at it, so a stroke drawn low never lands on a button by accident.
-      const gaze = forward(input.head.q), dx = desk.group.position.x - input.head.p[0], dy = desk.group.position.y - input.head.p[1], dz = desk.group.position.z - input.head.p[2];
-      const facing = (gaze[0] * dx + gaze[1] * dy + gaze[2] * dz) / (Math.hypot(dx, dy, dz) || 1); deskOn = facing > (deskOn ? .9 : .94);
-      for (const { button } of swatches) button.enabled = deskOn;
-      tools[0].enabled = tools[1].enabled = deskOn && (pub.ink.length > 0 || pending.length > 0); tools[2].enabled = deskOn && !pub.lastCall;
+      if (live && placed !== pub.turn && input.worn) { placed = pub.turn; stage.placeAt([view.local.head.p[0], 0, view.local.head.p[2]], yawOf(view.local.head.q)); filter.reset(); snap = true; }
+      if (pub.phase !== phase) {
+        if (live && phase === 'ready') { practice.length = 0; dirty = true; }
+        if (pub.phase === 'paused') { banner.hold({ title: 'Paused', footer: 'Put the glasses back on', tone: 'coral' }); sfx.play('pause'); } else if (phase === 'paused') { banner.hide(); sfx.play('resume'); }
+        phase = pub.phase;
+      }
+      // The lesson belongs to one wearer's wait: it starts when the rules say this wearer is new, and ends when they say otherwise.
+      running = live || pub.phase === 'paused'; waiting = pub.phase === 'handoff' || pub.phase === 'ready' && !!mine?.locked; lesson = pub.phase === 'ready' && !!mine && !mine.locked && mine.fresh;
+      if (lesson && lessonTurn !== pub.turn) { lessonTurn = pub.turn; lessonStep = 0; practice.length = 0; dirty = stale = true; } else if (!lesson && lessonTurn === pub.turn) { lessonTurn = -1; practice.length = 0; dirty = stale = true; }
+      if (tuneOn && !waiting) { tuneOn = false; practice.length = 0; dirty = stale = true; }
+      if (lesson && lessonStep === 0 && practice.some(line => line.done && line.pts.length >= 8)) learned(0);
+      scrap = lesson || tuneOn;
       if (pub.lastCall && !lastCall) { lastCall = true; banner.show({ title: 'Last call: 10 seconds', tone: 'coral' }, view.nowMs, 2200); }
-      // New guesses: wrong ones drift past with their text, a near miss and a hit only say who.
-      for (const item of pub.feed) {
-        if (item.n <= seen) continue; seen = item.n;
-        const by = pub.roster.find(seat => seat.id === item.by)?.name ?? 'Someone';
-        if (item.kind === 'correct') { sfx.play('right', { gain: .6 }); banner.show({ title: `${by} got it!`, tone: 'lime' }, view.nowMs, 2000); continue; }
-        const float = floats.reduce((oldest, candidate) => candidate.born < oldest.born ? candidate : oldest), side = floats.indexOf(float) % 2 ? 1 : -1;
-        float.born = view.nowMs; float.x = side * (.72 + (item.n % 3) * .06); float.panel.set(item.kind === 'close' ? { title: `${by} is close!`, tone: 'sun' } : { title: `${item.text}?`, tone: 'cream' });
+      // New guesses: the latest sits under the word, and a right one gets a banner. (The TV plays their sounds.)
+      for (const guess of pub.feed) {
+        if (guess.n <= seen) continue; seen = guess.n;
+        const by = pub.roster[guess.by]?.name ?? 'Someone';
+        // A wrong guess never pushes a fresh "got it" off the banner.
+        if (guess.kind === 'correct') { cheered = view.nowMs; banner.show({ title: `${by} got it!`, tone: 'lime' }, view.nowMs, 2000); }
+        else if (view.nowMs - cheered > 1200) banner.show(guess.kind === 'close' ? { title: `${by} is close!`, tone: 'sun' } : { title: `${by}: ${guess.text}?`, tone: 'cream' }, view.nowMs, 2600);
       }
-      for (const float of floats) {
-        const age = (view.nowMs - float.born) / 5000; float.panel.mesh.visible = age < 1 && (live || pub.phase === 'paused');
-        if (float.panel.mesh.visible) { float.panel.mesh.position.set(float.x, -.4 + age * .8, 0); float.panel.mesh.material.opacity = Math.min(1, age * 8, (1 - age) * 3); }
-      }
+      if (stale || pub !== seenPub || privateView !== seenMine) { stale = false; seenPub = pub; seenMine = privateView; refresh(pub, mine); }
+      // The palette answers only while the wearer looks down at it, so a stroke drawn low never lands on a button by accident.
+      const dx = desk.group.position.x - input.head.p[0], dy = desk.group.position.y - input.head.p[1], dz = desk.group.position.z - input.head.p[2];
+      const facing = (gaze[0] * dx + gaze[1] * dy + gaze[2] * dz) / (Math.hypot(dx, dy, dz) || 1); deskOn = facing > (deskOn ? .93 : .955);
+      for (const { button } of swatches) button.enabled = deskOn;
+      tools[0].enabled = tools[1].enabled = deskOn && (scrap ? practice.length > 0 : pub.ink.length > 0 || pending.length > 0); tools[2].enabled = deskOn && (scrap ? lesson && lessonStep === 3 : live && !pub.lastCall);
 
-      // The pen. A press that a button took is not ink.
-      at.set(...filter.next(penPoint(input), view.dtSeconds)); stage.group.worldToLocal(at);
-      const point: P3 = [at.x, at.y, at.z];
-      let stroke = pending.at(-1); if (stroke?.done) stroke = undefined;
-      if (stroke && (!input.select || !live)) { stroke.done = true; stroke = undefined; }
-      if (!stroke && live && pub.used < 1 && input.pressed && !view.uiUsed && !view.hover) { k = Math.max(k, mine?.closed ?? 0) + 1; stroke = { k, c: color, pts: [], d: '', done: false }; pending.push(stroke); humFrom = null; }
-      if (stroke && stroke.pts.length < INK.strokePoints) {
-        const last = stroke.pts.at(-1);
-        if (!last || Math.hypot(point[0] - last[0], point[1] - last[1], point[2] - last[2]) >= INK.spacing) { stroke.pts.push(point); stroke.d += packPoint(point); dirty = true; }
-      }
+      // The pen. A press that a button took is not ink, and neither is the rest of that pinch.
+      if (input.pressed && (view.uiUsed || view.hover)) blocked = true; else if (!input.select) blocked = false;
+      const canDraw = live && pub.used < 1 || scrap, standIn = input.mode === 'standin' && input.rayFrom === 'pointer';
+      if (standIn) for (let a = 0; a < 3; a++) standRaw[a] = input.ray.o[a] + input.ray.d[a] * standDepth;
+      const raw = standIn ? standRaw : stroke ? penPoint(input, t.reach / 100, strokeHand) : penPoint(input, t.reach / 100);
+      let pen = latch.step(input.select && !blocked && canDraw, !!raw, view.nowMs, t.release, t.lost);
+      if (stroke && !canDraw) { latch.reset(); pen = 'up'; }
+      // A sample no hand could have reached is a tracking glitch: end this line there and start another, rather than draw a spike.
+      if (pen === 'hold' && stroke && raw && tooFast(lastRaw, raw, (view.nowMs - rawAt) / 1000, t.speed)) { lift(); pen = 'down'; }
+      if (pen === 'down') filter.reset();
+      if (raw) { at.set(...filter.next(raw, view.dtSeconds, t.smooth / 1000)); stage.group.worldToLocal(at); lastRaw[0] = raw[0]; lastRaw[1] = raw[1]; lastRaw[2] = raw[2]; rawAt = view.nowMs; }
+      const step = t.step / 1000;
+      if (pen === 'down') {
+        lift(); strokeHand = standIn ? null : penHand(input); hummed = false;
+        if (scrap) { if (practice.length >= 10) practice.shift(); practice.push(stroke = { k: 0, c: color, pts: [], d: '', done: false }); } else { k = Math.max(k, mine?.closed ?? 0) + 1; pending.push(stroke = { k, c: color, pts: [], d: '', done: false }); }
+        add(stroke, at.x, at.y, at.z, 0);
+      } else if (pen === 'hold' && stroke) { for (const held of limbo) add(stroke, held[0], held[1], held[2], step); limbo.length = 0; add(stroke, at.x, at.y, at.z, step); }
+      else if (pen === 'wait' && stroke && raw && limbo.length < 64) limbo.push([at.x, at.y, at.z]);
+      else if (pen === 'up') lift();
       // Strokes the server has closed are in the shared ink now; drop the local copies in the same frame.
       const closed = mine?.closed ?? 0; while (pending.length && pending[0].k <= closed && pending[0].done) { pending.shift(); dirty = true; }
-      if (dirty) { dirty = false; ribbon.set(pending.map(item => ({ c: item.c, pts: item.pts }))); }
-      tip.visible = live; tip.position.copy(at); tip.material.color.set(COLORS[color]); tip.scale.setScalar(stroke ? 1.5 : 1); tipPacked = live ? packPoint(point) : '';
+      if (dirty) { dirty = false; ink.open.set((scrap ? practice : pending).map(line => ({ c: line.c, pts: line.pts }))); }
+      // While a line is being drawn the word strip steps back, so nothing sits over the pen on a narrow display.
+      const ease = 1 - Math.exp(-view.dtSeconds / .12); status.mesh.material.opacity += ((stroke ? .2 : 1) - status.mesh.material.opacity) * ease; rise.position.y += ((deskOn && desk.group.visible ? .08 : 0) - rise.position.y) * ease;
+      tip.visible = (live || scrap) && !!raw; tip.position.copy(at); tip.material.color.set(COLORS[color]); tip.scale.setScalar(stroke ? 1.6 : 1);
+      if (!live || !raw) tipPacked = ''; else if (!tipPacked || sentTip.distanceToSquared(at) > 1e-6) { sentTip.copy(at); tipPacked = packPoint([at.x, at.y, at.z]); }
+      if (stroke && view.nowMs - sparkAt > 40) { sparkAt = view.nowMs; sparks.emit(at.x, at.y, at.z, TINTS[color], .1, .55); }
       if (stroke && view.nowMs - humAt > 95) {
-        const speed = humFrom ? Math.hypot(point[0] - humFrom[0], point[1] - humFrom[1], point[2] - humFrom[2]) / Math.max(.02, (view.nowMs - humAt) / 1000) : 0;
-        humAt = view.nowMs; humFrom = point; sfx.play('ink', { gain: Math.min(1, speed / .9) });
+        // The pen hums while ink flows, higher the faster the hand moves.
+        const speed = hummed ? Math.hypot(at.x - humX, at.y - humY, at.z - humZ) / Math.max(.02, (view.nowMs - humAt) / 1000) : 0;
+        humAt = view.nowMs; humX = at.x; humY = at.y; humZ = at.z; hummed = true; sfx.play('ink', { gain: Math.min(1, speed / .9) });
       }
     },
     /** The seat's held input: the pose for the mirror, the pen tip, and the tail of the newest stroke the server has not finished with. */

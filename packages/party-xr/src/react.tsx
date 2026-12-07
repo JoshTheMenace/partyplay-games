@@ -70,13 +70,15 @@ export type XrLobbyProps<Settings> = LobbyViewProps<Settings> & {
   phones: string;
   /** Extra lobby content for the display (rules, settings summary). */
   children?: ReactNode;
+  /** Replaces the host's "… is a prototype" line on the display; `null` shows none. Default: that line. */
+  note?: ReactNode;
 };
 /**
  * Lobby for every screen of an XR game. The TV explains how to bring the glasses in and shows who is what. A device that
  * can open an immersive session and is not phone-shaped offers itself as the glasses with one tap; any device can be a
  * stand-in headset. People on phones just tap Ready.
  */
-export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId, isHost, connected, error, onChoice, onReady, children }: XrLobbyProps<Settings>) {
+export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId, isHost, connected, error, onChoice, onReady, children, note }: XrLobbyProps<Settings>) {
   const me = players.find(player => player.id === playerId), { headset, people } = splitXrSeats(players), mine = !!me && headset?.id === me.id;
   const [support, setSupport] = useState<XrSupport | null>(null), [secure, setSecure] = useState<{ url: string | null; port: number | null }>({ url: null, port: null }), secureUrl = secure.url, offered = useRef(false), { phone } = usePhoneOrientation();
   useEffect(() => { let live = true; void xrSupport().then(value => { if (live) setSupport(value); }); return () => { live = false; }; }, []);
@@ -95,7 +97,7 @@ export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId
       <li><b>XR glasses:</b> open {secureUrl ? <code>{secureUrl.replace(/^https:\/\//, 'https://')}</code> : <em>the https address of this server</em>} in the glasses’ browser, accept the certificate warning, tap <b>Join with a code</b> and enter the room code. {!secureUrl && (secure.port ? `Its https port is ${secure.port}, but it is listening on this computer only: start it without HOST=127.0.0.1 so the glasses can reach it.` : location.protocol !== 'https:' && 'This server is running without https: restart it with --https (see docs/party-platform/XR.md).')}</li>
       <li><b>No glasses?</b> Join from any spare laptop, tablet or phone and choose <b>Stand-in headset</b>. It plays the wearer’s seat with a mouse or a finger.</li>
     </ol>}
-    {isHost && <p className="pxr-lobby-note">{title} is a {prefer.toUpperCase()} prototype. The TV mirrors what the wearer sees; it receives no video.</p>}
+    {isHost && (note === undefined ? <p className="pxr-lobby-note">{title} is a {prefer.toUpperCase()} prototype. The TV mirrors what the wearer sees; it receives no video.</p> : note)}
     {children}
   </Panel>;
   return <Panel className="pxr-lobby pxr-lobby-seat" data-code={code}>

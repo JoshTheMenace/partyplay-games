@@ -7,7 +7,8 @@ import { judge, type Entry } from './match';
 export type BotGuess = { at: number; text: string };
 
 export function planBot(random: () => number, entry: Entry, words: readonly Entry[], known: ReadonlySet<string>): BotGuess[] {
-  const decoys = words.filter(other => other.cat === entry.cat && other !== entry && judge(other.word, entry, known) === 'wrong');
+  // A word out of the hat belongs to no pack: its wrong guesses come from anywhere.
+  const decoys = words.filter(other => (entry.cat === 'hat' ? other.level === entry.level : other.cat === entry.cat) && other !== entry && judge(other.word, entry, known) === 'wrong');
   for (let i = decoys.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [decoys[i], decoys[j]] = [decoys[j], decoys[i]]; }
   const plan: BotGuess[] = [], wrong = 1 + Math.floor(random() * 3);
   let at = 4000 + random() * 7000;

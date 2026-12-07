@@ -2,7 +2,8 @@
  * The rules tick at 30 Hz and publish views at 20 Hz through a JSON round trip, like the room would. The glasses' pane is
  * the party-xr stand-in headset, so the mouse draws; scripts drive it through window.__partyXrStandIn.
  *
- * Query: people (phones, 0–8, default 2), seed, seconds (45|70|90), laps, bots (auto|off), long=1 (16-character names),
+ * Query: people (phones, 0–63, default 2), seed, any room setting (seconds, length, words, pack, hat, teams, twists,
+ * tutorial, bots), long=1 (16-character names),
  * only=tv|glasses|phone (one pane filling the window, for screenshots; phone=<n> picks which phone; tv and phone hold a
  * worn, motionless headset so scripts can play the wearer through __thinAir.act), caption=<text>.
  * window.__thinAir exposes { state, view(), secret(), act(id, action), people } for scripted sessions.
@@ -15,14 +16,15 @@ import { packPose, restPose } from '../../../party-xr/src/index';
 import { XrSfx } from '../../../party-xr/src/sfx';
 import { SOUNDS } from '../src/audio';
 import { client } from '../src/client';
+import { packPoint, packPoints, tailOf } from '../src/ink';
 import { rules, type Input } from '../src/server';
 import type { PrivateView, PublicView } from '../src/types';
 
-const q = new URLSearchParams(location.search), people = Math.max(0, Math.min(8, Number(q.get('people') ?? 2))), long = q.get('long') === '1';
+const q = new URLSearchParams(location.search), people = Math.max(0, Math.min(63, Number(q.get('people') ?? 2))), long = q.get('long') === '1';
 const NAMES = ['Mira', 'Oskar', 'Lin', 'Tess', 'Juno', 'Kit', 'Remy', 'Sol'], LONG = ['Bartholomew Fizzz', 'Gertrude Q. Hoott', 'Wilhelmina Wobbbb', 'Maximilian Mossss', 'Ottoline Pepperrr', 'Persephone Quill', 'Archibald Snooze', 'Clementine Zapp'];
 const COLORS = ['#ff5748', '#28c6e7', '#78d955', '#b58aff', '#ffd24a', '#ff8ac0', '#5ad1b3', '#ff9a3c'];
-const players = [{ id: 'hs', name: 'Glasses', color: '#fff6e5', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: people }, (_, i) => ({ id: `p${i + 1}`, name: (long ? LONG[i].slice(0, 16) : NAMES[i]), color: COLORS[i] }))];
-const settings = rules.validateSettings({ seconds: Number(q.get('seconds') ?? 70), laps: Number(q.get('laps') ?? 1), bots: q.get('bots') ?? 'auto' });
+const players = [{ id: 'hs', name: 'Glasses', color: '#fff6e5', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: people }, (_, i) => ({ id: `p${i + 1}`, name: long ? LONG[i % 8].slice(0, 16) : i < 8 ? NAMES[i] : `${NAMES[i % 8]} ${Math.floor(i / 8) + 1}`, color: COLORS[i % 8] }))];
+const settings = rules.validateSettings(Object.fromEntries(['seconds', 'length', 'words', 'pack', 'hat', 'teams', 'twists', 'tutorial', 'bots'].flatMap(key => { const value = q.get(key); return value === null ? [] : [[key, key === 'seconds' ? Number(value) : value === 'true' ? true : value === 'false' ? false : value]]; })));
 const epoch = performance.now(), serverNowMs = () => 1e6 + performance.now() - epoch;
 const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 20260908), nowMs: serverNowMs() }, settings);
 const only = q.get('only'), inputs = new Map<string, Input>(), wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -53,7 +55,14 @@ async function renderAudio(log: { name: string; t: number; pan: number; gain: nu
   let binary = ''; for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(binary);
 }
-Object.assign(window, { __thinAir: { renderAudio, state, people: players.slice(1).map(player => player.id), view: () => snapshot().pub, secret: () => snapshot().seats.hs, act, start: () => { running = true; } } });
+/** For scripts with no glasses pane: draw one stroke through the rules' own input path, a few points at a time, as a pen would. */
+async function ink(c: number, points: number[][], chunk = 5, ms = 70) {
+  const k = (snapshot().seats.hs as { closed: number }).closed + 1, turn = snapshot().pub.turn, pose = packPose({ ...restPose('standin'), worn: true });
+  const hold = (n: number, on: boolean) => inputs.set('hs', rules.parseInput({ pose, tip: packPoint(points[n - 1]), pen: { t: turn, k, c, ...tailOf(packPoints(points.slice(0, n))), on } }));
+  for (let n = 1; n < points.length; n += chunk) { hold(n, true); await new Promise(done => setTimeout(done, ms)); }
+  hold(points.length, true); await new Promise(done => setTimeout(done, ms * 2)); hold(points.length, false); await new Promise(done => setTimeout(done, ms * 2));
+}
+Object.assign(window, { __thinAir: { renderAudio, ink, state, people: players.slice(1).map(player => player.id), view: () => snapshot().pub, secret: () => snapshot().seats.hs, act, start: () => { running = true; } } });
 
 const controller = new AbortController(), noop = () => {};
 function Seat({ id, frame, scene }: { id: string | null; frame: Frame; scene: boolean }) {

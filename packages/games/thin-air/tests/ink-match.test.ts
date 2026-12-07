@@ -4,7 +4,8 @@ import { INK, addTail, isPacked, packPoint, packPoints, pointCount, simplify, ta
 import { distance, fold, judge, knownWords, type Entry } from '../src/match';
 import { LOOKALIKES, WORDS } from '../src/content';
 import { planBot } from '../src/bot';
-import { CANVAS_REACH, PenFilter, penPoint } from '../src/pen';
+import { CANVAS_REACH, PenFilter, PinchLatch, penHand, penPoint, tooFast } from '../src/pen';
+import { GUESS_MAX, PACKS } from '../src/types';
 
 const KNOWN = knownWords(WORDS, LOOKALIKES), entry = (word: string) => WORDS.find(item => item.word === word)!;
 
@@ -42,12 +43,18 @@ test('simplification keeps ends and corners, drops points on a straight run, and
   for (const short of ['', packPoints([[0, 0, 0]]), packPoints([[0, 0, 0], [1, 1, 1]])]) assert.equal(simplify(short), short);
 });
 
-test('the word list: at least 300 unique drawable words in ten categories and four difficulties', () => {
-  assert(WORDS.length >= 300, String(WORDS.length));
-  assert.equal(new Set(WORDS.map(item => item.word)).size, WORDS.length, 'no word twice');
-  assert.equal(new Set(WORDS.map(item => item.cat)).size, 10);
-  for (const level of [0, 1, 2, 3]) assert(WORDS.filter(item => item.level === level).length >= 40, `level ${level}`);
-  for (const item of WORDS) { assert.match(item.word, /^[a-z]+(?:[ -][a-z]+)*$/, item.word); assert(item.word.length <= 16, item.word); assert.equal(judge(item.word, item, KNOWN), 'correct', item.word); for (const alt of item.alts ?? []) assert.equal(judge(alt, item, KNOWN), 'correct', alt); for (const near of item.near ?? []) assert.equal(judge(near, item, KNOWN), 'close', `${near} for ${item.word}`); }
+test('the word list: twenty packs, four difficulties, every word unique, typeable and judged right', () => {
+  assert(WORDS.length >= 1500, String(WORDS.length));
+  assert.equal(new Set(WORDS.map(item => fold(item.word).compact)).size, WORDS.length, 'no word twice, however it is spelt');
+  assert.deepEqual([...new Set(WORDS.map(item => item.cat))], PACKS.slice(1).map(pack => pack[0]), 'every pack on the settings screen has words, and no others');
+  for (const [id] of PACKS.slice(1)) for (const level of [0, 1, 2, 3]) assert(WORDS.filter(item => item.cat === id && item.level === level).length >= (level ? 18 : 8), `${id} level ${level}`);
+  // The default cards (medium, tricky, fiendish) outnumber the easy ones six to one.
+  assert(WORDS.filter(item => item.level > 0).length >= 1300);
+  for (const item of WORDS) {
+    assert.match(item.word, /^[a-z0-9]+(?:[ '-][a-z0-9]+)*$/, item.word); assert(item.word.length <= GUESS_MAX - 2, item.word); assert.equal(judge(item.word, item, KNOWN), 'correct', item.word);
+    for (const alt of item.alts ?? []) { assert(alt && alt.length <= GUESS_MAX, alt); assert.equal(judge(alt, item, KNOWN), 'correct', alt); }
+    for (const near of item.near ?? []) assert.equal(judge(near, item, KNOWN), 'close', `${near} for ${item.word}`);
+  }
 });
 test('no listed word is accepted for a different word, except by containing it', () => {
   for (const answer of WORDS) for (const other of WORDS) {
@@ -106,4 +113,24 @@ test('the pen: a tracked hand draws from its pinch point; otherwise the ray draw
   const eased = filter.next([1.01, 1, 1], .016)[0]; assert(eased > 1.002 && eased < 1.008, String(eased));
   for (let i = 0; i < 30; i++) filter.next([1.01, 1, 1], .016); assert(Math.abs(filter.next([1.01, 1, 1], .016)[0] - 1.01) < 1e-4, 'it settles on a steady hand');
   filter.reset(); assert.deepEqual(filter.next([2, 2, 2], .016), [2, 2, 2]);
+});
+
+test('the pinch latch: a flicker or a hand briefly out of sight keeps the line going; a real release ends it', () => {
+  const latch = new PinchLatch(), R = 120, L = 400;
+  assert.equal(latch.step(false, true, 0, R, L), 'idle'); assert.equal(latch.step(true, true, 16, R, L), 'down'); assert.equal(latch.step(true, true, 32, R, L), 'hold');
+  // Tracking drops the pinch for one frame.
+  assert.equal(latch.step(false, true, 48, R, L), 'wait'); assert.equal(latch.step(true, true, 64, R, L), 'hold', 'the same line goes on');
+  // The hand leaves the cameras' view: it is given longer to come back.
+  assert.equal(latch.step(false, false, 80, R, L), 'wait'); assert.equal(latch.step(false, false, 380, R, L), 'wait'); assert.equal(latch.step(true, true, 430, R, L), 'hold');
+  // Letting go.
+  assert.equal(latch.step(false, true, 500, R, L), 'wait'); assert.equal(latch.step(false, true, 619, R, L), 'wait'); assert.equal(latch.step(false, true, 620, R, L), 'up'); assert.equal(latch.step(false, true, 700, R, L), 'idle');
+  // A pinch nobody can see is not ink: the line waits, then ends; and no line starts without a tracked point.
+  assert.equal(latch.step(true, true, 800, R, L), 'down'); assert.equal(latch.step(true, false, 816, R, L), 'wait'); assert.equal(latch.step(false, false, 1216, R, L), 'up'); assert.equal(latch.step(true, false, 2000, R, L), 'idle');
+  // A line begun with one hand stays with it: if that hand is lost the pen has no point, rather than leaping to the other hand or the gaze.
+  const head = { p: [0, 1.6, 0] as const }, ray = { o: [0, 1.6, 0] as const, d: [0, 0, -1] as const }, left = { pinch: [-.2, 1.3, -.4] as const }, right = { pinch: [.2, 1.2, -.5] as const };
+  assert.equal(penHand({ head, ray, selectHand: 'left', hands: { left, right } }), 'left'); assert.equal(penHand({ head, ray, selectHand: 'left', hands: { right } }), 'right'); assert.equal(penHand({ head, ray, selectHand: null, hands: {} }), null);
+  assert.deepEqual(penPoint({ head, ray, selectHand: null, hands: { left, right } }, CANVAS_REACH, 'left'), [-.2, 1.3, -.4]); assert.equal(penPoint({ head, ray, selectHand: null, hands: { right } }, CANVAS_REACH, 'left'), null);
+  assert.equal(penPoint({ head, ray, selectHand: null, hands: {} }, CANVAS_REACH, null)![2], -CANVAS_REACH, 'a line begun with the gaze stays with the gaze');
+  // No hand moves six metres a second: such a sample is a glitch. A frame of no length counts as 1/120 s.
+  assert(tooFast([0, 0, 0], [.2, 0, 0], .016, 6)); assert(!tooFast([0, 0, 0], [.05, 0, 0], .016, 6)); assert(!tooFast([0, 0, 0], [.04, 0, 0], 0, 6)); assert(tooFast([0, 0, 0], [.06, 0, 0], 0, 6));
 });

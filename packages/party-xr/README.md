@@ -6,6 +6,8 @@ Game agents: do not edit this package. Append what you need to [REQUESTS.md](REQ
 
 ## Changes
 
+- 2026-12-07, additive (thin-air): `tools/emulated-xr.mjs` takes an optional `--probe "<expression>"`, evaluated on the headset page once the emulated device is drawing two eyes; the value is logged and saved as `probe` in report.json. Left out, the check is exactly as before.
+- 2026-12-06, additive (thin-air): `XrLobbyView` takes an optional `note` that replaces the host's "… is a prototype" line on the display (`null` shows none). Left out, the line is exactly as before.
 - 2026-12-04, additive (tiny-town-tantrum): a `tools/record-demo.mjs` scenario may set `phoneEvery` to photograph the phone panes every Nth video frame. The default is 3 (ten pictures a second), as before; `phoneEvery: 1` gives the phones the video's full frame rate, for games whose phones show fast 3D.
 - 2026-12-04, additive (wall-gremlins): `mountXrMirror({ outside: { rect } })` puts the outside view in a rectangle of your own (`{ right, bottom, width, aspect }` as fractions of the canvas, read every frame; default `XR_INSET`, so nothing changes unless you pass it). Draw your own border and pass `inset={false}` to `XrMirrorFrame`.
 - 2026-12-01: first ready version.

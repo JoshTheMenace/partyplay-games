@@ -26,3 +26,27 @@ export const SHAPES = {
   key: [[1, arc(-.2, 0, .1, .18, 0, 360, 20)], [1, line([-.1, 0], [.32, 0], [.32, -.14])], [1, line([.2, 0], [.2, -.12])]],
 };
 export const GUESSES = { 'hot air balloon': ['an upside down pear', 'balloon'] };
+
+/**
+ * Drawings with depth, for the demo and QA: a point is `[right, up, forward]` in metres from the wearer's eyes. Pass each
+ * through `ahead` (drive.mjs) for `draw`. Made to be read from the side as well as from the front, which is what the TV shows.
+ */
+const Z = .56, RIM = .01, DOME = .09, R = .13, HANG = -.115;
+const rib = (angle, steps = 16) => Array.from({ length: steps + 1 }, (_, i) => { const t = Math.PI * i / steps, a = angle * Math.PI / 180; return [Math.cos(a) * R * Math.cos(t), RIM + DOME * Math.sin(t), Z - Math.sin(a) * R * Math.cos(t)]; });
+const rim = (steps = 30) => Array.from({ length: steps + 1 }, (_, i) => { const a = 2 * Math.PI * i / steps; return [Math.cos(a) * R, RIM + Math.abs(Math.sin(a * 3)) * .012, Z - Math.sin(a) * R]; });
+const edge = angle => { const a = angle * Math.PI / 180; return [Math.cos(a) * R, RIM, Z - Math.sin(a) * R]; };
+const circle = (x, y, z, r, steps = 12) => Array.from({ length: steps + 1 }, (_, i) => { const a = 2 * Math.PI * i / steps; return [x + Math.cos(a) * r, y + Math.sin(a) * r, z]; });
+/** Something for a word with no drawing of its own: a coil that comes towards the wearer, an arc behind it and a zigzag. Wobbly, as a hand is. */
+const coil = Array.from({ length: 40 }, (_, i) => { const a = i * .42; return [Math.cos(a) * (.05 + i * .0022), -.07 + Math.sin(a) * (.05 + i * .0022), Z + .12 - i * .006]; });
+export const SOLIDS = {
+  doodle: [[1, coil], [3, Array.from({ length: 18 }, (_, i) => [-.2 + i * .023, .02 + Math.sin(i / 17 * Math.PI) * .09 + Math.sin(i * 1.9) * .004, Z + .14])], [2, [[-.18, -.2, Z - .08], [-.09, -.13, Z - .05], [0, -.21, Z - .02], [.09, -.13, Z + .02], [.18, -.2, Z + .06]]]],
+  // A dome of ribs with its far side really further away, lines down to a figure. Tricky tier.
+  parachute: [
+    [2, rim()], [2, rib(0)], [1, rib(60)], [1, rib(120)],
+    [0, [edge(210), [0, HANG, Z], edge(330)]], [0, [edge(150), [0, HANG, Z], edge(30)]],
+    [3, circle(0, HANG - .03, Z, .022)], [3, [[0, HANG - .052, Z], [0, HANG - .11, Z]]],
+    [3, [[-.04, HANG - .015, Z], [0, HANG - .068, Z], [.04, HANG - .015, Z]]], [3, [[-.034, HANG - .16, Z], [0, HANG - .11, Z], [.038, HANG - .152, Z]]],
+  ],
+};
+/** What the demo's phones type before they get there: wrong guesses a person would make, then a near miss. */
+export const DEMO_GUESSES = { parachute: { wrong: ['an umbrella', 'jellyfish', 'a lampshade', 'hot air balloon'], near: 'skydiving' } };
