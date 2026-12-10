@@ -1,9 +1,10 @@
 /* Wall Gremlins. Shared tokens only; everything is scoped wg-. */
 .wg-standings { display: grid; gap: .8em; width: 100%; }
 .wg-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: .6em; }
-.wg-awards p { margin: 0; display: grid; gap: .1em; padding: .55em .8em; border-radius: .8em; background: rgba(255, 210, 74, .12); border: 2px solid var(--kp-sun); text-align: left; }
+.wg-awards p { --tone: var(--kp-sun); margin: 0; display: grid; gap: .05em; padding: .45em .7em; border-radius: .8em; background: rgba(255, 246, 229, .07); border: 2px solid var(--tone); text-align: left; }
 .wg-awards span { color: var(--kp-sun); font-size: .72em; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-.wg-awards b { overflow-wrap: anywhere; }
+.wg-awards b { overflow-wrap: anywhere; } .wg-awards small { color: var(--muted-foreground); font-size: .78em; line-height: 1.2; }
+.wg-more { margin: 0; color: var(--muted-foreground); font-size: .85em; text-align: center; }
 .wg-standings ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .35em; }
 .wg-standings li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'rank name total' 'rank what total'; column-gap: .6em; align-items: center; padding: .4em .7em; border-radius: .7em; background: rgba(255, 246, 229, .07); text-align: left; }
 .wg-standings li[data-me='true'] { outline: 2px solid var(--kp-sky); }
@@ -11,19 +12,19 @@
 .wg-standings li b { grid-area: name; overflow-wrap: anywhere; }
 .wg-standings li span { grid-area: what; color: var(--muted-foreground); font-size: .82em; }
 .wg-standings li strong { grid-area: total; font-family: 'Lilita One', system-ui, sans-serif; font-weight: 400; font-size: 1.6em; color: var(--kp-sun); }
-/* On a TV, five or more people stand in two columns, so the biggest room (eight) still fits one screen. */
+/* On a TV, five or more people stand in two columns: the top eight fit one screen whatever the size of the room. */
 @media (min-width: 900px) { .wg-standings ol:has(li:nth-child(5)) { grid-template: repeat(4, auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: .6em; } }
 
 .wg-cog { width: 1.25em; height: 1.25em; vertical-align: -.25em; fill: rgba(255, 246, 229, .22); }
 .wg-cog[data-on='true'] { fill: var(--kp-sun); filter: drop-shadow(0 0 .25em rgba(255, 210, 74, .7)); }
-.wg-cog .wg-cog-hole { fill: var(--kp-ink); }
+.wg-cog .wg-cog-hole { fill: var(--kp-ink); } .wg-cog[data-fake='true'] { fill: #5fd08a; }
 .wg-cogs { display: inline-flex; gap: .15em; margin: 0; }
 
 /* The plan of the house (phones). Sizes are in metres: the viewBox is the house. */
 .wg-plan { display: block; width: 100%; touch-action: manipulation; border-radius: .8rem; background: #0b0916; cursor: pointer; }
 .wg-plan-room { fill-opacity: .5; stroke: rgba(255, 246, 229, .55); stroke-width: .12; }
 .wg-plan-room[data-here='true'] { fill-opacity: .95; stroke: var(--kp-lime); stroke-width: .22; }
-.wg-plan-pit { fill: #05040a; } .wg-plan-bridge { fill: #8a5c3c; }
+.wg-plan-pit { fill: #05040a; } .wg-plan-bridge { stroke: #8a5c3c; stroke-width: 1.1; } .wg-plan-wall { stroke: var(--kp-cream); stroke-width: .3; stroke-linecap: round; }
 .wg-plan-duct { stroke: #d0a850; stroke-width: .16; stroke-opacity: .7; stroke-linecap: round; }
 .wg-plan-door { fill: var(--kp-coral); stroke: var(--kp-ink); stroke-width: .1; } .wg-plan-door[data-open='true'] { fill: var(--kp-cream); }
 .wg-plan-name { font: 800 .82px Nunito, system-ui, sans-serif; fill: rgba(255, 246, 229, .8); text-anchor: middle; pointer-events: none; text-transform: uppercase; letter-spacing: .03px; }
@@ -43,8 +44,16 @@
 .wg-phone-card h1, .wg-phone-card p { margin: 0; }
 .wg-big-clock { font-size: 3.4rem; color: var(--kp-sun); }
 .wg-plays-help { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; text-align: left; width: 100%; }
-.wg-plays-help li { display: grid; gap: .1rem; padding: .45rem .7rem; border-radius: .7rem; background: rgba(255, 246, 229, .07); font-size: .88rem; color: var(--muted-foreground); }
+.wg-plays-help li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .6rem; padding: .4rem .7rem; border-radius: .7rem; background: rgba(255, 246, 229, .07); font-size: .86rem; color: var(--muted-foreground); }
+.wg-plays-help i { grid-row: span 2; align-self: center; display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--kp-sky); color: var(--kp-ink); font: 900 1.1rem/1 Nunito, system-ui, sans-serif; }
 .wg-plays-help b { color: var(--kp-cream); }
+.wg-pack { margin: 0; display: grid; gap: .15rem; padding: .5rem .8rem; border-radius: .8rem; border: 2px solid var(--me); background: rgba(255, 246, 229, .07); font-size: .9rem; overflow-wrap: anywhere; } .wg-pack b { color: var(--me); font-size: 1.1rem; }
+.wg-tune-box { width: 100%; text-align: left; border-radius: .8rem; background: rgba(255, 246, 229, .05); padding: .2rem .7rem; } .wg-tune-box summary { min-height: 44px; display: flex; align-items: center; font-weight: 800; cursor: pointer; } .wg-tune-box > * + * { margin-top: .5rem; }
+.wg-tune { display: grid; gap: .7rem; padding-bottom: .6rem; }
+.wg-tune-row { display: grid; gap: .2rem; } .wg-tune-row label { display: flex; justify-content: space-between; gap: .6rem; font-weight: 800; } .wg-tune-row output { color: var(--kp-sun); white-space: nowrap; }
+.wg-tune-row > div { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: .4rem; } .wg-tune-row input { width: 100%; min-height: 44px; accent-color: var(--kp-sky); }
+.wg-tune-row button { min-height: 44px; border-radius: .7rem; border: 2px solid var(--border); background: var(--secondary); color: var(--kp-cream); font: 900 1.3rem/1 Nunito, system-ui, sans-serif; } .wg-tune-row button:disabled { opacity: .4; }
+.wg-tune-row small { color: var(--muted-foreground); line-height: 1.25; }
 .wg-board { position: relative; display: grid; gap: .5rem; max-width: 34rem; margin: 0 auto; --me: var(--kp-lime); }
 .wg-board header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .5rem; }
 .wg-board header p { margin: 0; display: grid; gap: .1rem; font-size: .95rem; overflow-wrap: anywhere; }
@@ -53,14 +62,14 @@
 .wg-points { text-align: right; }
 .wg-points b { font-family: 'Lilita One', system-ui, sans-serif; font-weight: 400; font-size: 1.5rem; line-height: 1; color: var(--kp-lime); }
 /* The vent: the room in 3D, framed as the hole a gremlin is looking out of. */
-.wg-vent { position: relative; aspect-ratio: 16 / 10; border-radius: 1rem; overflow: hidden; background: #0b0916; border: 3px solid #d0a850; box-shadow: inset 0 0 0 3px #15111a; }
+.wg-vent { position: relative; aspect-ratio: 16 / 9.5; border-radius: 1rem; overflow: hidden; background: #0b0916; border: 3px solid #d0a850; box-shadow: inset 0 0 0 3px #15111a; }
 .wg-vent canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .wg-vent-off { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: var(--muted-foreground); }
 .wg-vent-label { position: absolute; left: .5rem; top: .45rem; margin: 0; padding: .1rem .6rem; border-radius: 99px; background: rgba(5, 7, 26, .78); font-size: .78rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; pointer-events: none; }
-.wg-slat { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#15111a 0 5%, transparent 5% 6.5%, #15111a 6.5% 10%, transparent 10%), linear-gradient(0deg, #15111a 0 6%, transparent 6%); box-shadow: inset 0 0 2.2rem rgba(0, 0, 0, .7); }
-.wg-paw { position: absolute; bottom: -7%; left: 7%; width: 17%; aspect-ratio: 1.25; border-radius: 48% 48% 30% 30%; background: var(--me); box-shadow: inset 0 -.5rem 0 rgba(0, 0, 0, .28), inset .45rem 0 0 -.3rem rgba(0, 0, 0, .25), inset -.45rem 0 0 -.3rem rgba(0, 0, 0, .25); pointer-events: none; }
-.wg-paw + .wg-paw { left: auto; right: 7%; }
-.wg-vent:not([data-state='vent']) .wg-paw, .wg-vent:not([data-state='vent']) .wg-slat, .wg-vent:not([data-state='vent']) .wg-rings { display: none; }
+.wg-pack-tag { position: absolute; right: .5rem; top: .45rem; margin: 0; display: grid; justify-items: end; padding: .1rem .6rem; border-radius: .7rem; background: rgba(5, 7, 26, .78); font-size: .74rem; font-weight: 800; pointer-events: none; } .wg-pack-tag b { color: var(--me); }
+.wg-board[data-paw='true'] .wg-vent { border-color: var(--me); }
+.wg-coach { position: absolute; left: 50%; top: 2.1rem; translate: -50% 0; margin: 0; padding: .25rem .9rem; border-radius: 99px; background: var(--kp-lime); color: var(--kp-ink); font-weight: 900; font-size: .95rem; white-space: nowrap; pointer-events: none; animation: wg-ring .6s ease-in-out infinite alternate; }
+.wg-vent:not([data-state='vent']) .wg-rings, .wg-vent:not([data-state='vent']) .wg-coach { display: none; }
 .wg-vent[data-state='dazed'] canvas { filter: blur(3px) saturate(.6); }
 .wg-rings button { position: absolute; left: 0; top: 0; width: 4.4rem; height: 4.4rem; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
 .wg-rings button span { width: 3.4rem; height: 1.9rem; border-radius: 50%; border: 3px dashed rgba(120, 220, 255, .7); background: rgba(120, 220, 255, .08); }
@@ -70,7 +79,7 @@
 .wg-stars { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; background: rgba(5, 7, 26, .55); color: var(--kp-sun); font: 400 2rem/1.1 'Lilita One', system-ui, sans-serif; }
 .wg-stars span { font-size: 3rem; color: var(--kp-cream); }
 .wg-combo { position: absolute; left: 50%; bottom: .5rem; translate: -50% 0; margin: 0; padding: .2rem .8rem; border-radius: 99px; background: var(--kp-sun); color: var(--kp-ink); font-weight: 900; font-size: .85rem; white-space: nowrap; animation: wg-ring .5s ease-in-out infinite alternate; }
-.wg-phone-plan { max-width: min(100%, 33dvh); margin: 0 auto; }
+.wg-phone-plan { max-width: min(100%, 28dvh); margin: 0 auto; }
 .wg-drive { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .8rem; }
 .wg-drive p { margin: 0; } .wg-drive b { display: block; font: 400 1.6rem/1 'Lilita One', system-ui, sans-serif; color: var(--kp-sun); }
 .wg-spots { display: flex; flex-wrap: wrap; gap: .4rem; } .wg-spots button { min-height: 44px; padding: 0 .9rem; border-radius: .7rem; border: 2px solid var(--kp-lime); background: var(--secondary); color: var(--kp-cream); font: inherit; font-weight: 800; }
@@ -79,13 +88,18 @@
 .wg-meter span { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--kp-sky), var(--kp-lime)); border-radius: 99px; transition: width .2s linear; }
 .wg-meter b { position: relative; display: block; line-height: calc(1.7rem - 4px); text-align: center; color: var(--kp-cream); text-shadow: 0 1px 2px var(--kp-ink), 0 0 6px var(--kp-ink); }
 .wg-tray, .wg-pulls { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: .4rem; }
-.wg-pulls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wg-pulls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wg-wind { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: .4rem; }
+.wg-wind-key { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .6rem; align-items: center; min-height: 88px; padding: .4rem .8rem; border: 3px solid var(--me); border-radius: 1rem; background: var(--secondary); color: var(--kp-cream); font: inherit; text-align: left; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.wg-wind-key i { grid-row: span 2; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--me); color: var(--kp-ink); font: 900 2rem/1 Nunito, system-ui, sans-serif; font-style: normal; } .wg-wind-key:active i { rotate: 120deg; transition: rotate .12s; }
+.wg-wind-key b { font-size: 1.1rem; } .wg-wind-key span { font-size: .78rem; color: var(--muted-foreground); }
 .wg-token, .wg-pull { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .35rem; min-height: 50px; padding: .3rem .45rem; border: 3px solid transparent; border-radius: .9rem; background: var(--secondary); color: var(--kp-cream); font: inherit; text-align: left; cursor: pointer; }
 .wg-token { touch-action: none; user-select: none; -webkit-user-select: none; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'glyph cost' 'name name'; justify-items: start; cursor: grab; }
 .wg-token i { grid-area: glyph; } .wg-token b { grid-area: name; } .wg-token span { grid-area: cost; justify-self: end; }
+.wg-pull { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'glyph cost' 'name name'; justify-items: start; } .wg-pull i { grid-area: glyph; } .wg-pull b { grid-area: name; } .wg-pull span { grid-area: cost; justify-self: end; }
 .wg-token i, .wg-pull i, .wg-ghost { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--kp-coral); color: var(--kp-ink); font: 900 1.2rem/1 Nunito, system-ui, sans-serif; font-style: normal; }
 .wg-token[data-kind='goo'] i, .wg-ghost[data-kind='goo'] { background: var(--kp-lime); } .wg-token[data-kind='decoy'] i, .wg-ghost[data-kind='decoy'] { background: var(--kp-sun); }
-.wg-pull i { background: var(--kp-sky); } .wg-pull[data-kind='dark'] i { background: var(--kp-grape); } .wg-pull[data-kind='pounce'] i { background: var(--me); }
+.wg-pull i { background: var(--kp-sky); } .wg-pull[data-kind='dark'] i { background: var(--kp-grape); } .wg-pull[data-kind='pounce'] i { background: var(--me); } .wg-pull[data-kind='snatch'] i { background: var(--kp-sun); } .wg-pull[data-kind='rattle'] i { background: var(--kp-cream); }
 .wg-token b, .wg-pull b { font-size: .88rem; line-height: 1.1; overflow-wrap: anywhere; }
 .wg-token span, .wg-pull span { display: grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding: 0 .3rem; border-radius: 99px; background: var(--kp-ink); color: var(--kp-sun); font-weight: 900; font-size: .85rem; }
 .wg-token[data-can='false'], .wg-pull[data-can='false'] { opacity: .5; }
@@ -102,22 +116,41 @@
   .wg-token, .wg-pull { min-height: 44px; padding: .2rem .35rem; } .wg-token b, .wg-pull b { font-size: .76rem; } .wg-token i, .wg-pull i { width: 1.5rem; height: 1.5rem; font-size: 1rem; }
   .wg-meter { height: 1.4rem; } .wg-meter b { line-height: calc(1.4rem - 4px); font-size: .8rem; } .wg-toast { min-height: 0; padding: .25rem .5rem; font-size: .76rem; }
   .wg-drive p { font-size: .8rem; } .wg-drive .kp-steer-control > span { display: none; } .wg-drive .kp-steer-pad { width: 136px; }
+  .wg-wind-key { min-height: 60px; } .wg-wind-key i { width: 2.2rem; height: 2.2rem; font-size: 1.5rem; } .wg-wind-key b { font-size: .92rem; } .wg-wind-key span { font-size: .7rem; } .wg-coach { top: 1.7rem; font-size: .8rem; } .wg-pack-tag { font-size: .66rem; }
 }
-/* Upright and short: the trap tray moves up beside the plan, so a gremlin has everything on one screen. */
+/* Upright and short: the trap tray moves up beside the plan, and what just happened is said over the foot of the picture, so a gremlin has everything on one screen. */
 @media (orientation: portrait) and (max-height: 700px) {
   .wg-board { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } .wg-controls { display: contents; } .wg-board > *, .wg-controls > * { grid-column: 1 / -1; }
-  .wg-board > .wg-phone-plan, .wg-board > .wg-drive { grid-column: 1; grid-row: span 2; max-width: none; align-self: center; } .wg-controls > .wg-meter, .wg-controls > .wg-tray { grid-column: 2; } .wg-tray { grid-template-columns: minmax(0, 1fr); }
-  .wg-vent { aspect-ratio: 16 / 7.5; } .wg-token { grid-template: 'glyph name cost' / auto minmax(0, 1fr) auto; }
+  .wg-board > header { grid-row: 1; } .wg-vent { grid-row: 2; aspect-ratio: 16 / 6.6; } .wg-board > .wg-spots { grid-row: 6; }
+  .wg-board > .wg-phone-plan, .wg-board > .wg-drive { grid-column: 1; grid-row: 3 / 5; max-width: none; align-self: center; }
+  .wg-controls > .wg-meter { grid-column: 2; grid-row: 3; } .wg-controls > .wg-tray { grid-column: 2; grid-row: 4; grid-template-columns: minmax(0, 1fr); } .wg-controls > .wg-pulls, .wg-controls > .wg-wind { grid-row: 5; }
+  .wg-controls > .wg-toast { grid-row: 2; }
+  .wg-token { grid-template: 'glyph name cost' / auto minmax(0, 1fr) auto; }
   /* Steering: the pad and the seconds left. The sentence beside them is still there for a screen reader. */
   .wg-drive { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .2rem; } .wg-drive p { font-size: 0; }
 }
-/* Sideways: the vent gives up height so the plan underneath it stays whole. */
+/* Sideways: three columns (the room, the plan, the controls). */
 @media (orientation: landscape) and (max-height: 520px) {
-  .wg-board { grid-template: 'vent head' auto 'vent controls' 1fr 'plan controls' auto / minmax(0, 1.1fr) minmax(0, 1fr); max-width: none; align-items: start; column-gap: .8rem; }
-  .wg-board header { grid-area: head; } .wg-vent { grid-area: vent; aspect-ratio: auto; height: calc(100dvh - 13.5rem); } .wg-phone-plan, .wg-drive { grid-area: plan; } .wg-phone-plan { max-width: min(100%, 44dvh); } .wg-controls { grid-area: controls; }
+  .wg-board { grid-template: 'vent plan head' auto 'vent plan meter' auto 'vent plan tray' auto 'vent plan pulls' 1fr / minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1.4fr); max-width: none; column-gap: .6rem; }
+  .wg-controls { display: contents; } .wg-board header { grid-area: head; grid-template-columns: minmax(0, 1fr) auto auto; } .wg-board header output { font-size: 1.3rem; } .wg-points b { font-size: 1.2rem; } .wg-vent { grid-area: vent; aspect-ratio: auto; min-height: 8rem; }
+  .wg-phone-plan, .wg-drive { grid-area: plan; align-self: center; max-width: none; } .wg-drive { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .2rem; } .wg-drive p { font-size: 0; }
+  .wg-meter { grid-area: meter; } .wg-tray { grid-area: tray; } .wg-pulls { grid-area: pulls; align-self: start; } .wg-wind { grid-area: tray / tray / pulls / pulls; align-self: start; } .wg-controls > .wg-toast { grid-area: vent; }
+  .wg-token, .wg-pull { gap: .1rem .3rem; padding: .15rem .3rem; } .wg-token b, .wg-pull b { font-size: .66rem; } .wg-token i, .wg-pull i { width: 1.3rem; height: 1.3rem; font-size: .9rem; } .wg-token span, .wg-pull span { height: 1.25rem; min-width: 1.25rem; font-size: .76rem; }
+}
+/* On a short screen either way up, the line about what just happened lies over the foot of the picture. */
+@media (orientation: portrait) and (max-height: 700px), (orientation: landscape) and (max-height: 520px) {
+  .wg-controls > .wg-toast { align-self: end; z-index: 2; margin: 0 .3rem .3rem; background: rgba(5, 7, 26, .86); pointer-events: none; } .wg-controls > .wg-toast[data-ok='false'] { background: rgba(110, 22, 16, .92); } .wg-controls > .wg-toast[data-news='true'] { background: rgba(30, 84, 22, .92); }
+  .wg-combo { bottom: 2.3rem; }
 }
 .wg-settings { display: grid; gap: .8rem; }
 .wg-settings label { display: grid; gap: .3rem; }
+.wg-lobby { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 1rem; align-items: center; margin-top: .6rem; }
+.wg-lobby img { width: 100%; border-radius: 1rem; border: 3px solid var(--kp-sun); display: block; }
+.wg-lobby ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.wg-lobby li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .7rem; align-items: center; padding: .4rem .8rem; border-radius: .8rem; background: rgba(255, 246, 229, .07); text-align: left; }
+.wg-lobby li i { grid-row: span 2; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--kp-sun); color: var(--kp-ink); font: 400 1.2rem/1 'Lilita One', system-ui, sans-serif; font-style: normal; }
+.wg-lobby li span { color: var(--muted-foreground); font-size: .9em; }
+@media (max-width: 700px) { .wg-lobby { grid-template-columns: minmax(0, 1fr); } }
 .wg-how p { margin: .4rem 0; }
 .wg-results { display: grid; gap: .6rem; }
 .wg-results h1 { margin: 0; }
@@ -132,18 +165,19 @@
 .wg-tv-clock { position: absolute; top: 3cqh; right: 2.6cqw; display: grid; justify-items: end; gap: .3cqh; padding: .8cqh 1.6cqw 1.1cqh; border-radius: 2cqh; background: rgba(5, 7, 26, .8); }
 .wg-tv-clock output { font-size: 9cqh; line-height: 1; color: var(--kp-sun); }
 .wg-tv-clock[data-low='true'] output { color: var(--kp-coral); }
-.wg-tv-clock p { font-size: 2.4cqh; font-weight: 800; } .wg-tv-clock .wg-cogs { font-size: 3.6cqh; gap: .5cqw; }
+.wg-tv-clock p { font-size: 2.4cqh; font-weight: 800; } .wg-tv-clock .wg-cogs { font-size: 3.6cqh; gap: .5cqw; } .wg-tv-clock small { font-size: 1.9cqh; opacity: .75; }
 .wg-tv[data-awake='true'] .wg-tv-clock { outline: .5cqh solid var(--kp-coral); animation: wg-ring .6s ease-in-out infinite alternate; }
 .wg-tv-gremlins { position: absolute; top: 3cqh; left: 2.6cqw; width: 23cqw; list-style: none; padding: 1cqh 1.2cqw; display: grid; gap: .7cqh; border-radius: 2cqh; background: rgba(5, 7, 26, .8); }
 .wg-tv-gremlins li { display: grid; grid-template-columns: auto minmax(0, 1fr) 6cqw auto; align-items: center; gap: .8cqw; font-size: 2.4cqh; }
 .wg-tv-gremlins li[data-dazed='true'] { opacity: .55; }
 .wg-tv-gremlins i { width: 1.8cqh; height: 1.8cqh; border-radius: 50%; }
-.wg-tv-gremlins b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-tv-gremlins b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wg-tv-gremlins b small { font-weight: 700; opacity: .7; }
+.wg-tv-gremlins[data-many='true'] { gap: .35cqh; padding: .8cqh 1cqw; width: 25cqw; } .wg-tv-gremlins[data-many='true'] li { font-size: 2.05cqh; grid-template-columns: auto minmax(0, 1fr) 4cqw auto; } .wg-tv-gremlins[data-many='true'] strong { font-size: 2.5cqh; }
 .wg-tv-gremlins strong { min-width: 2.2ch; text-align: right; font-family: 'Lilita One', system-ui, sans-serif; font-weight: 400; font-size: 3cqh; line-height: 1; color: var(--kp-lime); }
 .wg-energy { height: 1.2cqh; border-radius: 99px; background: rgba(255, 246, 229, .16); overflow: hidden; }
 .wg-energy span { display: block; height: 100%; background: var(--kp-sky); border-radius: 99px; }
 .wg-tv-feed { position: absolute; left: 2.6cqw; right: 41cqw; bottom: 4cqh; list-style: none; padding: 0; display: grid; gap: .6cqh; }
-.wg-tv[data-map='false'] .wg-tv-feed { right: 2.6cqw; }
+.wg-tv[data-corner='false'] .wg-tv-feed { right: 2.6cqw; }
 .wg-tv-feed li { justify-self: start; max-width: 100%; padding: .6cqh 1.2cqw; border-radius: 1.4cqh; background: rgba(5, 7, 26, .82); font-size: 2.7cqh; font-weight: 800; animation: wg-in .25s ease-out; }
 .wg-tv-feed li[data-kind='flinch'], .wg-tv-feed li[data-kind='sprung'], .wg-tv-feed li[data-kind='combo'] { color: var(--kp-sun); }
 .wg-tv-feed li[data-kind='escape'], .wg-tv-feed li[data-kind='cog'], .wg-tv-feed li[data-kind='open'], .wg-tv-feed li[data-kind='bonk'] { color: var(--kp-lime); }
@@ -157,14 +191,29 @@
 .wg-tv-flinch[data-open='true'] .wg-meter span { width: 22%; animation: wg-listen .5s ease-in-out infinite alternate; }
 .wg-tv-flinch > p:last-child { font-size: 2.8cqh; font-weight: 800; } .wg-tv-flinch output { font-size: 4.4cqh; color: var(--kp-sun); }
 .wg-tv-card { position: absolute; left: 50%; bottom: 3.5cqh; translate: -50% 0; width: min(64cqw, 150cqh); display: grid; gap: .6cqh; justify-items: center; padding: 1.8cqh 3cqw; border-radius: 3.5cqh; background: rgba(11, 16, 48, .9); border: .5cqh solid var(--kp-sky); text-align: center; }
-.wg-tv[data-map='false'] .wg-tv-card, .wg-tv[data-phase='paused'] .wg-tv-card { bottom: auto; top: 50%; translate: -50% -50%; }
+.wg-tv[data-phase='paused'] .wg-tv-card { bottom: auto; top: 50%; translate: -50% -50%; }
+/* While the wearer's view is up (the lesson, picking a charm) the card keeps clear of the cutaway in the corner. */
+.wg-tv[data-phase='ready'][data-corner='true'] .wg-tv-card { left: 2.6cqw; translate: 0; width: 57cqw; }
 .wg-tv-card[data-tone='win'] { border-color: var(--kp-lime); } .wg-tv-card[data-tone='lose'] { border-color: var(--kp-coral); }
 .wg-tv-card .kp-eyebrow { font-size: 2.6cqh; }
 .wg-tv-card h1 { font-size: 7cqh; line-height: 1.05; }
-.wg-tv-card > p:last-child { font-size: 3cqh; }
-.wg-tv .wg-tv-finale { bottom: auto; top: 50%; translate: -50% -50%; gap: 1.6cqh; width: min(76cqw, 160cqh); font-size: 2.9cqh; }
-.wg-tv-finale h1 { font-size: 6cqh; }
+.wg-tv-card > p:last-child { font-size: 2.8cqh; }
+.wg-tv-how, .wg-tv-lesson { list-style: none; margin: .4cqh 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1cqw; width: 100%; }
+.wg-tv-how li { display: grid; align-content: start; gap: .3cqh; padding: 1cqh 1cqw; border-radius: 1.6cqh; background: rgba(255, 246, 229, .08); font-size: 2.3cqh; line-height: 1.2; } .wg-tv-how b { color: var(--kp-sun); font-size: 2.6cqh; }
+.wg-tv-lesson li { padding: .9cqh 1cqw; border-radius: 99px; background: rgba(255, 246, 229, .08); font-size: 2.6cqh; font-weight: 800; opacity: .6; } .wg-tv-lesson li[data-now='true'] { opacity: 1; background: var(--kp-sky); color: var(--kp-ink); } .wg-tv-lesson li[data-done='true'] { opacity: 1; background: var(--kp-lime); color: var(--kp-ink); } .wg-tv-lesson li[data-done='true']::before { content: '✓ '; }
+.wg-tv-recap ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .6cqh 2cqw; font-size: 2.7cqh; } .wg-tv-recap li span { display: block; color: var(--kp-sun); font-size: 1.9cqh; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; } .wg-tv-recap li b { font-family: 'Lilita One', system-ui, sans-serif; font-weight: 400; font-size: 3.4cqh; }
+/* A moment for every catch: one big word, slapped on at an angle. */
+.wg-tv-stamp { position: absolute; left: 50%; top: 30cqh; translate: -50% 0; rotate: -4deg; display: grid; justify-items: center; gap: .4cqh; max-width: 70cqw; padding: 1.2cqh 3cqw 1.5cqh; border-radius: 2.4cqh; background: rgba(5, 7, 26, .86); border: .6cqh solid var(--tone); --tone: var(--kp-sun); text-align: center; animation: wg-stamp .35s cubic-bezier(.2, 1.7, .4, 1); }
+.wg-tv-stamp[data-tone='coral'] { --tone: var(--kp-coral); } .wg-tv-stamp[data-tone='lime'] { --tone: var(--kp-lime); } .wg-tv-stamp[data-tone='sky'] { --tone: var(--kp-sky); } .wg-tv-stamp[data-tone='grape'] { --tone: var(--kp-grape); }
+.wg-tv-stamp b { font: 400 9cqh/1 'Lilita One', system-ui, sans-serif; text-transform: uppercase; color: var(--tone); } .wg-tv-stamp span { font-size: 2.9cqh; font-weight: 800; }
+.wg-tv-grab { position: absolute; left: 50%; top: 13cqh; translate: -50% 0; width: 44cqw; display: grid; gap: .8cqh; padding: 1.2cqh 2cqw; border-radius: 2cqh; background: rgba(5, 7, 26, .88); border: .5cqh solid var(--kp-grape); text-align: center; font-size: 3cqh; font-weight: 800; } .wg-tv-grab b { color: var(--kp-sun); }
+.wg-tv-grab .wg-meter { height: 2.4cqh; border: 0; background: rgba(255, 246, 229, .16); } .wg-tv-grab .wg-meter span { background: var(--kp-grape); transition: width .25s linear; }
+.wg-replay { position: absolute; right: -11cqh; top: -3cqh; width: 17cqh; height: 17cqh; rotate: 6deg; filter: drop-shadow(0 .6cqh 1cqh rgba(0, 0, 0, .6)); }
+.wg-replay-head { fill: var(--kp-sun); stroke: var(--kp-ink); stroke-width: 2; } .wg-replay-glasses { fill: var(--kp-ink); stroke: var(--kp-sky); stroke-width: 2; } .wg-replay-eye { fill: var(--kp-cream); } .wg-replay-mouth { fill: var(--kp-ink); }
+@keyframes wg-stamp { from { scale: 2.2; opacity: 0; } }
+.wg-tv .wg-tv-finale { bottom: auto; top: 50%; translate: -50% -50%; gap: 1.2cqh; width: min(82cqw, 165cqh); font-size: 2.5cqh; }
+.wg-tv-finale h1 { font-size: 5.6cqh; } .wg-tv-finale .wg-awards { grid-template-columns: repeat(auto-fit, minmax(13cqw, 1fr)); gap: .8cqw; } .wg-tv-finale > p:last-child { font-size: 2.1cqh; opacity: .7; }
 @keyframes wg-in { from { opacity: 0; translate: 0 1cqh; } }
 @keyframes wg-pop { from { scale: .6; opacity: 0; } }
 @keyframes wg-listen { from { margin-left: 0; } to { margin-left: 78%; } }
-@media (prefers-reduced-motion: reduce) { .wg-tv-feed li, .wg-tv-flinch, .wg-combo, .wg-pull[data-now='true'], .wg-tv[data-awake='true'] .wg-tv-clock, .wg-plan-wearer .wg-plan-pulse, .wg-rings[data-holding='true'] button:not([data-shut='true']) span, .wg-tv-flinch[data-open='true'] .wg-meter span { animation: none; } .wg-tv-flinch .wg-meter span, .wg-meter span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .wg-tv-feed li, .wg-tv-flinch, .wg-tv-stamp, .wg-coach, .wg-combo, .wg-pull[data-now='true'], .wg-tv[data-awake='true'] .wg-tv-clock, .wg-plan-wearer .wg-plan-pulse, .wg-rings[data-holding='true'] button:not([data-shut='true']) span, .wg-tv-flinch[data-open='true'] .wg-meter span { animation: none; } .wg-tv-flinch .wg-meter span, .wg-meter span { transition: none; } }

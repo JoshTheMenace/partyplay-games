@@ -6,9 +6,11 @@
  * - a head that only turns still moves its eyes, about eleven centimetres from the pivot, so that much speed is discounted;
  * - nothing in the first 120 ms can be a reaction, and whatever the head was already doing is the baseline.
  *
- * Pure, so the server scores it and the tests replay recorded shapes. Still uncalibrated against real startles.
+ * Pure, so the server scores it and the tests replay recorded shapes. The floors and the sensitivity are tuning: the defaults
+ * are reasoned, and `calibrated` sets them from a minute with a real person (see the README).
  */
 import type { XrPose } from '../../../party-xr/src/index';
+import { DEFAULT_TUNING, cleanTuning, type Tuning } from './tuning';
 
 export type HeadSample = { t: number; yaw: number; pitch: number; roll: number; /** The headset's own peak-held speeds: degrees and metres a second. */ turn: number; move: number };
 export const FLINCH = { fromMs: 120, toMs: 1100, baselineMs: 600, keepMs: 2600, spanMs: 90, neck: .11 } as const;
@@ -31,13 +33,31 @@ function rates(samples: readonly HeadSample[], from: number, to: number) {
   }
   const n = count || 1; return { yaw, tilt, recoil, meanYaw: yawSum / n, meanTilt: tiltSum / n, meanRecoil: recoilSum / n };
 }
-/**
- * 0–100 for the scare that fired at `atMs`. A still head scores 0; a brisk look round (250°/s of turn) about 12; a twitch
- * (60°/s of tilt, 0.15 m/s of recoil) about a third; a proper jump (220°/s of tilt, half a metre a second) 90.
- */
-export function flinchScore(samples: readonly HeadSample[], atMs: number): number {
+type Floors = Pick<Tuning, 'tilt' | 'recoil' | 'yaw' | 'gain'>;
+/** How far each kind of movement went past what the head was already doing and past its floor, in the meter's own units. */
+function excess(samples: readonly HeadSample[], atMs: number, tuning: Floors) {
   const before = rates(samples, atMs - FLINCH.baselineMs, atMs), after = rates(samples, atMs + FLINCH.fromMs, atMs + FLINCH.toMs);
-  const tilt = Math.max(0, after.tilt - Math.max(before.meanTilt * 1.25, 20)) / 200, recoil = Math.max(0, after.recoil - Math.max(before.meanRecoil * 1.25, .08)) / .6, yaw = Math.max(0, after.yaw - Math.max(before.meanYaw * 1.25, 180)) / 500;
-  return Math.round(100 * (1 - Math.exp(-1.3 * (tilt + recoil + yaw * .5))));
+  return Math.max(0, after.tilt - Math.max(before.meanTilt * 1.25, tuning.tilt)) / 200 + Math.max(0, after.recoil - Math.max(before.meanRecoil * 1.25, tuning.recoil / 100)) / .6 + Math.max(0, after.yaw - Math.max(before.meanYaw * 1.25, tuning.yaw)) / 1000;
+}
+/**
+ * 0–100 for the scare that fired at `atMs`. With the default tuning a still head scores 0; a brisk look round (250°/s of
+ * turn) about 12; a twitch (60°/s of tilt, 0.15 m/s of recoil) about a third; a proper jump (220°/s of tilt, half a metre a
+ * second) 90.
+ */
+export const flinchScore = (samples: readonly HeadSample[], atMs: number, tuning: Floors = DEFAULT_TUNING): number => Math.round(100 * (1 - Math.exp(-1.3 * tuning.gain / 100 * excess(samples, atMs, tuning))));
+/** The fastest the head tipped, moved and turned in a stretch of time: what calibration measures. */
+export function headPeaks(samples: readonly HeadSample[], from: number, to: number) { const found = rates(samples, from, to); return { tilt: found.tilt, recoil: found.recoil, yaw: found.yaw }; }
+export type HeadPeaks = ReturnType<typeof headPeaks>;
+/**
+ * Tuning from a minute with a real person: `look` is how fast their head went while calmly looking about, `jumps` are the
+ * moments they were asked to flinch. Looking about should score nothing, and their middling jump should score 75. A lively
+ * head raises the floors; a still one never lowers them below the defaults (standing still for ten seconds is not a licence
+ * to score every breath), so a meter that reads low is put right by the sensitivity alone.
+ */
+export function calibrated(samples: readonly HeadSample[], look: HeadPeaks, jumps: readonly number[]): Pick<Tuning, 'tilt' | 'recoil' | 'yaw' | 'gain'> {
+  const floors = { ...DEFAULT_TUNING, ...cleanTuning({ tilt: Math.max(DEFAULT_TUNING.tilt, look.tilt * 1.15), recoil: Math.max(DEFAULT_TUNING.recoil, look.recoil * 115), yaw: Math.max(DEFAULT_TUNING.yaw, look.yaw * 1.1) }) };
+  const sizes = jumps.map(at => excess(samples, at, floors)).sort((a, b) => a - b), middle = sizes[Math.floor(sizes.length / 2)] ?? 0;
+  const { tilt, recoil, yaw, gain } = { ...floors, ...cleanTuning({ gain: middle > .05 ? -Math.log(.25) / 1.3 / middle * 100 : DEFAULT_TUNING.gain }) };
+  return { tilt, recoil, yaw, gain };
 }
 export const flinchWord = (score: number) => score >= 80 ? 'JUMPED A MILE' : score >= 55 ? 'GOT THEM' : score >= 30 ? 'A TWITCH' : score >= 12 ? 'BARELY BLINKED' : 'NERVES OF STEEL';

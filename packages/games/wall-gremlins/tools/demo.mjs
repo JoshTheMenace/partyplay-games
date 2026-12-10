@@ -1,25 +1,26 @@
 /**
- * The Wall Gremlins demo film: one whole turn in a real room, with captions for someone who has never seen the game.
- * Three people (Sam wears the glasses first; Bo and Kit are the gremlins whose phones are shown), the fixed QA seed, the
- * stand-in headset moved like a person, every press made through the real controls. Nothing is staged in the rules.
+ * The Wall Gremlins demo film: a first turn in a real room, from the lesson to the Great Door, with captions for someone
+ * who has never seen the game. Three people (Sam wears the glasses; Bo and Kit are the gremlins whose phones are shown), the
+ * stand-in headset moved like a person, every press made through the real controls. Nothing is staged in the rules, and
+ * nothing is tied to one arrangement of the house: each beat reads the room and picks its own spots.
  *
  *   npm run build:isolated -- wall-gremlins
  *   PLAYWRIGHT_CORE=<dir with playwright-core> nice -n 10 node --import tsx packages/games/wall-gremlins/tools/demo.mjs \
  *     [--build wall-gremlins] [--port 4412] [--fps 30] [--out output/xr-prototypes/wall-gremlins/demo.mp4] [--stop <beat>] [--dry] [--keep-frames]
  *
- * --fps 10 is a quick draft of the same film; --stop ends it after the named beat (foyer, scare, shutter, bug, trapdoor, dark,
- * fake, awake). --dry plays it without filming and keeps a picture of the TV and the glasses for every second in <out>.dry/.
+ * --fps 10 is a quick draft of the same film; --stop ends it after the named beat (lesson, trap, bonk, lever, thief, dark,
+ * door). --dry plays it without filming and keeps a picture of the TV and the glasses for every second in <out>.dry/.
  */
 import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { createHead, readHouse, readView, runTo, steer, targetOf } from './driver.mjs';
+import { buttonAt, createHead, readHouse, readView, runTo, spotFor, targetOf } from './driver.mjs';
 import { openStage } from './stage.mjs';
 
 const { values: args } = parseArgs({ options: { build: { type: 'string', default: 'wall-gremlins' }, port: { type: 'string', default: '4412' }, fps: { type: 'string', default: '30' }, out: { type: 'string' }, stop: { type: 'string' }, dry: { type: 'boolean', default: false }, 'keep-frames': { type: 'boolean', default: false } } });
 const out = resolve(args.out ?? 'output/xr-prototypes/wall-gremlins/demo.mp4'), film = `${out}.frames`, fps = Number(args.fps), dt = 1 / fps, dry = args.dry;
-/** The six frames kept as stills. */
-const STILLS = ['house', 'scare', 'bonk', 'trapdoor', 'pounce', 'escape'];
+/** The eight frames kept as stills. */
+const STILLS = ['lesson', 'trap', 'flinch', 'bonk', 'lever', 'thief', 'door', 'next'];
 const log = (...parts) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 const ctx = await openStage({ build: args.build, port: args.port, people: ['Sam', 'Bo', 'Kit'], shown: ['Bo', 'Kit'], fps, film: dry ? null : film });
 let failed = null;
@@ -43,13 +44,17 @@ try {
   const stopAt = name => { if (args.stop === name) throw Object.assign(new Error('stop'), { stop: true }); };
 
   await ctx.tap(tv, 'Start game');
-  await ctx.skip(60, { every: 1, test: async () => (await view())?.turn.phase === 'ready' });
-  if ((await view())?.turn.phase !== 'ready') throw new Error('The turn never became ready.');
+  await ctx.skip(60, { every: 1, test: async () => ['handoff', 'ready'].includes((await view())?.turn.phase) });
+  // Sam is the one in the glasses in this film: anybody dealt in ahead of Sam passes them on, as a person may.
+  for (let i = 0; i < 3 && (await view()).turn.wearerName !== 'Sam'; i++) { const name = (await view()).turn.wearerName; log(`${name} passes the glasses on`); await ctx.tap(ctx.named(name), 'Pass the glasses on'); await ctx.skip(2.5, { every: 1 }); }
+  await ctx.skip(30, { every: 1, test: async () => { const game = await view(); return game.turn.phase === 'ready' && !!game.lesson; } });
+  if ((await view()).turn.wearerName !== 'Sam' || !(await view()).lesson) throw new Error('Sam never got the glasses and a lesson.');
   await ctx.skip(1.5, { every: 1 }); await head.sync(); const house = await readHouse(tv);
   const spot = (node, up = 1.05) => ({ x: house.nodes[node].x, y: house.nodes[node].y + up, z: house.nodes[node].z });
-  const here = async () => (await view()).wearer.node;
+  const peek = (fn, arg) => tv.evaluate(fn, arg), here = async () => (await view()).wearer.node, far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   /** Look at a wisp, hold still a moment as a person does, pinch; resolves once the wearer has landed there. */
   const blink = async (node, { settle = .16, after = .3 } = {}) => {
+    await until(async () => { const game = await view(); return ctx.now() >= Math.max(game.wearer.hopReadyAt, game.wearer.tiedUntil); }, 5);
     for (let attempt = 0; attempt < 3; attempt++) {
       await head.toward(spot(node), .17); await until(async () => head.off < .05, 1.5); await wait(settle);
       await ctx.standIn('tap');
@@ -57,15 +62,10 @@ try {
     }
     log(`could not blink to ${node}; at ${await here()}`); return false;
   };
-  /** Blink along the shortest way to a spot, as far as each pinch reaches. */
-  const walk = async (goal, options) => {
-    for (let i = 0; i < 12; i++) {
-      const at = await here(); if (at === goal) return true;
-      const next = await tv.evaluate(([from, to]) => { const peek = window.__wallGremlins, path = peek.route(from, to), reach = peek.hops(from); return !path || path.length < 2 ? null : path[2] !== undefined && reach.includes(path[2]) ? path[2] : path[1]; }, [at, goal]);
-      if (next === null || !await blink(next, next === goal ? options : { after: .2 })) break;
-    }
-    log(`could not walk to ${goal}; at ${await here()}`); return false;
-  };
+  /** The wearer's next blink toward what they need (a cog, then the Great Door): the farthest wisp along the way. */
+  const onward = () => peek(() => { const at = window.__wallGremlins, game = at.view, from = game.wearer.node, goal = game.cogs.length ? [...game.cogs].sort((a, b) => at.route(from, a).length - at.route(from, b).length)[0] : at.house.exit, path = at.route(from, goal), reach = at.hops(from); return !path || path.length < 2 ? null : path[2] !== undefined && reach.includes(path[2]) ? path[2] : path[1]; });
+  /** Keep walking until `done` says so (it is given the view after each blink), at most `max` blinks. */
+  const walk = async (done, max = 14, options = { after: .2 }) => { for (let i = 0; i < max; i++) { const game = await view(); if (game.turn.phase !== 'live' || game.openAt || done(game)) return true; const next = await onward(); if (next === null || !await blink(next, options)) return false; } return done(await view()); };
   /** A finger drags a trap from the tray onto a ring in the vent view. */
   const drag = async (phone, kind, node, seconds = 1) => {
     const from = await ctx.rect(phone, { selector: `.wg-token[data-kind=${kind}]` }), to = await ctx.rect(phone, { selector: `.wg-rings [data-node="${node}"]` }); if (!from || !to) { log(`no drag: ${kind} to ${node}`); return false; }
@@ -73,110 +73,119 @@ try {
     for (let i = 1; i <= steps; i++) { const t = i / steps, eased = t * t * (3 - 2 * t); await phone.mouse.move(from.x + (to.x - from.x) * eased, from.y + (to.y - from.y) * eased - Math.sin(t * Math.PI) * 26); await frame(); }
     await wait(.12); await phone.mouse.up(); return true;
   };
-  const press = async (phone, kind) => { const box = await ctx.rect(phone, { selector: `.wg-pull[data-kind=${kind}]` }); if (!box) { log(`no ${kind} button`); return false; } await phone.mouse.click(box.x, box.y); return true; };
+  const touch = async (phone, selector) => { const box = await ctx.rect(phone, { selector }); if (!box) { log(`nothing to tap: ${selector}`); return false; } await phone.mouse.click(box.x, box.y); return true; };
+  const press = (phone, kind) => touch(phone, `.wg-pull[data-kind=${kind}]`);
   const gremlin = async name => (await view()).gremlins.find(item => item.name === name);
-  const arrived = name => until(async () => { const me = await gremlin(name), now = await tv.evaluate(() => Date.now()); return now >= me.arriveAt; }, 9);
+  const arrived = name => until(async () => ctx.now() >= (await gremlin(name)).arriveAt, 9);
+  /** Send a gremlin to the best of some vents (the first it is not already at), and wait for it to get there. */
+  const send = async (phone, name, vents) => { const me = await gremlin(name); if (!vents.length) return false; if (!vents.includes(me.vent)) { await runTo(phone, house, vents[0]); await wait(.3); } await arrived(name); return true; };
+  const ventsIn = room => house.vents.map((vent, index) => ({ vent, index })).filter(item => item.vent.room === room).map(item => item.index);
+  const ventPoint = index => { const vent = house.vents[index]; return { x: vent.x + vent.nx * .1, y: vent.y, z: vent.z + vent.nz * .1 }; };
 
-  // ── The house, before anyone is in it ──
-  await ctx.roll(); beat('house');
-  ctx.caption('Wall Gremlins. One of you wears the glasses and walks a crooked old house. Everyone else is a gremlin in its walls, on a phone.');
-  await wait(1.6); head.glance(.22, .04, .6); await wait(1.9); await mark('house'); head.glance(-.4, 0, .7); await wait(1.9); head.glance(.18, -.04, .5); await wait(1.1);
-  await ctx.standIn('tap'); await until(async () => (await view()).turn.phase === 'live', 4);
+  // ── The room, before anyone is in the house ──
+  await ctx.roll(); beat('lesson');
+  ctx.caption(`Wall Gremlins. One of you wears the glasses and is let into ${house.name}. Everyone else is a gremlin in its walls, on a phone.`);
+  await wait(2); head.glance(.55, .05, .8); await wait(2.3); head.glance(-1, -.02, 1); await wait(2.5);
+  ctx.caption('Sam has never worn them, so three pinches teach it. One: look at a wisp and pinch. You are there.');
+  const first = (await peek(() => { const at = window.__wallGremlins, node = at.view.wearer.node; return at.hops(node).filter(item => at.house.nodes[item].room === at.house.nodes[node].room); }))[0];
+  await wait(.8); await blink(first, { settle: .5, after: 1.4 }); await until(async () => (await view()).lesson?.step >= 1, 4);
+  ctx.caption('Two: pinch at a gremlin and the boxing glove flies out on its spring.');
+  await head.toward(await targetOf(tv, { lesson: true }), .35); await until(async () => head.off < .05, 2); await wait(1.3); await ctx.standIn('tap'); await until(async () => (await view()).lesson?.step >= 2, 4); await wait(.5); await mark('lesson'); await wait(1.2);
+  ctx.caption('Three: bring the lantern close. A fake cog shows itself: a bite out of the rim, crooked teeth, a luggage label. Pop it.');
+  for (let i = 0; i < 6 && (await view()).lesson?.step === 2; i++) {
+    const game = await view(), fake = await targetOf(tv, { trap: game.lesson.trap }), at = house.nodes[game.wearer.node];
+    if (fake && far(fake, at) > 3.8) { const path = await peek(goal => window.__wallGremlins.route(window.__wallGremlins.view.wearer.node, goal), game.lesson.node); if (path && path.length > 2) { await blink(path[1], { after: .5 }); continue; } }
+    if (fake) { await head.toward(fake, .35); await until(async () => head.off < .05, 2); await wait(2); await ctx.standIn('tap'); await wait(1.2); }
+  }
+  await until(async () => (await view()).lesson?.step >= 3, 3);
+  ctx.caption('Then one charm for this turn. Sam takes the long wick: a lantern that sees further.');
+  for (let i = 0; i < 4 && (await view()).turn.phase !== 'live'; i++) { await wait(i ? .8 : 1.6); const at = await buttonAt(headset, 'wick'); if (!at) continue; await head.toward(at, .3); await until(async () => head.off < .04, 1.5); await wait(.7); await ctx.standIn('tap'); await until(async () => (await view()).turn.phase === 'live', 1.2); }
+  if ((await view()).turn.phase !== 'live') throw new Error('The charm was never pinched.');
+  stopAt('lesson');
 
-  // ── The foyer: looking about, while the gremlins get to work ──
-  beat('foyer');
-  ctx.caption('Sam is in the glasses. Find three cogs to wake the Great Door. Look at a wisp and pinch to blink there.');
+  // ── In: a boo trap on the way to the first cog ──
+  beat('trap');
+  ctx.caption('In! Three cogs wake the Great Door. In the walls, Bo looks down from a vent and leaves a boo trap where Sam is about to step.');
+  const way = await peek(() => { const at = window.__wallGremlins, game = at.view, from = game.wearer.node, goal = [...game.cogs].sort((a, b) => at.route(from, a).length - at.route(from, b).length)[0]; return at.route(from, goal); });
+  // The trap goes in a room Sam will cross that a vent looks into: two blinks ahead or more, so there is time to see it placed.
+  const rooms = [...new Set(way.slice(2).map(node => house.nodes[node].room))].filter(room => ventsIn(room).length), trapRoom = rooms[0] ?? house.nodes[way.at(-1)].room;
+  let trapNode = null;
   await all(
-    async () => { await wait(1.3); head.glance(.75, .1, .55); await wait(2.1); head.glance(-1.35, .16, .7); await wait(2.3); await mark('foyer'); head.glance(.6, -.26, .55); await wait(2.4); },
-    async () => { await wait(4.8); ctx.caption('Bo and Kit watch through the vents. Kit drags a boo trap into the boiler room, beside the first cog.'); await wait(.6); await drag(kit, 'boo', 22, 1.1); },
-    async () => { await wait(6.6); await runTo(bo, house, 8); },
+    async () => { await wait(.8); head.glance(.7, .08, .55); await wait(1.8); head.glance(-1.2, .1, .7); await wait(2); head.glance(.5, -.12, .5); await wait(1.6); },
+    async () => { await wait(.6); await send(bo, 'Bo', ventsIn(trapRoom)); await wait(.5); trapNode = await spotFor(tv, 'Bo'); if (trapNode !== null && !await touch(bo, `.wg-rings [data-node="${trapNode}"]`)) await drag(bo, 'boo', trapNode); },
+    async () => { await wait(1.2); await send(kit, 'Kit', ventsIn(house.nodes[way[Math.min(1, way.length - 1)]].room)); },
   );
-  await blink(2); await wait(.5); stopAt('foyer');
+  await wait(.6); await mark('trap'); await wait(1.2);
+  let sprung = null;
+  for (let i = 0; i < 10 && !sprung; i++) { const next = await onward(); if (next === null) break; await head.toward(spot(next), .17); await until(async () => head.off < .05, 1.5); await wait(.16); await ctx.standIn('tap'); sprung = await until(async () => (await view()).sprung, .7); if ((await view()).wearer.cogs) break; }
+  if (sprung) {
+    ctx.caption('It springs! The TV replays how hard Sam jumped and puts a number on it. A tenth of the flinch is Bo’s.');
+    await wait(.22); head.startle(.8); const prop = house.props[sprung.node]; if (prop) await head.toward({ x: prop[0], y: house.nodes[sprung.node].y + 1.6, z: prop[1] }, .16); await wait(1.3); await mark('flinch'); await wait(4.6);
+  } else log('the trap did not spring');
+  stopAt('trap');
 
-  // ── The boo trap ──
-  beat('scare');
-  await head.toward(spot(20), .2); await wait(.7); await ctx.standIn('tap');
-  const sprung = await until(async () => (await view()).sprung, 2.5);
-  ctx.caption('It springs! The TV measures how hard Sam’s head flinched. The bigger the jump, the more Kit scores.');
-  if (sprung) { await wait(.22); const prop = house.props[sprung.node]; head.startle(.75); await head.toward({ x: prop[0], y: house.nodes[sprung.node].y + 1.7, z: prop[1] }, .16); await wait(1.1); await mark('scare'); await wait(2.9); } else { log('the trap did not spring'); await wait(1); }
-  await walk(22); await head.toward({ x: 13.1, y: .4, z: 16.75 }, .5); await wait(1.3); stopAt('scare');
-
-  // ── The rotunda: the house moves, and a gremlin gets bonked ──
-  beat('shutter');
-  await all(async () => { await blink(19, { after: .2 }); await blink(15, { after: .2 }); ctx.caption('Gremlins can move the house itself. Bo turns the rotunda’s shutter: one door shuts, another opens.'); await blink(12, { after: .4 }); }, async () => { await wait(.4); await runTo(kit, house, 2); });
-  await head.toward({ x: 18.3, y: 1.5, z: 6 }, .35); await wait(1.3); await press(bo, 'lever'); await wait(.4);
-  await head.toward({ x: 16.4, y: 1.5, z: 8.2 }, .45); await wait(.8); await head.toward({ x: 14.4, y: 1.4, z: 9.3 }, .45); await wait(1.2); await mark('shutter'); await wait(1.1);
-  ctx.caption('To play a trick a gremlin leans out of its vent. Bo leaves some goo; Sam spots it and pinches. Bonk! Bo’s phone sees stars.');
-  // Bo is leaning out for a couple of seconds after the goo: Sam turns while the drag is still going.
-  await all(async () => { await drag(bo, 'goo', 15, 1); }, async () => { await wait(.7); const boAt = await targetOf(tv, { gremlin: 'Bo' }); if (boAt) await head.toward(boAt, .3); });
-  await until(async () => head.off < .05, 1.5); await wait(.7); await ctx.standIn('tap'); await wait(.9); await mark('bonk'); await wait(2.3);
-  stopAt('shutter');
-
-  // ── The gallery: a clatterbug, driven by thumb ──
-  beat('bug');
-  await blink(6, { after: .3 }); await arrived('Kit'); await head.toward({ x: 4.4, y: .9, z: 6.6 }, .4);
-  ctx.caption('Kit winds up a clatterbug and steers it by thumb, down the gallery at Sam. Caught: laces tied!');
-  await wait(.7); await press(kit, 'bug'); await until(async () => (await view()).bugs.length, 2); await wait(.4);
-  // Kit's thumb: full ahead, leaning the stick toward the next corner on the way to Sam, the way a person corrects a toy car.
-  const stick = await steer(kit, 0, -1), chase = () => tv.evaluate(() => {
-    const peek = window.__wallGremlins, game = peek.view, bug = game.bugs[0]; if (!bug || game.wearer.tiedUntil) return null;
-    const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), near = peek.nodes.reduce((best, node, index) => far(node, bug) < far(peek.nodes[best], bug) ? index : best, 0), path = peek.route(near, game.wearer.node) ?? [near], next = peek.nodes[path[1] ?? near];
-    return { bug, to: far(bug, next) < far(peek.nodes[near], next) + .3 ? next : peek.nodes[near] };
-  });
+  // ── A gremlin leans out, and gets the glove ──
+  beat('bonk');
   await all(
-    async () => { for (let i = 0; i < 9 * fps; i++) { const now = await chase(); if (!now) break; if (i % 3 === 0) await head.toward({ x: now.bug.x, y: now.bug.y + .3, z: now.bug.z }, .25, -.55); await frame(); } },
-    async () => { for (let i = 0; i < 10 * fps; i++) { const now = await chase(); if (!now) break; const off = Math.atan2(-(now.to.x - now.bug.x), -(now.to.z - now.bug.z)) - now.bug.yaw, lean = Math.max(-1, Math.min(1, -Math.atan2(Math.sin(off), Math.cos(off)) * 1.6)); await stick?.to(lean + .12 * Math.sin(i / fps * 5), -1); await frame(); } },
+    async () => { await wait(.4); head.glance(.5, .05, .5); await wait(1.4); },
+    async () => { const room = house.nodes[await here()].room; await send(kit, 'Kit', ventsIn(room)); const at = await spotFor(tv, 'Kit', { avoidCogs: true }); if (at !== null) await drag(kit, 'goo', at, .9); },
   );
-  await stick?.release(); await mark('bug'); await wait(1.1); await head.toward(spot(4, 1.3), .7); await wait(2.2); stopAt('bug');
+  ctx.caption('Every trick makes a gremlin lean out of its vent. Kit leaves goo; Sam spots Kit and pinches. Bonk! Kit’s phone sees stars.');
+  for (let i = 0; i < 3; i++) { const at = await targetOf(tv, { gremlin: 'Kit' }); if (!at) break; await head.toward(at, .3); await until(async () => head.off < .05, 1.5); await wait(.5); await ctx.standIn('tap'); if (await until(async () => (await gremlin('Kit')).dazedUntil > ctx.now(), 1)) break; }
+  await wait(.5); await mark('bonk'); await wait(3);
+  await walk(game => game.wearer.cogs >= 1);
+  stopAt('bonk');
 
-  // ── The floor drops ──
-  beat('trapdoor');
-  ctx.caption('The next cog is just across the gallery. So Kit pulls a lever, and the floor drops away.');
-  await head.toward(spot(5, .8), .4); await wait(1.6); await press(kit, 'lever'); await wait(.5);
-  await head.toward({ x: 8, y: -.6, z: 6.2 }, .5, -.75); await wait(1.9); await mark('trapdoor');
-  ctx.caption('Nobody falls, and the server refuses any move that would seal Sam in. There is always another way round.');
-  await wait(1.3); head.glance(0, .55, .6); await wait(1.2); stopAt('trapdoor');
+  // ── The house moves ──
+  beat('lever');
+  {
+    const game = await view(), room = house.nodes[game.wearer.node].room, ahead = (await peek(() => { const at = window.__wallGremlins, v = at.view, from = v.wearer.node, goal = v.cogs.length ? [...v.cogs].sort((a, b) => at.route(from, a).length - at.route(from, b).length)[0] : at.house.exit; return at.route(from, goal); })).map(node => house.nodes[node].room);
+    const levers = house.vents.map((vent, index) => ({ vent, index })).filter(item => item.vent.machine >= 0).sort((a, b) => (a.vent.room === room ? -2 : ahead.includes(a.vent.room) ? -1 : 0) - (b.vent.room === room ? -2 : ahead.includes(b.vent.room) ? -1 : 0));
+    ctx.caption('Gremlins can move the house itself. Bo works a machine: one way shuts and another opens. Any pull that would seal Sam in is refused.');
+    for (const { vent, index } of levers.slice(0, 3)) {
+      const machine = house.machines[vent.machine], before = JSON.stringify(game.machines);
+      await all(async () => { await send(bo, 'Bo', [index]); }, async () => { await wait(.5); const next = await onward(); await head.toward(vent.room === room && machine?.at ? { x: machine.at[0], y: house.nodes[game.wearer.node].y + 1.4, z: machine.at[1] } : spot(next ?? game.wearer.node), .45); });
+      await until(async () => (await gremlin('Bo')).energy >= 40, 8); await wait(.4); await press(bo, 'lever');
+      if (await until(async () => JSON.stringify((await view()).machines) !== before, 1.5)) break; log(`the lever at vent ${index} did nothing`);
+    }
+    await wait(2); await mark('lever'); await wait(2.6);
+  }
+  stopAt('lever');
 
-  // ── The long way round, in the dark ──
+  // ── A paw in the pocket ──
+  beat('thief');
+  {
+    const close = await peek(() => { const at = window.__wallGremlins, game = at.view, spot = game.wearer.node; return at.house.vents.map((vent, index) => ({ index, node: vent.node })).filter(item => item.node === spot || at.house.nextTo(item.node, game.machines).includes(spot)).map(item => item.index); });
+    await all(async () => { head.glance(-.6, .05, .6); await wait(1.5); head.glance(.9, 0, .6); await wait(1.2); }, async () => { await send(kit, 'Kit', close); await until(async () => { const me = await gremlin('Kit'); return me.energy >= 40 && me.dazedUntil < ctx.now(); }, 10); });
+    await press(kit, 'snatch'); const grab = await until(async () => (await view()).grab, 1.2);
+    if (grab) {
+      ctx.caption('A paw in Sam’s pocket! Look at the thief inside two seconds, or a cog goes back into the house.');
+      await wait(.7); await head.toward(ventPoint(grab.vent), .22); await until(async () => !(await view()).grab, 2.4); await wait(.4); await mark('thief'); await wait(3);
+    } else log('no snatch: Kit was not close enough or had no energy');
+  }
+  stopAt('thief');
+
+  // ── Lights out on the way to the last cog ──
   beat('dark');
-  await blink(12, { after: .2 }); await blink(13, { after: .2 }); await blink(11, { after: .1 }); await head.toward(spot(10, 1.2), .45); await wait(.9); await press(bo, 'dark');
-  ctx.caption('The other way: a secret passage behind the bookcase. Then Bo puts the lights out. Only Sam’s lantern shows the way.');
-  await wait(1.1); await blink(9, { after: .4 }); head.glance(.5, .08, .6); await wait(1.2); await mark('dark'); await blink(8, { after: .6 });
-  await all(async () => { head.glance(-.7, .1, .6); await wait(1.7); }, async () => { await runTo(bo, house, 14); });
+  await walk(game => game.wearer.cogs >= 2);
+  if (await press(bo, 'dark') && await until(async () => (await view()).darkUntil > ctx.now(), 1)) { ctx.caption('Lights out! Only the lantern, the wisps and the cogs still glow. A scare in the dark pays half as much again.'); head.glance(.6, .05, .7); await wait(1.6); head.glance(-.9, 0, .7); await wait(1.4); }
+  await walk(game => game.wearer.cogs >= 3);
   stopAt('dark');
 
-  // ── The observatory: a fake, and the last cog ──
-  beat('fake');
-  ctx.caption('Two cogs. While Sam doubles back to the observatory, Bo plants a fake cog beside the last real one.');
-  await all(
-    async () => { for (const node of [9, 11, 13, 14]) await blink(node, { after: .2 }); await blink(16, { after: .5 }); },
-    async () => { await arrived('Bo'); await wait(.3); await drag(bo, 'decoy', 18, 1.1); },
-  );
-  ctx.caption('Which is real? In lantern light a fake wobbles green. One pinch pops it.');
-  await head.toward(spot(17, 1.25), .35); await wait(1.3);
-  const fake = await targetOf(tv, { trap: 18 }); if (fake) { await head.toward(fake, .35); await until(async () => head.off < .05, 1.5); await wait(1.3); await mark('fake'); await wait(.4); await ctx.standIn('tap'); await wait(1.6); } else log('no fake cog to pop');
-  stopAt('fake');
-
-  // ── The last cog, and a pounce ──
-  beat('awake');
-  await blink(17, { after: .4 });
-  ctx.caption('Three cogs! The house wakes and the Great Door unlocks. But Bo is waiting above the way out…');
-  await head.toward({ x: 22.5, y: 3.4, z: 5 }, .5); await wait(1.7); await mark('observatory');
-  await all(async () => { await blink(18, { after: .15 }); }, async () => { await runTo(kit, house, 12); });
-  if (await press(bo, 'pounce')) { const pounce = await until(async () => { const scare = (await view()).sprung; return scare?.kind === 'pounce' && scare; }, 1.5); if (pounce) { await wait(.2); head.startle(.8); const at = house.vents[pounce.vent]; await head.toward({ x: at.x, y: at.y, z: at.z }, .16); await wait(.35); await mark('pounce'); await wait(3.1); } else log('no pounce'); }
-  stopAt('awake');
-
-  // ── Out ──
-  beat('escape');
-  await walk(25, { after: .2 });
-  ctx.caption('Out, with time to spare! Sam scores for the escape, the gremlins for their mischief. Then the glasses go to the next person.');
-  await head.toward({ x: 26.4, y: 1.6, z: 15.6 }, .4); await until(async () => (await view()).turn.phase !== 'live', 6); await wait(.6); await mark('escape');
-  await until(async () => (await view()).turn.phase === 'recap', 3); await wait(4.2);
-  await until(async () => ['handoff', 'ready'].includes((await view()).turn.phase), 8); await wait(2.6);
+  // ── The house wakes, and out ──
+  beat('door');
+  ctx.caption('Three cogs! The house wakes, the Great Door unlocks and the gremlins wind up faster. Run for it.');
+  await wait(2); await walk(game => !!game.openAt, 16);
+  const done = await until(async () => { const game = await view(); return game.openAt || game.turn.phase !== 'live' ? game : null; }, 4);
+  ctx.caption(done?.openAt ? 'Out, with time on the clock! Sam scores for the escape; Bo and Kit for every bit of mischief that landed.' : 'Time! The door stays shut. Sam keeps the cogs; Bo and Kit keep their mischief.');
+  await until(async () => (await view()).turn.phase === 'recap', 6); await wait(1.8); await mark('door'); await wait(4.6);
+  const after = await until(async () => { const game = await view(); return ['handoff', 'ready', 'finale'].includes(game.turn.phase) ? game : null; }, 10);
+  ctx.caption(after?.turn.phase === 'finale' ? 'That is the evening: the scores, and awards for the biggest jump and the lightest fingers.' : `Then the glasses pass on, and the next person gets a different house: ${(await readHouse(tv)).name}, with machines of its own.`);
+  await wait(1.6); head.glance(.7, .05, .9); await wait(1.6); await mark('next'); head.glance(-1.3, 0, 1.1); await wait(2.4); head.glance(.6, -.05, .9); await wait(1.8);
 } catch (error) { if (!error.stop) { failed = error; console.error('The film failed:', error); } }
 try {
   log(`film: ${ctx.filmSeconds.toFixed(1)} s`, JSON.stringify(ctx.errors()));
-  if (ctx.frames > 0 && !dry) await ctx.cut({ out, title: 'Wall Gremlins', subtitle: 'XR prototype · scripted demo in a real room · stand-in headset · software rendering', labels: { tv: 'The TV: through the wearer’s eyes, and the house with its lid off' }, shots: failed || args.stop || fps < 30 ? null : resolve(out, '../shots') });
+  if (ctx.frames > 0 && !dry) await ctx.cut({ out, title: 'Wall Gremlins', subtitle: 'A first turn in a real room · scripted players · stand-in headset · software rendering', labels: { tv: 'The TV: through the wearer’s eyes, and the house with its lid off' }, shots: failed || args.stop || fps < 30 ? null : resolve(out, '../shots') });
 } catch (error) { failed = error; console.error(error); }
 await ctx.close(); if (!args['keep-frames'] && !failed) rmSync(film, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face { font-family: Lilita; src: url('__FONT__'); }
+html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; background: #05071a; }
+.house { position: absolute; inset: 0; background: url('__HOUSE__') 50% 46% / 108% auto no-repeat; filter: brightness(1.5) saturate(1.15); }
+.gremlin { position: absolute; bottom: -26px; }
+.gremlin path, .gremlin ellipse { stroke: #05071a; stroke-width: 8; stroke-linejoin: round; stroke-linecap: round; }
+.shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 7, 26, .94) 0, rgba(5, 7, 26, .5) 22%, rgba(5, 7, 26, 0) 40%), radial-gradient(90% 80% at 50% 58%, rgba(5, 7, 26, 0) 55%, rgba(5, 7, 26, .9) 100%); }
+h1 { position: absolute; left: 54px; top: 26px; margin: 0; font: 400 118px/1 Lilita, sans-serif; color: #fff6e5; letter-spacing: .01em; text-shadow: 0 7px 0 #05071a, 0 0 44px rgba(5, 7, 26, .9); }
+h1 span { color: #78d955; }
+p { position: absolute; left: 60px; top: 150px; margin: 0; font: 400 38px/1.2 Lilita, sans-serif; color: #ffd24a; text-shadow: 0 4px 0 #05071a, 0 0 30px rgba(5, 7, 26, .9); }
+</style>
+<div class="house"></div><div class="shade"></div>
+<svg class="gremlin" style="right: 56px; width: 290px;" viewBox="0 0 300 260"><path d="M46 124 4 58l74 30ZM254 124l42-66-74 30Z" fill="#3fb9a8"/><path d="M40 262v-58c0-82 40-134 110-134s110 52 110 134v58Z" fill="#56decd"/><ellipse cx="108" cy="136" rx="30" ry="34" fill="#fff6e5"/><ellipse cx="192" cy="136" rx="30" ry="34" fill="#fff6e5"/><circle cx="100" cy="126" r="12" fill="#05071a"/><circle cx="184" cy="126" r="12" fill="#05071a"/><path d="M122 184q28 14 56 0" fill="none"/></svg>
+<svg class="gremlin" style="left: 40px; width: 190px; transform: scaleX(-1);" viewBox="0 0 300 260"><path d="M46 124 4 58l74 30ZM254 124l42-66-74 30Z" fill="#e0823f"/><path d="M40 262v-58c0-82 40-134 110-134s110 52 110 134v58Z" fill="#ffa260"/><ellipse cx="108" cy="136" rx="30" ry="34" fill="#fff6e5"/><ellipse cx="192" cy="136" rx="30" ry="34" fill="#fff6e5"/><circle cx="100" cy="126" r="12" fill="#05071a"/><circle cx="184" cy="126" r="12" fill="#05071a"/><path d="M122 184q28 14 56 0" fill="none"/></svg>
+<h1>Wall <span>Gremlins</span></h1><p>One in the glasses. The rest in the walls.</p>
+<script>Promise.all([document.fonts.ready, new Promise(done => { const image = new Image(); image.onload = image.onerror = done; image.src = '__HOUSE__'; })]).then(() => { document.title = 'ready'; });</script>

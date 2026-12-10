@@ -1,72 +1,49 @@
 /**
- * Turns the plan in `house.ts` into the shell of the house: walls with doorways cut in them, floors, ceilings, stairs and
- * pits, in six textured materials. Light is baked into the vertices here, once, from a list of lamps; the only light that
+ * Turns a house's plan (`house.ts`, `houses/`) into its shell: walls with doorways cut in them, floors, ceilings, stairs and
+ * pits, in eight textured materials. Light is baked into the vertices here, once, from a list of lamps; the only light that
  * moves is the wearer's lantern, which the shader adds per vertex. No lights, no shadows, no per-pixel lighting: the whole
  * shell is half a dozen draw calls in each eye.
  */
 import { BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Matrix3, Matrix4, Quaternion, RepeatWrapping, SRGBColorSpace, ShaderMaterial, ShapeUtils, SphereGeometry, UniformsLib, UniformsUtils, Vector2, Vector3 } from 'three';
 import type { ResourceScope } from '../../../party-runtime/src/index';
-import { CHASM, DOORS, DUCTS, PLAN, PORTALS, ROOM, ROOMS, TRAPDOOR, onSegment, wallFrame, type P2, type P3, type Room, type RoomId } from './house';
+import { onSegment, wallFrame, type House, type P2, type P3, type Room } from './house';
 
-export type Kind = 'paper' | 'wood' | 'tile' | 'stone' | 'books' | 'plain';
-export const KINDS: readonly Kind[] = ['paper', 'wood', 'tile', 'stone', 'books', 'plain'];
+export type Kind = 'paper' | 'wood' | 'tile' | 'stone' | 'books' | 'velvet' | 'carpet' | 'plain';
+export const KINDS: readonly Kind[] = ['paper', 'wood', 'tile', 'stone', 'books', 'velvet', 'carpet', 'plain'];
+type RoomId = string;
 type Rgb = readonly [number, number, number];
 /** A colour as linear RGB, the space the baked light is summed in. */
 export const rgb = (hex: string): Rgb => { const color = new Color(hex); return [color.r, color.g, color.b]; };
 
-/** A lamp that exists only at build time: its light is baked into the vertices of its own room. `glow` draws a halo there. */
-export type Lamp = { room: RoomId; at: P3; color: string; power: number; reach: number; glow?: number };
-export const LAMPS: readonly Lamp[] = [
-  { room: 'foyer', at: [4.4, 2.75, 14.7], color: '#ffc27a', power: 2.3, reach: 3, glow: 1.5 },
-  { room: 'foyer', at: [1.1, 1.85, 14.2], color: '#ffc27a', power: 1.2, reach: 1.7, glow: .8 },
-  { room: 'gallery', at: [2.78, 1.95, 8.9], color: '#ffb060', power: 1.5, reach: 2 , glow: .9 },
-  { room: 'gallery', at: [5.1, 1.95, 5.18], color: '#ffb060', power: 1.5, reach: 2, glow: .9 },
-  { room: 'gallery', at: [9.5, 1.95, 7.22], color: '#ffb060', power: 1.5, reach: 2, glow: .9 },
-  { room: 'gallery', at: [8, -2.2, 6.2], color: '#58ff8a', power: 1.6, reach: 2.4 },
-  { room: 'library', at: [2.3, 1.1, 3.4], color: '#8dffa0', power: 1.5, reach: 1.7, glow: .7 },
-  { room: 'library', at: [4.6, 1.05, 2.3], color: '#c58cff', power: 1.3, reach: 1.6 },
-  { room: 'library', at: [5.4, 2.5, 1.2], color: '#8fb4ff', power: 2, reach: 3.4 },
-  { room: 'library', at: [7.6, 2.9, 2.6], color: '#ffc98a', power: 1.5, reach: 2.6, glow: 1 },
-  { room: 'passage', at: [11.4, 1.68, 1.76], color: '#ffd27a', power: 1.5, reach: 1.9, glow: .8 },
-  { room: 'rotunda', at: [14.2, 4.1, 6], color: '#8fc8ff', power: 1.5, reach: 4 },
-  { room: 'rotunda', at: [13.72, 2.42, 6], color: '#ffd27a', power: 1.2, reach: 2.3, glow: 1.1 },
-  { room: 'boiler', at: [13, -.25, 15.55], color: '#ff7a1e', power: 3, reach: 3, glow: 1.6 },
-  { room: 'boiler', at: [11.6, 1.5, 12.7], color: '#ffc27a', power: 1.4, reach: 2.6, glow: 1 },
-  { room: 'boiler', at: [16.6, 1.3, 16.6], color: '#ff5a3a', power: 1.1, reach: 2, glow: .7 },
-  { room: 'gap', at: [22.1, -2.6, 13.9], color: '#4dff86', power: .8, reach: 2.8 },
-  { room: 'gap', at: [25, 2.05, 13.95], color: '#ffa94a', power: 1.7, reach: 2.4, glow: 1.1 },
-  { room: 'gap', at: [25.05, 2.05, 17.25], color: '#ffa94a', power: 1.7, reach: 2.4, glow: 1.1 },
-  { room: 'gap', at: [19.45, 2.1, 17], color: '#ffc27a', power: 1.2, reach: 2.2, glow: .8 },
-  { room: 'attic', at: [20.8, 3.1, 1.6], color: '#9fc0ff', power: 2.4, reach: 4.2 },
-  { room: 'attic', at: [24.7, 2.35, 7.3], color: '#ffc27a', power: 1.3, reach: 2.2, glow: .9 },
-];
-const AMBIENT: Record<RoomId, Rgb> = { foyer: rgb('#6a5a80'), gallery: rgb('#70505a'), library: rgb('#506a62'), passage: rgb('#5a5450'), rotunda: rgb('#4a6a78'), boiler: rgb('#6c5444'), gap: rgb('#4e5674'), attic: rgb('#525c86') };
-const lampLight = LAMPS.map(lamp => rgb(lamp.color)), AMBIENT_GAIN = .42;
-/** The baked light on a surface point: the room's dim ambient plus each of the room's lamps, wrapped a little round corners. */
-function lightAt(rooms: readonly RoomId[], x: number, y: number, z: number, nx: number, ny: number, nz: number, out: number[]) {
-  out[0] = out[1] = out[2] = 0;
-  for (const room of rooms) { out[0] += AMBIENT[room][0] / rooms.length; out[1] += AMBIENT[room][1] / rooms.length; out[2] += AMBIENT[room][2] / rooms.length; }
-  // A little sky from above so floors read lighter than ceilings.
-  const sky = (.8 + ny * .2) * AMBIENT_GAIN; out[0] *= sky; out[1] *= sky; out[2] *= sky;
-  LAMPS.forEach((lamp, index) => {
-    if (!rooms.includes(lamp.room)) return;
-    const dx = lamp.at[0] - x, dy = lamp.at[1] - y, dz = lamp.at[2] - z, d = Math.max(.5, Math.hypot(dx, dy, dz)), facing = Math.max(0, ((dx * nx + dy * ny + dz * nz) / d + .35) / 1.35), k = lamp.power * facing / (1 + (d / lamp.reach) ** 2 * 1.3);
-    out[0] += lampLight[index][0] * k; out[1] += lampLight[index][1] * k; out[2] += lampLight[index][2] * k;
-  });
-  return out;
-}
+const AMBIENT_GAIN = .42;
 
 type Bucket = { position: number[]; normal: number[]; uv: number[]; tint: number[]; baked: number[] };
 const matrix3 = new Matrix3(), point = new Vector3(), lit = [0, 0, 0];
 /** Collects triangles per material, baking light into each vertex as it goes. */
 export class Mesher {
   private buckets = new Map<Kind, Bucket>();
+  private lamps: { room: string; at: P3; rgb: Rgb; power: number; reach: number }[];
+  private ambient: Record<string, Rgb>;
+  constructor(house: House) { this.lamps = house.lamps.map(lamp => ({ room: lamp.room, at: lamp.at, rgb: rgb(lamp.color), power: lamp.power, reach: lamp.reach })); this.ambient = Object.fromEntries(house.rooms.map(room => [room.id, rgb(house.looks[room.id].ambient)])); }
+  /** The baked light on a surface point: the room's dim ambient plus each of the room's lamps, wrapped a little round corners. */
+  private lightAt(rooms: readonly RoomId[], x: number, y: number, z: number, nx: number, ny: number, nz: number, out: number[]) {
+    out[0] = out[1] = out[2] = 0;
+    for (const room of rooms) { const ambient = this.ambient[room]; out[0] += ambient[0] / rooms.length; out[1] += ambient[1] / rooms.length; out[2] += ambient[2] / rooms.length; }
+    // A little sky from above so floors read lighter than ceilings.
+    const sky = (.8 + ny * .2) * AMBIENT_GAIN; out[0] *= sky; out[1] *= sky; out[2] *= sky;
+    for (const lamp of this.lamps) {
+      if (!rooms.includes(lamp.room)) continue;
+      const dx = lamp.at[0] - x, dy = lamp.at[1] - y, dz = lamp.at[2] - z, d = Math.max(.5, Math.hypot(dx, dy, dz)), facing = Math.max(0, ((dx * nx + dy * ny + dz * nz) / d + .35) / 1.35), k = lamp.power * facing / (1 + (d / lamp.reach) ** 2 * 1.3);
+      out[0] += lamp.rgb[0] * k; out[1] += lamp.rgb[1] * k; out[2] += lamp.rgb[2] * k;
+    }
+    return out;
+  }
   private bucket(kind: Kind) { let bucket = this.buckets.get(kind); if (!bucket) this.buckets.set(kind, bucket = { position: [], normal: [], uv: [], tint: [], baked: [] }); return bucket; }
   /** `rooms` null leaves the vertex unlit by lamps: its baked light is `shade`, a little brighter on top (the TV's cutaway base and ducts). */
   vertex(kind: Kind, x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, tint: Rgb, rooms: readonly RoomId[] | null, shade = 1) {
     const bucket = this.bucket(kind);
     bucket.position.push(x, y, z); bucket.normal.push(nx, ny, nz); bucket.uv.push(u, v); bucket.tint.push(tint[0], tint[1], tint[2]);
-    if (rooms) { lightAt(rooms, x, y, z, nx, ny, nz, lit); bucket.baked.push(lit[0] * shade, lit[1] * shade, lit[2] * shade); } else { const top = shade * (.7 + .3 * ny); bucket.baked.push(top, top, top); }
+    if (rooms) { this.lightAt(rooms, x, y, z, nx, ny, nz, lit); bucket.baked.push(lit[0] * shade, lit[1] * shade, lit[2] * shade); } else { const top = shade * (.7 + .3 * ny); bucket.baked.push(top, top, top); }
   }
   /** Four corners in order round the quad, the way its visible side faces, a uv per corner and an optional shade per corner. */
   quad(kind: Kind, p: readonly [P3, P3, P3, P3], n: P3, uv: readonly [P2, P2, P2, P2], tint: Rgb, rooms: readonly RoomId[] | null, shade: readonly number[] = [1, 1, 1, 1]) {
@@ -141,7 +118,7 @@ function texture(scope: ResourceScope, size: number, draw: (c: CanvasRenderingCo
   let seed = size * 7919 + 13; draw(canvas.getContext('2d')!, size, () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; });
   const map = scope.own(new CanvasTexture(canvas)); map.colorSpace = SRGBColorSpace; map.wrapS = map.wrapT = RepeatWrapping; map.anisotropy = 4; return map;
 }
-/** The six house materials and the uniforms they share. Textures are pale, so a vertex tint gives each room its own colour. */
+/** The eight house materials and the uniforms they share. Textures are pale, so a vertex tint gives each room its own colour. */
 export function houseMaterials(scope: ResourceScope) {
   const shared: HouseUniforms = { lantern: { value: new Vector3(0, -50, 0) }, lanternColor: { value: new Color('#ffb46a').multiplyScalar(.8) }, house: { value: 1 }, mood: { value: new Color(1, 1, 1) } };
   const maps: Record<Kind, CanvasTexture> = {
@@ -177,6 +154,18 @@ export function houseMaterials(scope: ResourceScope) {
         for (let x = 2; x < s - 4;) { const w = 9 + Math.floor(random() * 12), h = s / 2 - 26 - Math.floor(random() * 26), lean = random() < .08; c.fillStyle = spines[Math.floor(random() * spines.length)]; if (!lean) { c.fillRect(x, base - h, w - 1, h); c.fillStyle = 'rgba(255,255,255,.28)'; c.fillRect(x + 1, base - h + 6, w - 3, 3); c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(x + w - 3, base - h, 2, h); } x += w; }
       }
     }),
+    // Velvet: deep vertical folds, lit along their crests.
+    velvet: texture(scope, 256, (c, s) => {
+      for (let x = 0; x < s; x++) { const fold = Math.sin(x / s * Math.PI * 8) * .5 + .5, fine = Math.sin(x / s * Math.PI * 40) * .04, tone = Math.round(255 * (.5 + .46 * fold ** 1.6 + fine)); c.fillStyle = `rgb(${tone},${Math.round(tone * .97)},${Math.round(tone * .95)})`; c.fillRect(x, 0, 1, s); }
+      c.fillStyle = 'rgba(40,10,20,.35)'; c.fillRect(0, 0, s, 4);
+    }),
+    // Carpet: a pale ground, a trellis of lozenges and a dot in each.
+    carpet: texture(scope, 256, (c, s, random) => {
+      c.fillStyle = '#efe6dc'; c.fillRect(0, 0, s, s);
+      for (let i = 0; i < 2600; i++) { c.fillStyle = random() < .5 ? 'rgba(255,255,255,.12)' : 'rgba(60,30,40,.1)'; c.fillRect(random() * s, random() * s, 2, 2); }
+      c.strokeStyle = 'rgba(110,50,60,.5)'; c.lineWidth = 5; for (let k = -1; k <= 2; k++) { c.beginPath(); c.moveTo(k * s / 2, 0); c.lineTo(k * s / 2 + s / 2, s / 2); c.lineTo(k * s / 2, s); c.moveTo(k * s / 2 + s / 2, 0); c.lineTo(k * s / 2, s / 2); c.lineTo(k * s / 2 + s / 2, s); c.stroke(); }
+      c.fillStyle = 'rgba(190,140,60,.75)'; for (const [x, y] of [[s / 4, 0], [s * 3 / 4, 0], [0, s / 2], [s / 2, s / 2], [s / 4, s], [s * 3 / 4, s], [s, s / 2]]) { c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill(); }
+    }),
     plain: texture(scope, 4, (c, s) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, s, s); }),
   };
   const materials = Object.fromEntries(KINDS.map(kind => {
@@ -186,19 +175,16 @@ export function houseMaterials(scope: ResourceScope) {
   return { shared, materials };
 }
 
-type Style = { wall: Kind; wallTint: Rgb; dado: Kind; dadoTint: Rgb; rail: number; floor: Kind; floorTint: Rgb; ceiling: Rgb; books?: number };
-const style = (wall: Kind, wallTint: string, dado: Kind, dadoTint: string, rail: number, floor: Kind, floorTint: string, ceiling: string, books?: number): Style => ({ wall, wallTint: rgb(wallTint), dado, dadoTint: rgb(dadoTint), rail, floor, floorTint: rgb(floorTint), ceiling: rgb(ceiling), ...(books ? { books } : {}) });
-export const STYLE: Record<RoomId, Style> = {
-  foyer: style('paper', '#a98be0', 'wood', '#6a4a44', .95, 'tile', '#e6dcf4', '#4a3a66'),
-  gallery: style('paper', '#c8506a', 'wood', '#5c3c34', .95, 'wood', '#a87860', '#4a2c38'),
-  library: style('paper', '#7fc49c', 'wood', '#5c4230', .5, 'wood', '#a2764e', '#33483e', 3),
-  passage: style('stone', '#b09a8c', 'stone', '#8a766a', .95, 'stone', '#7c6c62', '#3a302c'),
-  rotunda: style('paper', '#6fcadc', 'stone', '#c6dce0', 1.05, 'tile', '#d6f2f6', '#2c5060'),
-  boiler: style('stone', '#c88a5e', 'stone', '#94603f', .95, 'stone', '#6c666e', '#3a261c'),
-  gap: style('stone', '#8e9ac8', 'stone', '#646e9a', .95, 'stone', '#70789c', '#22283e'),
-  attic: style('wood', '#8c9ad4', 'wood', '#5a6294', .95, 'wood', '#a8947e', '#2a3052'),
-};
-const TILE: Record<Kind, P2> = { paper: [1.3, 1.3], wood: [1.9, .95], tile: [1.4, 1.4], stone: [1.1, 1.1], books: [2, 1.25], plain: [1, 1] };
+export type Style = { wall: Kind; wallTint: Rgb; dado: Kind; dadoTint: Rgb; rail: number; floor: Kind; floorTint: Rgb; ceiling: Rgb; books?: number };
+const kind = (name: string): Kind => KINDS.includes(name as Kind) ? name as Kind : (() => { throw new Error(`No house material "${name}".`); })();
+const STYLES = new WeakMap<House, Record<RoomId, Style>>(), PASSAGES = new WeakMap<House, Passage[]>();
+/** How each room of a house is papered, with its colours in the space the light is summed in. */
+export function stylesOf(house: House) {
+  let styles = STYLES.get(house);
+  if (!styles) STYLES.set(house, styles = Object.fromEntries(house.rooms.map(room => { const look = house.looks[room.id]; return [room.id, { wall: kind(look.wall), wallTint: rgb(look.wallTint), dado: kind(look.dado), dadoTint: rgb(look.dadoTint), rail: look.rail, floor: kind(look.floor), floorTint: rgb(look.floorTint), ceiling: rgb(look.ceiling), ...(look.books ? { books: look.books } : {}) }]; })));
+  return styles;
+}
+const TILE: Record<Kind, P2> = { paper: [1.3, 1.3], wood: [1.9, .95], tile: [1.4, 1.4], stone: [1.1, 1.1], books: [2, 1.25], velvet: [1.5, 3], carpet: [1.5, 1.5], plain: [1, 1] };
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** Split a span at fixed marks and then into pieces no longer than `step`. */
 function cuts(length: number, marks: readonly number[], step: number) {
@@ -210,16 +196,20 @@ const lerp2 = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] +
 
 /** A doorway as built: its four floor corners (a-left, a-right, b-right, b-left), both floor heights and the soffit height. */
 export type Passage = { door: number; a: [P2, P2]; b: [P2, P2]; ya: number; yb: number; top: number; rooms: RoomId[] };
-export const PASSAGES: readonly Passage[] = PORTALS.map((portal, door) => {
-  const half = DOORS[door].w / 2, corner = (side: typeof portal.a, sign: number): P2 => [side.x + side.ux * half * sign, side.z + side.uz * half * sign];
-  const a: [P2, P2] = [corner(portal.a, -1), corner(portal.a, 1)], b1 = corner(portal.b, -1), b2 = corner(portal.b, 1), straight = Math.hypot(b1[0] - a[0][0], b1[1] - a[0][1]) < Math.hypot(b2[0] - a[0][0], b2[1] - a[0][1]);
-  const other = DOORS[door].b;
-  return { door, a, b: straight ? [b1, b2] : [b2, b1], ya: portal.ya, yb: portal.yb, top: Math.max(portal.ya, portal.yb) + DOORS[door].h, rooms: other === 'out' ? [DOORS[door].a] : [DOORS[door].a, other] };
-});
+export function passagesOf(house: House) {
+  let passages = PASSAGES.get(house);
+  if (!passages) PASSAGES.set(house, passages = house.portals.map((portal, door) => {
+    const half = house.doors[door].w / 2, corner = (side: typeof portal.a, sign: number): P2 => [side.x + side.ux * half * sign, side.z + side.uz * half * sign];
+    const a: [P2, P2] = [corner(portal.a, -1), corner(portal.a, 1)], b1 = corner(portal.b, -1), b2 = corner(portal.b, 1), straight = Math.hypot(b1[0] - a[0][0], b1[1] - a[0][1]) < Math.hypot(b2[0] - a[0][0], b2[1] - a[0][1]);
+    const other = house.doors[door].b;
+    return { door, a, b: straight ? [b1, b2] : [b2, b1], ya: portal.ya, yb: portal.yb, top: Math.max(portal.ya, portal.yb) + house.doors[door].h, rooms: other === 'out' ? [house.doors[door].a] : [house.doors[door].a, other] };
+  }));
+  return passages;
+}
 /** The height of a doorway's opening above the floor of `room`, and where along wall `edge` it is, or nothing. */
-function openings(room: Room, edge: number) {
-  return PASSAGES.flatMap(passage => {
-    const door = DOORS[passage.door], portal = PORTALS[passage.door], side = door.a === room.id && portal.a.edge === edge ? portal.a : door.b === room.id && portal.b.edge === edge ? portal.b : null;
+function openings(house: House, room: Room, edge: number) {
+  return passagesOf(house).flatMap(passage => {
+    const door = house.doors[passage.door], portal = house.portals[passage.door], side = door.a === room.id && portal.a.edge === edge ? portal.a : door.b === room.id && portal.b.edge === edge ? portal.b : null;
     return side ? [{ from: side.along - door.w / 2, to: side.along + door.w / 2, h: passage.top - room.y }] : [];
   });
 }
@@ -248,11 +238,12 @@ function pit(m: Mesher, corners: readonly P2[], y: number, depth: number, tint: 
   });
 }
 /** Walls, floors, ceilings, doorways, stairs and pits of the whole house. */
-export function buildShell(m: Mesher) {
-  for (const room of ROOMS) {
+export function buildShell(m: Mesher, house: House) {
+  const STYLE = stylesOf(house);
+  for (const room of house.rooms) {
     const look = STYLE[room.id], rooms = [room.id];
     room.poly.forEach((_, edge) => {
-      const wall = wallFrame(room, edge), holes = openings(room, edge), n: P3 = [wall.nx, 0, wall.nz];
+      const wall = wallFrame(room, edge), holes = openings(house, room, edge), n: P3 = [wall.nx, 0, wall.nz];
       const columns = cuts(wall.length, holes.flatMap(hole => [hole.from, hole.to]), .85), rows = cuts(room.h, [look.rail, ...(look.books ? [look.books] : []), ...holes.map(hole => hole.h)], 1.05);
       for (let i = 1; i < columns.length; i++) for (let j = 1; j < rows.length; j++) {
         const s0 = columns[i - 1], s1 = columns[i], h0 = rows[j - 1], h1 = rows[j], mid = (s0 + s1) / 2;
@@ -268,7 +259,7 @@ export function buildShell(m: Mesher) {
     for (const floor of room.floors ?? [room.poly]) surface(m, look.floor, floor, room.y, true, look.floorTint, rooms, 1.15, nearWall);
     surface(m, 'plain', room.poly, room.y + room.h, false, look.ceiling, rooms, 2.4);
   }
-  for (const passage of PASSAGES) {
+  for (const passage of passagesOf(house)) {
     const { a, b, ya, yb, top, rooms } = passage, look = STYLE[rooms[0]], stone = STYLE[rooms[rooms.length - 1]], run = (Math.hypot(b[0][0] - a[0][0], b[0][1] - a[0][1]) + Math.hypot(b[1][0] - a[1][0], b[1][1] - a[1][1])) / 2;
     const cx = (a[0][0] + a[1][0] + b[0][0] + b[1][0]) / 4, cz = (a[0][1] + a[1][1] + b[0][1] + b[1][1]) / 4, low = Math.min(ya, yb);
     const strip = (t0: number, t1: number, y: number) => { const p0 = lerp2(a[0], b[0], t0), p1 = lerp2(a[1], b[1], t0), p2 = lerp2(a[1], b[1], t1), p3 = lerp2(a[0], b[0], t1); m.quad(Math.abs(ya - yb) > .01 ? 'stone' : look.floor, [[p0[0], y, p0[1]], [p1[0], y, p1[1]], [p2[0], y, p2[1]], [p3[0], y, p3[1]]], [0, 1, 0], [[p0[0] / 1.5, p0[1] / 1.5], [p1[0] / 1.5, p1[1] / 1.5], [p2[0] / 1.5, p2[1] / 1.5], [p3[0] / 1.5, p3[1] / 1.5]], Math.abs(ya - yb) > .01 ? stone.floorTint : look.floorTint, rooms, [.8, .8, .8, .8]); };
@@ -293,9 +284,7 @@ export function buildShell(m: Mesher) {
     }
     m.quad('plain', [[a[0][0], top, a[0][1]], [a[1][0], top, a[1][1]], [b[1][0], top, b[1][1]], [b[0][0], top, b[0][1]]], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], look.ceiling, rooms, [.6, .6, .6, .6]);
   }
-  const gap = ROOM.gap.poly, at = (x: number, a: P2, b: P2): P2 => [x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])];
-  pit(m, [at(CHASM.x0, gap[0], gap[1]), at(CHASM.x1, gap[0], gap[1]), at(CHASM.x1, gap[3], gap[2]), at(CHASM.x0, gap[3], gap[2])], 0, CHASM.depth, STYLE.gap.dadoTint, ['gap']);
-  pit(m, [[TRAPDOOR.x0, TRAPDOOR.z0], [TRAPDOOR.x1, TRAPDOOR.z0], [TRAPDOOR.x1, TRAPDOOR.z1], [TRAPDOOR.x0, TRAPDOOR.z1]], 0, TRAPDOOR.depth, STYLE.passage.dadoTint, ['gallery']);
+  for (const hole of house.pits) pit(m, hole.poly, house.room[hole.room].y, hole.depth, STYLE[hole.room].dadoTint, [hole.room]);
 }
 const WHITE: Rgb = [1, 1, 1];
 
@@ -303,26 +292,25 @@ const WHITE: Rgb = [1, 1, 1];
  * What only the TV's cutaway sees: the dark block the rooms are cut out of, the tops of the walls, and the brass ducts the
  * gremlins run through. Walls are drawn from inside only, so a camera outside the house looks straight in.
  */
-export function buildCutaway(m: Mesher) {
-  const slab = rgb('#221c30'), brass = rgb('#c08c3c'), up = new Vector3(0, 1, 0), along = new Vector3(), turn = new Quaternion(), matrix = new Matrix4(), one = new Vector3(1, 1, 1), mid = new Vector3();
+export function buildCutaway(m: Mesher, house: House) {
+  const slab = rgb('#221c30'), brass = rgb('#c08c3c'), up = new Vector3(0, 1, 0), along = new Vector3(), turn = new Quaternion(), matrix = new Matrix4(), one = new Vector3(1, 1, 1), mid = new Vector3(), PLAN = house.plan;
   const shrink = (corners: readonly P2[]): P2[] => { const cx = corners.reduce((sum, p) => sum + p[0], 0) / corners.length, cz = corners.reduce((sum, p) => sum + p[1], 0) / corners.length; return corners.map(p => [cx + (p[0] - cx) * .96, cz + (p[1] - cz) * .96]); };
-  const gap = ROOM.gap.poly, across = (x: number, a: P2, b: P2): P2 => [x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])];
-  // The block: the whole plan, with holes where something goes below the ground floor.
-  const outer: P2[] = [[PLAN.x0, PLAN.z0], [PLAN.x1, PLAN.z0], [PLAN.x1, PLAN.z1], [PLAN.x0, PLAN.z1]];
-  const holes: P2[][] = [[...ROOM.boiler.poly], shrink([across(CHASM.x0, gap[0], gap[1]), across(CHASM.x1, gap[0], gap[1]), across(CHASM.x1, gap[3], gap[2]), across(CHASM.x0, gap[3], gap[2])]), shrink([[TRAPDOOR.x0, TRAPDOOR.z0], [TRAPDOOR.x1, TRAPDOOR.z0], [TRAPDOOR.x1, TRAPDOOR.z1], [TRAPDOOR.x0, TRAPDOOR.z1]]), ...PASSAGES.filter(passage => passage.rooms.includes('boiler')).map(passage => shrink([passage.a[0], passage.a[1], passage.b[1], passage.b[0]]))];
+  // The block: the whole plan, with holes where something goes below the ground floor (sunken rooms, the stairs down to them, pits).
+  const outer: P2[] = [[PLAN.x0, PLAN.z0], [PLAN.x1, PLAN.z0], [PLAN.x1, PLAN.z1], [PLAN.x0, PLAN.z1]], sunken = house.rooms.filter(room => room.y < -.1).map(room => room.id);
+  const holes: P2[][] = [...house.rooms.filter(room => sunken.includes(room.id)).map(room => [...room.poly]), ...house.pits.filter(hole => !sunken.includes(hole.room)).map(hole => shrink(hole.poly)), ...passagesOf(house).filter(passage => passage.rooms.some(room => sunken.includes(room)) && !passage.rooms.every(room => sunken.includes(room))).map(passage => shrink([passage.a[0], passage.a[1], passage.b[1], passage.b[0]]))];
   const all = [...outer, ...holes.flat()];
   for (const face of ShapeUtils.triangulateShape(outer.map(p => new Vector2(p[0], p[1])), holes.map(hole => hole.map(p => new Vector2(p[0], p[1]))))) {
     const [a, b, c] = face.map(index => all[index]), flip = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
     for (const p of flip ? [a, c, b] : [a, b, c]) m.vertex('plain', p[0], -.06, p[1], 0, 1, 0, 0, 0, slab, null, .55);
   }
-  for (const room of ROOMS) room.poly.forEach((_, edge) => {
+  for (const room of house.rooms) room.poly.forEach((_, edge) => {
     const wall = wallFrame(room, edge), tone = rgb(room.tone), top = room.y + room.h, out = .26;
     // The top of each wall, except the ones nearest the camera: those would draw a bar across the room they belong to.
     if (wall.nz > -.5) { const x1 = wall.x + wall.ux * wall.length, z1 = wall.z + wall.uz * wall.length; m.quad('plain', [[wall.x, top, wall.z], [x1, top, z1], [x1 - wall.nx * out, top, z1 - wall.nz * out], [wall.x - wall.nx * out, top, wall.z - wall.nz * out]], [0, 1, 0], [[0, 0], [0, 0], [0, 0], [0, 0]], [tone[0] * .5, tone[1] * .5, tone[2] * .5], null); }
     // A raised room stands on a plinth.
     if (room.y > .1) { const x1 = wall.x + wall.ux * wall.length, z1 = wall.z + wall.uz * wall.length; m.quad('plain', [[wall.x, 0, wall.z], [x1, 0, z1], [x1, room.y, z1], [wall.x, room.y, wall.z]], [-wall.nx, 0, -wall.nz], [[0, 0], [0, 0], [0, 0], [0, 0]], slab, null, [1.6, 1.6, 1.6, 1.6]); }
   });
-  for (const duct of DUCTS) {
+  for (const duct of house.ducts) {
     along.set(duct.b[0] - duct.a[0], duct.b[1] - duct.a[1], duct.b[2] - duct.a[2]); const length = along.length();
     m.add('plain', new CylinderGeometry(.15, .15, length, 7, 1, true), matrix.compose(mid.set((duct.a[0] + duct.b[0]) / 2, (duct.a[1] + duct.b[1]) / 2, (duct.a[2] + duct.b[2]) / 2), turn.setFromUnitVectors(up, along.divideScalar(length)), one), brass, null, 1.15);
     m.add('plain', new SphereGeometry(.2, 7, 5), matrix.makeTranslation(duct.a[0], duct.a[1], duct.a[2]), brass, null, 1.15);

@@ -1,12 +1,14 @@
 /**
- * Everything in Crookback House that never moves: door frames, vent grilles, furniture, lamps, pipes, the boiler, the
- * statue. It all goes into the same few meshes as the walls (see `build.ts`), so a furnished house costs no more draw calls
- * than an empty one. Places that the moving parts in `world.ts` hang from are exported at the bottom.
+ * Everything in a house that never moves: door frames, vent grilles, furniture, lamps, and each house's own set dressing.
+ * It all goes into the same few meshes as the walls (see `build.ts`), so a furnished house costs no more draw calls than an
+ * empty one. Places that the moving parts in `world.ts` hang from are exported at the bottom.
  */
 import { BoxGeometry, CircleGeometry, ConeGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3, type BufferGeometry } from 'three';
-import { LAMPS, PASSAGES, rgb, type Kind, type Mesher } from './build';
+import { passagesOf, rgb, type Kind, type Mesher } from './build';
 import type { Glow, Sprites } from './fx';
-import { CHASM, DOORS, GREAT_DOOR, PORTALS, ROOM, TRAPDOOR, VENTS, VENT_HEIGHT, wallSpot, type P2, type RoomId } from './house';
+import { VENT_HEIGHT, wallSpot, type House, type P2 } from './house';
+
+type RoomId = string;
 
 type Rgb = readonly [number, number, number];
 const gain = (color: Rgb, k: number): Rgb => [color[0] * k, color[1] * k, color[2] * k];
@@ -17,18 +19,18 @@ const local = new Matrix4(), world = new Matrix4(), q = new Quaternion(), e = ne
 /** Places primitives in a movable local frame: a spot on the floor, or a spot on a wall with +z pointing into the room. */
 export class Kit {
   private base = new Matrix4(); private rooms: RoomId[] | null = null;
-  constructor(private m: Mesher, private glow: Glow) {}
-  at(room: RoomId, x: number, z: number, yaw = 0, y = 0) { this.rooms = [room]; this.base.compose(t.set(x, ROOM[room].y + y, z), q.setFromEuler(e.set(0, yaw, 0)), s.set(1, 1, 1)); return this; }
+  constructor(private m: Mesher, private glow: Glow, private house: House) {}
+  at(room: RoomId, x: number, z: number, yaw = 0, y = 0) { this.rooms = [room]; this.base.compose(t.set(x, this.house.room[room].y + y, z), q.setFromEuler(e.set(0, yaw, 0)), s.set(1, 1, 1)); return this; }
   /** No room: for a part that moves. It is lit as if in good light, and by the lantern. */
   free(x = 0, y = 0, z = 0, yaw = 0) { this.rooms = null; this.base.compose(t.set(x, y, z), q.setFromEuler(e.set(0, yaw, 0)), s.set(1, 1, 1)); return this; }
-  wall(room: RoomId, at: P2, y = 0) { const spot = wallSpot(ROOM[room], at); return this.at(room, spot.x, spot.z, Math.atan2(spot.nx, spot.nz), y); }
+  wall(room: RoomId, at: P2, y = 0) { const spot = wallSpot(this.house.room[room], at); return this.at(room, spot.x, spot.z, Math.atan2(spot.nx, spot.nz), y); }
   private put(x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, sx = 1, sy = 1, sz = 1) { return world.multiplyMatrices(this.base, local.compose(t.set(x, y, z), q.setFromEuler(e.set(pitch, yaw, roll, 'YXZ')), s.set(sx, sy, sz))); }
   private solid(kind: Kind, tint: Rgb, geometry: BufferGeometry, matrix: Matrix4) { this.m.add(kind, geometry, matrix, tint, this.rooms); return this; }
   box(kind: Kind, tint: Rgb, x: number, y: number, z: number, sx: number, sy: number, sz: number, yaw = 0, pitch = 0, roll = 0) { return this.solid(kind, tint, new BoxGeometry(sx, sy, sz), this.put(x, y, z, yaw, pitch, roll)); }
   /** A cylinder standing on its axis (y); `pitch` lays it along z, `roll` along x. */
   tube(kind: Kind, tint: Rgb, x: number, y: number, z: number, top: number, bottom: number, h: number, sides = 10, pitch = 0, roll = 0, yaw = 0) { return this.solid(kind, tint, new CylinderGeometry(top, bottom, h, sides, 1), this.put(x, y, z, yaw, pitch, roll)); }
   ball(kind: Kind, tint: Rgb, x: number, y: number, z: number, r: number, sy = 1, sx = 1, sz = 1, pitch = 0, roll = 0) { return this.solid(kind, tint, new SphereGeometry(r, 10, 7), this.put(x, y, z, 0, pitch, roll, sx, sy, sz)); }
-  cone(kind: Kind, tint: Rgb, x: number, y: number, z: number, r: number, h: number, sides = 10, pitch = 0, roll = 0) { return this.solid(kind, tint, new ConeGeometry(r, h, sides), this.put(x, y, z, 0, pitch, roll)); }
+  cone(kind: Kind, tint: Rgb, x: number, y: number, z: number, r: number, h: number, sides = 10, pitch = 0, roll = 0, deep = 1) { return this.solid(kind, tint, new ConeGeometry(r, h, sides), this.put(x, y, z, 0, pitch, roll, 1, 1, deep)); }
   /** A ring lying flat by default; `pitch` 0 stands it against a wall. */
   ring(kind: Kind, tint: Rgb, x: number, y: number, z: number, r: number, thick: number, pitch = Math.PI / 2, sides = 18, roll = 0) { return this.solid(kind, tint, new TorusGeometry(r, thick, 6, sides), this.put(x, y, z, 0, pitch, roll)); }
   /** A flat disc facing up by default; `pitch` 0 faces into the room from a wall, π/2 faces down. */
@@ -42,8 +44,8 @@ export class Kit {
 }
 
 /** Fill the static meshes and the lamp halos. Returns how many halo sprites it used. */
-export function dress(m: Mesher, glow: Glow, halos: Sprites) {
-  const k = new Kit(m, glow);
+export function dress(m: Mesher, glow: Glow, halos: Sprites, house: House) {
+  const k = new Kit(m, glow, house), extras: (readonly [number, number, number, number, string, number])[] = [];
   const sconce = (room: RoomId, at: P2, y: number) => k.wall(room, at, y).box('plain', BRASS, 0, -.08, .03, .14, .32, .05).box('plain', BRASS, 0, -.17, .13, .05, .05, .22).tube('plain', BRASS, 0, -.1, .23, .08, .04, .08, 8).tube('plain', CREAM, 0, .01, .23, .028, .028, .15, 6).lit(FLAME, 0, .14, .23, .05, .45, 1, 1.5);
   const torch = (room: RoomId, at: P2, y: number) => k.wall(room, at, y).box('plain', IRON, 0, -.2, .04, .1, .5, .06).tube('plain', IRON, 0, -.2, .18, .03, .03, .34, 6, 1.1).cone('plain', IRON, 0, -.1, .3, .12, .3, 8, Math.PI).lit(FLAME, 0, .1, .3, .11, .55, 1, 1.7);
   const portrait = (room: RoomId, at: P2, y: number, w = .7, h = .9, eyes: Rgb | null = null, coat = '#3c2c40') => {
@@ -56,16 +58,29 @@ export function dress(m: Mesher, glow: Glow, halos: Sprites) {
   const barrel = (x: number, z: number) => k.tube('wood', WOOD, x, .2, z, .3, .25, .4, 10).tube('wood', WOOD, x, .6, z, .25, .3, .4, 10).tube('plain', IRON, x, .4, z, .31, .31, .05, 10).tube('plain', IRON, x, .74, z, .27, .27, .04, 10);
 
   // Door frames: two posts and a lintel on each side of every doorway, a touch proud of the wall.
-  PASSAGES.forEach(passage => {
-    const door = DOORS[passage.door], portal = PORTALS[passage.door], sides: [RoomId, typeof portal.a][] = [[door.a, portal.a]]; if (door.b !== 'out') sides.push([door.b, portal.b]);
+  passagesOf(house).forEach(passage => {
+    const door = house.doors[passage.door], portal = house.portals[passage.door], GREAT_DOOR = house.greatDoor, ROOM = house.room, sides: [RoomId, typeof portal.a][] = [[door.a, portal.a]]; if (door.b !== 'out') sides.push([door.b, portal.b]);
     for (const [room, side] of sides) {
       const h = passage.top - ROOM[room].y, half = door.w / 2 + .09, tint = passage.door === GREAT_DOOR ? STONE : WOOD_D, kind: Kind = passage.door === GREAT_DOOR ? 'stone' : 'wood';
       k.at(room, side.x, side.z, Math.atan2(side.nx, side.nz)).box(kind, tint, -half, h / 2, .05, .18, h, .14).box(kind, tint, half, h / 2, .05, .18, h, .14).box(kind, tint, 0, h + .1, .06, door.w + .5, .2, .18);
     }
   });
   // Vent grilles: a brass frame round a dark hole. The flap and whoever is behind it are in world.ts.
-  for (const vent of VENTS) k.at(vent.room, vent.x, vent.z, Math.atan2(vent.nx, vent.nz), VENT_HEIGHT).box('plain', DARK, 0, 0, .012, .7, .5, .02).box('plain', BRASS, 0, .28, .03, .82, .07, .06).box('plain', BRASS, 0, -.28, .03, .82, .07, .06).box('plain', BRASS, -.38, 0, .03, .07, .56, .06).box('plain', BRASS, .38, 0, .03, .07, .56, .06);
+  for (const vent of house.vents) k.at(vent.room, vent.x, vent.z, Math.atan2(vent.nx, vent.nz), VENT_HEIGHT).box('plain', DARK, 0, 0, .012, .7, .5, .02).box('plain', BRASS, 0, .28, .03, .82, .07, .06).box('plain', BRASS, 0, -.28, .03, .82, .07, .06).box('plain', BRASS, -.38, 0, .03, .07, .56, .06).box('plain', BRASS, .38, 0, .03, .07, .56, .06);
+  // Whatever glows at the bottom of each hole in the floor.
+  for (const hole of house.pits) if (hole.glow) { const xs = hole.poly.map(p => p[0]).sort((a, b) => a - b), zs = hole.poly.map(p => p[1]).sort((a, b) => a - b), n = hole.poly.length; k.at(hole.room, (xs[0] + xs[n - 1]) / 2, (zs[0] + zs[n - 1]) / 2).pane(gain(rgb(hole.glow), .36), 0, -hole.depth + .08, 0, xs[n - 1] - xs[0] - .08, zs[n - 1] - zs[0] - .08, .3, 0, -Math.PI / 2); }
+  // The Great Door's surround, and the night beyond it for when it opens.
+  const out = house.portals[house.greatDoor];
+  k.at(house.doors[house.greatDoor].a, out.a.x, out.a.z, Math.atan2(out.a.nx, out.a.nz)).box('stone', STONE, -1.52, 1.6, .16, .5, 3.2, .4).box('stone', STONE, 1.52, 1.6, .16, .5, 3.2, .4).box('stone', STONE, 0, 3.32, .16, 3.9, .5, .46).box('stone', CREAM, 0, 3.34, .34, 1.9, .42, .14).disc('plain', DARK, -.6, 3.34, .412, .17, 12, 0).disc('plain', DARK, 0, 3.34, .412, .17, 12, 0).disc('plain', DARK, .6, 3.34, .412, .17, 12, 0)
+    // A paper-theatre night in four layers: sky, moon and stars, hills with a tree, and the garden gate with its two lamps.
+    .pane(gain(rgb('#141c4a'), 1.1), 0, 2.55, -1.76, 2.9, 1.5).pane(gain(rgb('#22346e'), 1.1), 0, 1.4, -1.75, 2.9, 1.4).pane(gain(rgb('#3d5596'), 1.05), 0, .82, -1.74, 2.9, .34)
+    .round(gain(rgb('#4f66b0'), 1), .5, 2.3, -1.73, .54).round(gain(rgb('#fff6d0'), 1.5), .5, 2.3, -1.72, .36)
+    .round(rgb('#0c1226'), -.8, -.02, -1.68, 1.05).round(rgb('#101a30'), .85, -.3, -1.64, 1.3).rod(rgb('#0a0f1e'), -1.02, 1.12, -1.66, .035, .5, 5).lit(rgb('#0a0f1e'), -1.02, 1.56, -1.66, .3, 0, 0, 1.25)
+    .slab(rgb('#0a0f1e'), 0, .14, -1.58, 2.9, .5, .04).slab(rgb('#0a0f1e'), -.46, .7, -1.5, .1, .9, .1).slab(rgb('#0a0f1e'), .46, .7, -1.5, .1, .9, .1).lit(FLAME, -.46, 1.22, -1.5, .055, .5).lit(FLAME, .46, 1.22, -1.5, .055, .5);
+  for (const [x, y, r] of [[-1.15, 3, .02], [-.62, 2.62, .013], [-.2, 3.1, .017], [.08, 2.5, .011], [1.1, 3.05, .02], [1.22, 2.25, .013], [-1.2, 2.15, .015], [-.42, 1.95, .011], [.92, 1.72, .013]]) k.lit(gain(CREAM, 1.5), x, y, -1.735, r, .8);
 
+  if (house.id === 'crookback') {
+  const CHASM = { x0: 21, x1: 23.2, z: 15.6 };
   // Foyer: a clock that stopped at midnight, a front door someone boarded up from the inside, a chandelier.
   k.wall('foyer', CLOCK.at).box('wood', WOOD_D, 0, 1, .24, .6, 2, .42).box('wood', WOOD, 0, 2.14, .24, .74, .3, .52).box('wood', WOOD, 0, .09, .24, .7, .18, .5).box('plain', DARK, 0, .8, .455, .34, .95, .02).ring('plain', BRASS, 0, 1.7, .46, .2, .025, 0).round(gain(rgb('#f4e6b8'), .85), 0, 1.7, .462, .19);
   k.box('plain', DARK, 0, 1.76, .47, .02, .13, .01).box('plain', DARK, .005, 1.75, .47, .02, .1, .01, 0, 0, .12);
@@ -87,7 +102,6 @@ export function dress(m: Mesher, glow: Glow, halos: Sprites) {
   k.at('gallery', 3.42, 5.9, -Math.PI / 4 * 3 + Math.PI).box('stone', STONE, 0, .09, 0, .6, .18, .6).tube('plain', STEEL, -.11, .55, 0, .07, .06, .74, 7).tube('plain', STEEL, .11, .55, 0, .07, .06, .74, 7).tube('plain', STEEL, 0, 1.2, 0, .22, .15, .6, 9).ball('plain', STEEL, -.27, 1.42, 0, .1).ball('plain', STEEL, .27, 1.42, 0, .1).tube('plain', STEEL, -.3, 1.12, .02, .05, .05, .55, 6).tube('plain', STEEL, .3, 1.15, .12, .05, .05, .5, 6, .5)
     .ball('plain', STEEL, 0, 1.68, 0, .15, 1.15).box('plain', DARK, 0, 1.7, .13, .2, .035, .06).cone('plain', rgb('#b0304a'), 0, 1.95, -.03, .05, .3, 6).tube('plain', WOOD_D, .36, 1.2, .3, .02, .02, 2.2, 5).cone('plain', STEEL, .36, 2.42, .3, .07, .28, 4);
   k.at('gallery', 3.8, 8.3).box('plain', rgb('#7a2238'), 0, .012, 0, 1.1, .01, 3.6).box('plain', rgb('#c69a54'), 0, .016, 0, .9, .01, 3.4).box('plain', rgb('#8a2a44'), 0, .02, 0, .78, .01, 3.28);
-  k.at('gallery', 8, 6.2).pane(gain(GREEN, .45), 0, -TRAPDOOR.depth + .05, 0, TRAPDOOR.x1 - TRAPDOOR.x0 - .06, TRAPDOOR.z1 - TRAPDOOR.z0 - .06, .3, 0, -Math.PI / 2);
   mousehole('gallery', [5, 9.9]); mousehole('gallery', [9.9, 5]);
 
   // Library: books to the ceiling, a moonlit window, a desk somebody left in a hurry.
@@ -134,18 +148,8 @@ export function dress(m: Mesher, glow: Glow, halos: Sprites) {
   const edge = (x: number, from: number, to: number) => { const posts = Math.max(2, Math.round((to - from) / 1.4) + 1); for (let i = 0; i < posts; i++) k.at('gap', x, from + (to - from) * i / (posts - 1)).box('wood', WOOD_D, 0, .5, 0, .1, 1, .1); k.at('gap', x, (from + to) / 2).box('wood', WOOD, 0, .92, 0, .07, .07, to - from).box('wood', WOOD, 0, .52, 0, .05, .05, to - from); };
   edge(CHASM.x0 - .12, 10.45, CHASM.z - 1); edge(CHASM.x0 - .12, CHASM.z + 1, 17.35); edge(CHASM.x1 + .12, 10.4, CHASM.z - 1); edge(CHASM.x1 + .12, CHASM.z + 1, 17.5);
   for (const z of [-.95, .95]) k.at('gap', CHASM.x0 - .14, CHASM.z + z).box('wood', WOOD_D, 0, .6, 0, .2, 1.2, .2).ball('plain', BRASS, 0, 1.27, 0, .09).ring('plain', IRON, 0, .95, 0, .13, .02, 0, 10, 0);
-  k.at('gap', (CHASM.x0 + CHASM.x1) / 2, 13.9).pane(gain(GREEN, .3), 0, -CHASM.depth + .1, 0, CHASM.x1 - CHASM.x0 - .1, 7.5, .3, 0, -Math.PI / 2);
   for (const [x, z, h] of [[21.7, 12, 1.5], [22.5, 13.3, 2.1], [22.2, 17, 1.2], [21.5, 16.9, .8]]) k.at('gap', x, z).tube('plain', IRON, 0, 3.6 - h / 2, 0, .02, .02, h, 5).ring('plain', IRON, 0, 3.55 - h, 0, .06, .015, 0, 8);
   torch('gap', [25.3, 13.95], 2.05); torch('gap', [25.3, 17.25], 2.05); sconce('gap', [19.1, 17], 2.1);
-  // The Great Door's surround, and the night beyond it for when it opens.
-  const out = PORTALS[GREAT_DOOR];
-  k.at('gap', out.a.x, out.a.z, Math.atan2(out.a.nx, out.a.nz)).box('stone', STONE, -1.52, 1.6, .16, .5, 3.2, .4).box('stone', STONE, 1.52, 1.6, .16, .5, 3.2, .4).box('stone', STONE, 0, 3.32, .16, 3.9, .5, .46).box('stone', CREAM, 0, 3.34, .34, 1.9, .42, .14).disc('plain', DARK, -.6, 3.34, .412, .17, 12, 0).disc('plain', DARK, 0, 3.34, .412, .17, 12, 0).disc('plain', DARK, .6, 3.34, .412, .17, 12, 0)
-    // A paper-theatre night in four layers: sky, moon and stars, hills with a tree, and the garden gate with its two lamps.
-    .pane(gain(rgb('#141c4a'), 1.1), 0, 2.55, -1.76, 2.9, 1.5).pane(gain(rgb('#22346e'), 1.1), 0, 1.4, -1.75, 2.9, 1.4).pane(gain(rgb('#3d5596'), 1.05), 0, .82, -1.74, 2.9, .34)
-    .round(gain(rgb('#4f66b0'), 1), .5, 2.3, -1.73, .54).round(gain(rgb('#fff6d0'), 1.5), .5, 2.3, -1.72, .36)
-    .round(rgb('#0c1226'), -.8, -.02, -1.68, 1.05).round(rgb('#101a30'), .85, -.3, -1.64, 1.3).rod(rgb('#0a0f1e'), -1.02, 1.12, -1.66, .035, .5, 5).lit(rgb('#0a0f1e'), -1.02, 1.56, -1.66, .3, 0, 0, 1.25)
-    .slab(rgb('#0a0f1e'), 0, .14, -1.58, 2.9, .5, .04).slab(rgb('#0a0f1e'), -.46, .7, -1.5, .1, .9, .1).slab(rgb('#0a0f1e'), .46, .7, -1.5, .1, .9, .1).lit(FLAME, -.46, 1.22, -1.5, .055, .5).lit(FLAME, .46, 1.22, -1.5, .055, .5);
-  for (const [x, y, r] of [[-1.15, 3, .02], [-.62, 2.62, .013], [-.2, 3.1, .017], [.08, 2.5, .011], [1.1, 3.05, .02], [1.22, 2.25, .013], [-1.2, 2.15, .015], [-.42, 1.95, .011], [.92, 1.72, .013]]) k.lit(gain(CREAM, 1.5), x, y, -1.735, r, .8);
   mousehole('gap', [19.15, 11.2]);
 
   // Observatory: up a flight of stairs, under the roof. A telescope, an orrery (world.ts turns it), things under dust sheets.
@@ -160,13 +164,100 @@ export function dress(m: Mesher, glow: Glow, halos: Sprites) {
   k.at('attic', 24.5, 2.2, -.3).ball('plain', rgb('#d8cfb8'), 0, .42, 0, .6, .7, 1.1, .7).ball('plain', rgb('#d8cfb8'), 0, .8, 0, .34, .5);
   mousehole('attic', [22.2, 8.1]);
 
+  extras.push([5.4, 2.3, 1, 2.4, '#8fb4ff', .32], [20.8, 3.1, 1.3, 2.6, '#9fc0ff', .34], [14.2, 4.2, 6, 3.2, '#8fc8ff', .12], [BOILER[0], -.1, BOILER[1] - 1.1, 1.8, '#ff7a1e', .6], [22.1, -1.2, 13.9, 5.5, '#4dff86', .16], [8, -1, 6.2, 2.4, '#58ff8a', .22], [4.6, 1.02, 2.3, .9, '#c58cff', .5]);
+  } else if (house.id === 'playhouse') {
+  const RED = rgb('#b0283e'), PLUM = rgb('#6a4a7c'), NIGHT = rgb('#22203a');
+  const poster = (room: RoomId, at: P2, y: number, colour: string, w = .7, h = 1) => k.wall(room, at, y).box('wood', GOLD, 0, 0, .025, w + .12, h + .12, .05).box('plain', rgb(colour), 0, 0, .052, w, h, .02).box('plain', CREAM, 0, h * .3, .064, w * .7, h * .12, .01).ball('plain', rgb('#1f1826'), 0, -h * .08, .06, w * .26, 1.15, 1, .1).box('plain', CREAM, 0, -h * .38, .064, w * .5, h * .06, .01);
+  const pendant = (room: RoomId, x: number, z: number, y: number, drop: number, shade: Rgb) => k.at(room, x, z).tube('plain', IRON, 0, y + drop / 2 + .18, 0, .012, .012, drop, 5).cone('plain', shade, 0, y + .08, 0, .3, .22, 12).lit(FLAME, 0, y - .02, 0, .08, .2, 1);
+  /** A painted scenery flat leaning back against whatever is behind the frame. */
+  const flat = (x: number, z: number, yaw: number, colour: string, w = 1.5, h = 2.6) => k.box('wood', WOOD, x, h / 2, z, w, h, .06, yaw, -.12).box('plain', rgb(colour), x, h / 2, z + .02, w - .14, h - .14, .06, yaw, -.12);
+
+  // Box Office: a ticket booth with its lamp still on, tonight's bill on an easel, posters for shows nobody remembers.
+  pendant('box', 3.5, 16, 2.6, .4, RED); sconce('box', [1, 14.2], 1.9);
+  k.at('box', 5.25, 14.25).box('wood', WOOD_D, 0, .55, 0, 1.3, 1.1, 1.3).box('wood', WOOD, 0, 1.13, 0, 1.42, .07, 1.42).box('plain', RED, 0, 2.45, 0, 1.5, .24, 1.5).box('plain', CREAM, 0, 2.45, .76, 1.1, .13, .02).box('plain', BRASS, 0, 1.2, .68, .5, .05, .1).pane(gain(rgb('#ffd890'), .75), 0, 1.78, -.3, 1, 1.05, .1);
+  for (const [x, z] of [[-.6, -.6], [.6, -.6], [-.6, .6], [.6, .6]]) k.box('wood', WOOD_D, x, 1.75, z, .1, 1.2, .1); for (let i = 0; i < 5; i++) k.tube('plain', BRASS, -.36 + i * .18, 1.75, .6, .012, .012, 1.1, 4);
+  k.at('box', 1.8, 14.05, .7).box('wood', WOOD_D, -.26, .75, 0, .05, 1.5, .05, 0, -.14).box('wood', WOOD_D, .26, .75, 0, .05, 1.5, .05, 0, -.14).box('wood', WOOD_D, 0, .72, -.34, .05, 1.45, .05, 0, .3).box('plain', CREAM, 0, 1.02, .06, .72, .92, .03, 0, -.14).box('plain', RED, 0, 1.26, .09, .52, .12, .02, 0, -.14).box('plain', DARK, 0, 1, .09, .44, .05, .02, 0, -.14).box('plain', DARK, 0, .86, .09, .36, .05, .02, 0, -.14);
+  k.wall('box', [5.1, 18.5]).box('wood', rgb('#5a2e2e'), 0, 1.15, .05, 1.3, 2.3, .1).box('wood', WOOD, 0, 1.5, .13, 1.7, .2, .05, 0, 0, .28).box('wood', WOOD, 0, .9, .13, 1.7, .2, .05, 0, 0, -.24).box('wood', WOOD_D, 0, 2.42, .08, 1.62, .18, .18).ball('plain', BRASS, .48, 1.1, .14, .06);
+  k.at('box', 3.6, 16.1).box('plain', rgb('#7a2238'), 0, .012, 0, 4.4, .01, 1.3).box('plain', rgb('#c69a54'), 0, .016, 0, 4.2, .01, 1.1).box('plain', RED, 0, .02, 0, 4.08, .01, .98);
+  poster('box', [5.2, 13.5], 1.75, '#d8a03c'); poster('box', [2, 13.5], 1.7, '#3c7a8c', .6, .85); poster('box', [1, 17.3], 1.7, '#6a4a8c'); poster('box', [2, 18.5], 1.7, '#b0483c', .6, .85); mousehole('box', [4.3, 18.5]);
+
+  // Green Room: a mirror ringed with bulbs, a sagging sofa, a rail of costumes for a show that closed.
+  pendant('green', 3.5, 9.2, 2.5, .3, rgb('#3e6a4a'));
+  k.wall('green', [6, 7.4]).box('wood', WOOD, 0, .78, .3, 1.5, .06, .55).box('wood', WOOD_D, -.65, .39, .3, .08, .78, .5).box('wood', WOOD_D, .65, .39, .3, .08, .78, .5).box('wood', GOLD, 0, 1.55, .04, 1.2, 1.2, .06).pane(gain(rgb('#bfe6ff'), .5), 0, 1.55, .075, 1.04, 1.04).box('plain', RED, -.4, .86, .3, .1, .1, .1).tube('plain', CREAM, .3, .87, .34, .04, .05, .12, 6).tube('plain', rgb('#3c7a8c'), .1, .9, .22, .03, .03, .18, 6);
+  for (let i = 0; i < 11; i++) { const [x, y] = i < 4 ? [-.6, 1.1 + i * .3] : i < 8 ? [.6, 1.1 + (i - 4) * .3] : [(i - 9) * .4, 2.15]; k.lit(gain(rgb('#fff0c0'), 1.5), x, y, .1, .045, .15, 1); }
+  k.at('green', 5.05, 7.45).tube('plain', PLUM, 0, .48, 0, .2, .2, .1, 10).tube('wood', WOOD_D, 0, .22, 0, .04, .12, .44, 6);
+  k.at('green', 1.55, 10.4, Math.PI / 2).box('plain', PLUM, 0, .28, 0, 1.9, .3, .8).box('plain', rgb('#5a3c6c'), 0, .7, -.32, 1.9, .7, .2, 0, -.1).box('plain', rgb('#5a3c6c'), -.98, .45, 0, .2, .55, .8).box('plain', rgb('#5a3c6c'), .98, .45, 0, .2, .55, .8).ball('plain', rgb('#d8a03c'), -.5, .55, .05, .25, .5).ball('plain', rgb('#3c7a8c'), .45, .55, .05, .25, .5);
+  k.at('green', 1.9, 6.95).tube('plain', IRON, -.62, .85, 0, .02, .02, 1.7, 6).tube('plain', IRON, .62, .85, 0, .02, .02, 1.7, 6).tube('plain', IRON, 0, 1.7, 0, .02, .02, 1.3, 6, 0, Math.PI / 2);
+  ['#c0503e', '#d9a441', '#4f8f6a', '#4a6fb0', '#8d5aa8'].forEach((colour, i) => k.cone('plain', rgb(colour), -.48 + i * .24, 1.18, 0, .17, .95, 7).ball('plain', rgb(colour), -.48 + i * .24, 1.62, 0, .07));
+  k.at('green', 5.45, 11.25, -.5).box('wood', WOOD, -.55, .85, .12, .6, 1.7, .04, .5).box('wood', WOOD, 0, .85, 0, .6, 1.7, .04, -.5).box('wood', WOOD, .55, .85, .12, .6, 1.7, .04, .5).box('plain', rgb('#c8a070'), -.55, .95, .13, .46, 1.3, .045, .5).box('plain', rgb('#c8a070'), 0, .95, .01, .46, 1.3, .045, -.5).box('plain', rgb('#c8a070'), .55, .95, .13, .46, 1.3, .045, .5);
+  poster('green', [1, 7.6], 1.7, '#b0483c'); poster('green', [4.9, 12], 1.7, '#d8a03c', .6, .85); mousehole('green', [2, 12]);
+
+  // Backstage: flats against the wall, sandbags on their ropes, a pin rail, and the ghost light left burning.
+  pendant('backstage', 3.5, 2.8, 2.7, .25, rgb('#4a3a6a')); pendant('backstage', 14.4, 2.8, 2.7, .25, IRON);
+  k.at('backstage', 6.7, 4.3, Math.PI); flat(0, 0, 0, '#3c7a8c'); flat(.55, .12, .06, '#d8a03c', 1.3, 2.3); flat(-.6, .22, -.05, '#6a8c4a', 1.2, 2);
+  k.at('backstage', 12.5, 1.12).box('wood', WOOD_D, 0, 1.1, 0, 11, .1, .14); for (let i = 0; i < 12; i++) if (i !== 2 && i !== 3) k.tube('wood', WOOD, -5 + i * .9, 1.16, 0, .025, .025, .3, 5).tube('plain', CREAM, -5 + i * .9, 2.2, 0, .01, .01, 1.9, 4);
+  for (const x of [8.2, 11.6, 16.4]) k.at('backstage', x, 1.5).tube('plain', CREAM, 0, 2.6, 0, .012, .012, 1.2, 4).ball('plain', rgb('#b09a70'), 0, 1.85, 0, .17, 1.4).ring('plain', IRON, 0, 2.1, 0, .05, .012, 0, 8);
+  k.at('backstage', 16.3, 4.1).tube('plain', IRON, 0, .04, 0, .22, .26, .08, 10).tube('plain', IRON, 0, .85, 0, .02, .02, 1.6, 6).ring('plain', IRON, 0, 1.76, 0, .13, .01, 0, 10).lit(gain(rgb('#fff0c0'), 1.7), 0, 1.76, 0, .09, .25, 1);
+  k.at('backstage', 15.3, 1.55).box('wood', WOOD, 0, .8, 0, 1.5, .06, .6).box('wood', WOOD_D, -.68, .4, 0, .06, .8, .5).box('wood', WOOD_D, .68, .4, 0, .06, .8, .5).ball('plain', rgb('#e8d8b8'), -.4, .97, 0, .14, 1.1).ring('plain', GOLD, .05, .9, 0, .13, .03).cone('plain', GOLD, .05, .98, 0, .13, .12, 5).tube('plain', rgb('#3c7a5a'), .45, .97, .05, .03, .06, .28, 6);
+  k.at('backstage', 12.2, 4.35, Math.PI).box('wood', WOOD, -.24, 1.35, 0, .05, 2.8, .07, 0, .13).box('wood', WOOD, .24, 1.35, 0, .05, 2.8, .07, 0, .13); for (let i = 0; i < 7; i++) k.box('wood', WOOD, 0, .3 + i * .36, -.04 * i - .02 + .16, .5, .04, .05);
+  k.at('backstage', 20.7, 4.1, -.2).box('wood', WOOD, 0, .26, 0, 1, .52, .56).box('wood', WOOD_D, 0, .55, 0, 1.04, .08, .6).box('plain', BRASS, 0, .36, .285, .12, .14, .02);
+  k.wall('backstage', [21.2, 1], 2.2).box('wood', WOOD_D, 0, 0, .03, .9, 1.1, .06).pane(gain(rgb('#5f84d8'), .6), 0, 0, .065, .76, .96).box('plain', DARK, 0, 0, .08, .04, .96, .02);
+  for (const x of [9.06, 10.74]) k.at('backstage', x, 2.8).box('plain', rgb('#d8b03c'), 0, .012, 0, .14, .01, 3.5); for (let i = 0; i < 7; i++) for (const x of [9.06, 10.74]) k.at('backstage', x, 1.3 + i * .5).box('plain', DARK, 0, .016, 0, .14, .01, .2, .5);
+  poster('backstage', [1, 2], 1.7, '#6a4a8c'); mousehole('backstage', [14, 4.6]);
+
+  // Stalls: three rows of tip-up seats, a chandelier, and the gilded arch the safety curtain comes down in.
+  for (let row = 0; row < 3; row++) for (let seat = 0; seat < 8; seat++) k.at('stalls', 9.55 + row * .92, 10.75 + seat * .64, Math.PI / 2).box('plain', RED, 0, .42, .05, .5, .1, .46).box('plain', RED, 0, .78, -.2, .5, .7, .1, 0, -.12).box('wood', WOOD_D, -.28, .35, 0, .06, .7, .5).box('wood', WOOD_D, .28, .35, 0, .06, .7, .5);
+  k.at('stalls', 10.5, 12.8).tube('plain', IRON, 0, 4.35, 0, .02, .02, .5, 5).ring('plain', BRASS, 0, 4, 0, .75, .045).ring('plain', BRASS, 0, 4.16, 0, .4, .035).ball('plain', BRASS, 0, 3.88, 0, .14);
+  for (let i = 0; i < 8; i++) { const x = Math.cos(i * Math.PI / 4) * .75, z = Math.sin(i * Math.PI / 4) * .75; k.tube('plain', CREAM, x, 4.12, z, .03, .03, .18, 6).lit(FLAME, x, 4.27, z, .05, .45, 1, 1.6).box('plain', BRASS, x / 2, 4.02, z / 2, .76, .025, .025, -i * Math.PI / 4).ball('plain', gain(rgb('#bfe6ff'), .9), x * .8, 3.82, z * .8, .045, 1.7); }
+  sconce('stalls', [7, 9], 2); sconce('stalls', [7, 16.6], 2);
+  const arch = house.portals[4].a;
+  k.at('stalls', arch.x, arch.z, Math.atan2(arch.nx, arch.nz)).box('plain', GOLD, -1.58, 1.6, .14, .4, 3.2, .3).box('plain', GOLD, 1.58, 1.6, .14, .4, 3.2, .3).box('plain', GOLD, 0, 3.12, .15, 3.9, .5, .34).ball('plain', GOLD, 0, 3.55, .2, .5, .7, 1.5, .4).box('plain', RED, -1.2, 2.72, .2, .55, .42, .12, 0, 0, .5).box('plain', RED, 1.2, 2.72, .2, .55, .42, .12, 0, 0, -.5).box('plain', RED, 0, 2.8, .2, 2.3, .16, .12)
+    .ball('plain', gain(rgb('#fff2c0'), .5), -1.58, 1.12, .42, .13).ball('plain', gain(rgb('#fff2c0'), .5), 1.58, 1.12, .42, .13).lit(gain(rgb('#fff2c0'), 1.5), -1.58, 1.12, .42, .1, .15, 1).lit(gain(rgb('#fff2c0'), 1.5), 1.58, 1.12, .42, .1, .15, 1);
+  k.wall('stalls', [7, 16], 2.55).box('plain', DARK, 0, 0, .03, .62, .26, .05).slab(gain(rgb('#3cff8a'), .9), 0, 0, .06, .5, .16, .02);
+  poster('stalls', [10.5, 18.5], 1.9, '#d8a03c', .9, 1.2); poster('stalls', [7, 12.8], 1.9, '#3c7a8c', .8, 1.1); mousehole('stalls', [14, 13]);
+
+  // Stage: footlights along the front, a batten of coloured spots, wing flats in the corners. The revolve is in world.ts.
+  for (const z of [6.85, 7.4, 7.95, 11.05, 11.6, 12.15]) k.at('stage', 15.5, z, Math.PI / 2).ball('plain', BRASS, 0, .1, 0, .14, .8).lit(gain(rgb('#ffd27a'), 1.5), 0, .14, .07, .07, .2, 1);
+  k.at('stage', 18.5, 9.5).tube('plain', IRON, 0, 3.95, 0, .03, .03, 5.6, 6, Math.PI / 2).tube('plain', IRON, 0, 4.12, -2.4, .012, .012, .34, 4).tube('plain', IRON, 0, 4.12, 2.4, .012, .012, .34, 4);
+  ['#ff5a6a', '#ffd27a', '#7ab0ff', '#ffd27a', '#8dffa0'].forEach((colour, i) => k.tube('plain', NIGHT, 0, 3.74, -2 + i, .13, .17, .32, 9, 0, 0).lit(gain(rgb(colour), 1.5), 0, 3.56, -2 + i, .12, .1, 1, .35));
+  for (const [x, z, yaw] of [[15.95, 6.75, .7], [21.05, 6.75, -.7], [21.05, 12.25, .7], [15.95, 12.25, -.7]]) k.at('stage', x, z, yaw).box('wood', WOOD_D, 0, 1.65, -.05, 1.2, 3.3, .05).box('plain', NIGHT, 0, 1.65, 0, 1.1, 3.2, .06);
+  k.wall('stage', [21.8, 7.4], 3.2).round(gain(rgb('#fff6d0'), 1.1), 0, 0, .06, .34).round(gain(rgb('#4a4a7c'), .9), .13, .06, .07, .3);
+  for (const [x, y, r] of [[-.9, .5, .02], [.7, .6, .016], [1.5, .1, .02], [2.6, .55, .014], [3.3, -.1, .02], [4.2, .45, .016], [-.6, -.3, .014], [2.1, -.4, .018]]) k.lit(gain(CREAM, 1.5), x, y, .05, r, .8);
+
+  // Prop Cellar: under the stage. Shelves of heads and crowns, a paper moon, a throne nobody sits in.
+  pendant('cellar', 18.5, 16.8, 2.4, .15, IRON); sconce('cellar', [15.4, 18], 1.4);
+  k.wall('cellar', [18.3, 18.5]); for (const x of [-1.5, 0, 1.5]) k.box('wood', WOOD_D, x, 1.1, .2, .08, 2.2, .4); for (let i = 0; i < 3; i++) k.box('wood', WOOD, 0, .5 + i * .75, .2, 3.08, .06, .42);
+  k.ball('plain', rgb('#e8d8b8'), -1.1, .74, .2, .19, 1.15).lit(EYES, -1.17, .78, .37, .025, .6).lit(EYES, -1.03, .78, .37, .025, .6).ball('plain', rgb('#7fb08a'), -.45, .72, .2, .17, 1.1).cone('plain', RED, -.45, .98, .2, .14, .3, 6).ring('plain', GOLD, .5, .6, .2, .15, .035).cone('plain', GOLD, .5, .7, .2, .15, .14, 6).tube('plain', rgb('#3c7a5a'), 1.1, .68, .2, .04, .08, .3, 6)
+    .ball('plain', rgb('#c8a070'), .9, 1.5, .2, .2, 1.1).box('plain', rgb('#4a6fb0'), -.8, 1.38, .2, .5, .2, .3).box('plain', rgb('#c0503e'), -.75, 1.56, .2, .4, .16, .28, .3).tube('plain', BRASS, 0, 1.45, .2, .1, .14, .34, 8).ball('plain', rgb('#e8d8b8'), .3, 2.22, .2, .18, 1.1).tube('plain', DARK, -.9, 2.2, .2, .2, .2, .3, 10);
+  k.wall('cellar', [21.6, 15.5], 1.5).ring('wood', WOOD_D, 0, 0, .04, .52, .04, 0, 20).round(gain(rgb('#fff6d0'), .9), 0, 0, .05, .5).round(gain(rgb('#d8cfa0'), .8), -.15, .12, .06, .1).round(gain(rgb('#d8cfa0'), .8), .18, -.1, .06, .14);
+  k.at('cellar', 20.95, 18, Math.PI + .5).box('plain', RED, 0, .5, 0, .7, .14, .6).box('wood', GOLD, 0, .25, 0, .76, .44, .66).box('wood', GOLD, 0, 1.2, -.3, .76, 1.6, .1).box('plain', RED, 0, 1.15, -.24, .54, 1.1, .04).box('wood', GOLD, -.38, .72, 0, .1, .4, .6).box('wood', GOLD, .38, .72, 0, .1, .4, .6).ball('plain', GOLD, -.3, 2.06, -.3, .09).ball('plain', GOLD, .3, 2.06, -.3, .09);
+  k.at('cellar', 16.1, 15.4, .3); crate(0, 0, 0, .7, 0); crate(.1, .7, .05, .5, .6); k.at('cellar', 17.2, 15.3); barrel(0, 0);
+  mousehole('cellar', [20, 14.8]);
+
+  // Scene Dock: the slot the scenery goes down, a catwalk across it, and the loading door to the street.
+  const rail = (z: number, x0: number, x1: number) => k.at('dock', (x0 + x1) / 2, z).box('wood', WOOD_D, -(x1 - x0) / 2, .5, 0, .1, 1, .1).box('wood', WOOD_D, (x1 - x0) / 2, .5, 0, .1, 1, .1).box('wood', WOOD, 0, .92, 0, x1 - x0, .07, .07).box('wood', WOOD, 0, .52, 0, x1 - x0, .05, .05);
+  for (const z of [5.08, 7.52]) { rail(z, 23.55, 24.35); rail(z, 26.45, 27.25); }
+  for (const x of [-.95, .95]) k.at('dock', 25.4 + x, 5.04).box('wood', WOOD_D, 0, .6, 0, .2, 1.2, .2).ball('plain', BRASS, 0, 1.27, 0, .09).ring('plain', IRON, 0, .95, 0, .13, .02, 0, 10, 0);
+  for (const [x, z, h] of [[24.2, 5.9, 1.6], [26.7, 6.6, 2.2], [24.6, 6.9, 1.2]]) k.at('dock', x, z).tube('plain', IRON, 0, 4 - h / 2, 0, .02, .02, h, 5).ring('plain', IRON, 0, 3.95 - h, 0, .06, .015, 0, 8);
+  k.at('dock', 27.05, 8.7, -Math.PI / 2); flat(0, 0, 0, '#b0483c', 1.6, 3); flat(.45, .14, .05, '#3c7a8c', 1.4, 2.6);
+  k.at('dock', 23.78, 11.7).tube('plain', CREAM, 0, .16, 0, .15, .15, 2.6, 10, Math.PI / 2).tube('plain', rgb('#8ea4d0'), .26, .15, .1, .14, .14, 2.4, 10, Math.PI / 2).tube('plain', rgb('#c0503e'), .12, .42, 0, .13, .13, 2.5, 10, Math.PI / 2);
+  torch('dock', [27.4, 10.2], 2.1); torch('dock', [23.4, 13.4], 2.1);
+  k.at('dock', 26.75, 12.95, .2); crate(0, 0, 0, .7, 0); crate(.05, .7, 0, .5, .5); k.at('dock', 24.1, 1.65, -.3); crate(0, 0, 0, .65, 0); crate(.7, 0, .1, .5, .4);
+  ['#c0503e', '#d9a441', '#4a6fb0'].forEach((colour, i) => k.at('dock', 26.5 + i * .3, 13.95).tube('plain', STEEL, 0, .13, 0, .11, .11, .26, 8).disc('plain', rgb(colour), 0, .262, 0, .1, 8));
+  k.at('dock', 25.4, 3).box('wood', WOOD_D, 0, 3.96, 0, 1.9, .06, 1.9).pane(gain(rgb('#5f84d8'), .55), 0, 3.92, 0, 1.6, 1.6, 0, 0, Math.PI / 2).box('plain', DARK, 0, 3.9, 0, .05, .03, 1.6).box('plain', DARK, 0, 3.9, 0, 1.6, .03, .05);
+  k.at('dock', 24.15, 4.35).box('wood', WOOD_D, -.3, .35, 0, .08, .7, .5).box('wood', WOOD_D, .3, .35, 0, .08, .7, .5).tube('wood', WOOD, 0, .5, 0, .18, .18, .52, 10, 0, Math.PI / 2).tube('plain', IRON, .42, .5, 0, .02, .02, .3, 5, 0, Math.PI / 2).box('plain', IRON, .56, .62, 0, .03, .28, .03);
+  mousehole('dock', [23.4, 8.2]);
+  extras.push([21.2, 2.2, 1.2, 1.6, '#8fb4ff', .3], [25.4, 3.8, 3, 2.4, '#9fc0ff', .3], [25.4, -1.5, 6.3, 4.5, '#ff8a3a', .16], [9.9, -1, 2.8, 2.6, '#c58cff', .2], [21.4, .7, 15.5, 1.2, '#fff6d0', .3], [5.85, 1.55, 7.4, 1.6, '#fff0c0', .3], [18.5, 4.2, 9.5, 3.4, '#fff0c8', .12]);
+  }
+
   let count = 0;
-  for (const lamp of LAMPS) if (lamp.glow) halos.set(count++, lamp.at[0], lamp.at[1], lamp.at[2], lamp.glow * 1.5, rgb(lamp.color), .38, .3, 1);
+  for (const lamp of house.lamps) if (lamp.glow) halos.set(count++, lamp.at[0], lamp.at[1], lamp.at[2], lamp.glow * 1.5, rgb(lamp.color), .38, .3, 1);
   // Light that never goes out: moonlit windows, the furnace, the glow from below.
-  for (const [x, y, z, size, colour, power] of [[5.4, 2.3, 1, 2.4, '#8fb4ff', .32], [20.8, 3.1, 1.3, 2.6, '#9fc0ff', .34], [14.2, 4.2, 6, 3.2, '#8fc8ff', .12], [BOILER[0], -.1, BOILER[1] - 1.1, 1.8, '#ff7a1e', .6], [22.1, -1.2, 13.9, 5.5, '#4dff86', .16], [8, -1, 6.2, 2.4, '#58ff8a', .22], [4.6, 1.02, 2.3, .9, '#c58cff', .5]] as const) halos.set(count++, x, y, z, size, rgb(colour), power, .15);
+  for (const [x, y, z, size, colour, power] of extras) halos.set(count++, x, y, z, size, rgb(colour), power, .15);
   halos.commit(count);
   return count;
 }
-export const HALOS = LAMPS.length + 8;
+/** How many halo sprites a house may use. */
+export const haloCount = (house: House) => house.lamps.length + 8;
 /** Where the moving parts hang: the clock's pendulum, the statue, the boiler, the orrery. */
 export const CLOCK = { at: [.9, 12.5] as P2 }, STATUE: P2 = [14.2, 6], BOILER: P2 = [13.1, 16.75], ORRERY: readonly [number, number, number] = [22.5, 3.75, 5];

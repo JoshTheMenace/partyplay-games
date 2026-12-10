@@ -8,16 +8,32 @@ const wait = ms => () => new Promise(done => setTimeout(done, ms)), shortest = a
 const yawOf = q => { const x = q[0], y = q[1], z = q[2], w = q[3]; return Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + x * x)); };
 /** The latest public view, from the TV page or the headset page. */
 export const readView = page => page.evaluate(() => window.__wallGremlins?.view ?? null);
-/** The house's hop spots, vents and plan rectangle, from the TV page or the headset page. */
-export const readHouse = page => page.evaluate(() => { const peek = window.__wallGremlins; return peek ? { nodes: peek.nodes, vents: peek.vents, plan: peek.plan, props: peek.props, exit: peek.exit } : null; });
+/** The house on show, as plain data: hop spots, vents (each with the machine its lever works, or -1), plan rectangle, furniture spots, rooms and machines. */
+export const readHouse = page => page.evaluate(() => { const house = window.__wallGremlins?.house; return house ? { id: house.id, name: house.name, index: house.index, nodes: house.nodes, vents: house.vents.map((vent, at) => ({ ...vent, machine: house.machineAt(at) })), plan: house.plan, props: house.propSpots, exit: house.exit, start: house.start, rooms: house.rooms.map(room => ({ id: room.id, name: room.name, y: room.y, h: room.h })), machines: house.machines.map(machine => ({ id: machine.id, name: machine.name, kind: machine.kind, rooms: machine.rooms, clear: !!machine.clear })) } : null; });
+/** Where an in-world button is, by name (a charm's id, gentle, tune, again, minus, plus, last, next, calibrate, done), or null while it is not shown. */
+export const buttonAt = (page, name) => page.evaluate(wanted => { const at = window.__wallGremlins?.buttons?.()[wanted]; return at ? { x: at[0], y: at[1], z: at[2] } : null; }, name);
+/** Point the stand-in's hand at a point in the house without turning the head, the way a person points at a button. False when it is not in front of them. */
+export const aimAt = (page, point) => page.evaluate(p => {
+  const input = window.__partyXrHeadset?.input, standIn = window.__partyXrStandIn, canvas = document.querySelector('canvas'); if (!input || !standIn || !canvas) return false;
+  // Into the head's own frame: the offset turned by the conjugate of the head's rotation.
+  const [qx, qy, qz, qw] = input.head.q, v = [p.x - input.head.p[0], p.y - input.head.p[1], p.z - input.head.p[2]], ux = -qx, uy = -qy, uz = -qz;
+  const tx = 2 * (uy * v[2] - uz * v[1]), ty = 2 * (uz * v[0] - ux * v[2]), tz = 2 * (ux * v[1] - uy * v[0]), x = v[0] + qw * tx + uy * tz - uz * ty, y = v[1] + qw * ty + uz * tx - ux * tz, z = v[2] + qw * tz + ux * ty - uy * tx;
+  if (z > -.05) return false;
+  const tan = Math.tan(70 * Math.PI / 360); standIn.aim(x / -z / (tan * canvas.clientWidth / canvas.clientHeight), y / -z / tan); return true;
+}, point);
+/** Point at an in-world button by name and pinch it; the hand then drops out of sight. False while the button is not shown. */
+export async function pinchButton(page, name, { pause = wait(50) } = {}) {
+  const at = await buttonAt(page, name); if (!at || !await aimAt(page, at)) return false;
+  await pause(); await pause(); await page.evaluate(() => window.__partyXrStandIn.tap()); await pause(); await pause(); await page.evaluate(() => window.__partyXrStandIn.aim(null)); return true;
+}
 /** The wearer's shortest way to a hop spot, both ends included. */
 export const pathTo = (page, to) => page.evaluate(goal => { const peek = window.__wallGremlins, view = peek?.view; return view ? peek.route(view.wearer.node, goal) : null; }, to);
 /** The wearer's next blink toward `goal` (default: the nearest cog, then the Great Door): the farthest wisp along the way. */
-export const nextHop = (page, goal = null) => page.evaluate(wanted => {
-  const peek = window.__wallGremlins, view = peek?.view; if (!view || view.turn.phase !== 'live' || view.openAt) return null;
-  const here = view.wearer.node, target = wanted ?? (view.cogs.length ? [...view.cogs].sort((a, b) => peek.route(here, a).length - peek.route(here, b).length)[0] : peek.exit), path = peek.route(here, target), reach = peek.hops(here);
-  return !path || path.length < 2 ? null : path[2] !== undefined && reach.includes(path[2]) ? path[2] : path[1];
-}, goal);
+export const nextHop = (page, goal = null, single = false) => page.evaluate(([wanted, one]) => {
+  const peek = window.__wallGremlins, view = peek?.view; if (!view || (view.turn.phase !== 'live' && view.turn.phase !== 'ready') || view.openAt) return null;
+  const here = view.wearer.node, target = wanted ?? (view.cogs.length ? [...view.cogs].sort((a, b) => peek.route(here, a).length - peek.route(here, b).length)[0] : peek.house.exit), path = peek.route(here, target), reach = peek.hops(here);
+  return !path || path.length < 2 ? null : !one && path[2] !== undefined && reach.includes(path[2]) ? path[2] : path[1];
+}, [goal, single]);
 /**
  * Turn the stand-in's head to look at a point in the house, over `steps` small eased looks with `pause` between them (so a
  * recorder can capture the turn and the flinch meter sees a person, not a snap). Resolves false if there is no stand-in.
@@ -40,11 +56,12 @@ export async function pinchAt(page, point, { pause = wait(50), steps = 10, settl
 export async function hopTo(page, node, options) { const house = await readHouse(page), spot = house?.nodes[node]; return !!spot && pinchAt(page, { x: spot.x, y: spot.y + 1.05, z: spot.z }, options); }
 /** One blink toward `goal` (default: what the wearer needs next). Returns the spot, or null when there is nothing to do. */
 export async function wearerMove(page, { goal = null, ...options } = {}) { const node = await nextHop(page, goal); if (node === null) return null; await hopTo(page, node, options); return node; }
-/** Where things are, for the glove: a gremlin's grille, a trap's furniture or a fake cog, a clatterbug. */
+/** Where things are, for the glove: the lesson's straw gremlin, a gremlin's grille, a trap's furniture or a fake cog, a clatterbug. */
 export async function targetOf(page, what) {
   const view = await readView(page), house = await readHouse(page); if (!view || !house) return null;
+  if (what.lesson) { const vent = view.lesson && house.vents[view.lesson.vent]; return vent ? { x: vent.x + vent.nx * .2, y: vent.y, z: vent.z + vent.nz * .2 } : null; }
   if (what.gremlin) { const gremlin = view.gremlins.find(item => item.id === what.gremlin || item.name === what.gremlin), vent = gremlin && house.vents[gremlin.vent]; return vent ? { x: vent.x + vent.nx * .1, y: vent.y, z: vent.z + vent.nz * .1 } : null; }
-  if (what.trap !== undefined) { const trap = view.traps.find(item => item.id === what.trap || item.node === what.trap); if (!trap) return null; const spot = house.nodes[trap.node], prop = house.props[trap.node]; return trap.kind === 'decoy' ? { x: spot.x, y: spot.y + 1.25, z: spot.z } : { x: prop[0], y: spot.y + (trap.boo === 'spider' ? 2.4 : .5), z: prop[1] }; }
+  if (what.trap !== undefined) { const trap = view.traps.find(item => item.id === what.trap || item.node === what.trap); if (!trap) return null; const spot = house.nodes[trap.node], prop = house.props[trap.node], room = house.rooms.find(item => item.id === spot.room); return trap.kind === 'decoy' ? { x: spot.x, y: spot.y + 1.25, z: spot.z } : { x: prop[0], y: trap.boo === 'spider' ? room.y + room.h - .25 : room.y + .5, z: prop[1] }; }
   if (what.bug) { const bug = view.bugs[0]; return bug ? { x: bug.x, y: bug.y + .2, z: bug.z } : null; }
   return null;
 }
@@ -98,14 +115,14 @@ export async function dragTrap(phone, kind, node, { pause = wait(40), steps = 8 
 }
 /** Tap a trap, then tap a ring: the other way to place one. */
 export async function tapTrap(phone, kind, node) { await phone.locator(`.wg-token[data-kind=${kind}]`).click(); await phone.locator(`.wg-rings [data-node="${node}"]`).click(); }
-/** Pull one of the four things under the tray: lever, pounce, dark or bug. */
+/** Pull one of the things under the tray: lever, pounce, snatch, dark, bug or rattle. */
 export async function pull(phone, kind) { const box = await phone.locator(`.wg-pull[data-kind=${kind}]`).boundingBox(); if (!box) return false; await phone.mouse.click(box.x + box.width / 2, box.y + box.height / 2); return true; }
 /** Hold the steering pad at (x, y), each −1…1 (y negative is forward), until `release` is called. */
 export async function steer(phone, x, y) { const box = await phone.locator('.kp-steer-pad').boundingBox(); if (!box) return null; const cx = box.x + box.width / 2, cy = box.y + box.height / 2, r = (Math.min(box.width, box.height) - 56) / 2; await phone.mouse.move(cx, cy); await phone.mouse.down(); await phone.mouse.move(cx + x * r, cy + y * r); return { to: (nx, ny) => phone.mouse.move(cx + nx * r, cy + ny * r), release: () => phone.mouse.up() }; }
 /** A free hop spot in the room a gremlin's vent looks into, nearest the wearer's way if it can be. */
 export async function spotFor(page, name, { avoidCogs = false } = {}) {
   const view = await readView(page), house = await readHouse(page), gremlin = view?.gremlins.find(item => item.name === name || item.id === name); if (!gremlin || !house) return null;
-  const room = house.vents[gremlin.vent].room, path = (await page.evaluate(() => { const peek = window.__wallGremlins, view = peek.view, here = view.wearer.node, goal = view.cogs.length ? [...view.cogs].sort((a, b) => peek.route(here, a).length - peek.route(here, b).length)[0] : peek.exit; return peek.route(here, goal); })) ?? [];
+  const room = house.vents[gremlin.vent].room, path = (await page.evaluate(() => { const peek = window.__wallGremlins, view = peek.view, here = view.wearer.node, goal = view.cogs.length ? [...view.cogs].sort((a, b) => peek.route(here, a).length - peek.route(here, b).length)[0] : peek.house.exit; return peek.route(here, goal); })) ?? [];
   const free = index => house.nodes[index].room === room && index !== view.wearer.node && index !== house.exit && !view.traps.some(trap => trap.node === index) && !(avoidCogs && view.cogs.includes(index));
   return path.slice(1).find(free) ?? house.nodes.map((_, index) => index).find(free) ?? null;
 }

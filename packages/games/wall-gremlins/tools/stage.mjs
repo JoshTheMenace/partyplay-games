@@ -98,11 +98,28 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
       const found = typeof wanted === 'string' ? [...document.querySelectorAll('button, [role=button], summary, a')].find(node => node.textContent.trim() === wanted || node.textContent.trim().startsWith(wanted)) : document.querySelector(wanted.selector);
       if (!found) return null; const box = found.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width, height: box.height, left: box.x, top: box.y };
     }, target);
+    // The room hub answers a socket's first clock ping in real time, before the socket has rejoined its room. A page reloaded
+    // under the stepped clock would then run on the wrong server time for good, so its first ping goes out after the rejoin
+    // instead and the room's own clock answers. (In a real room the two clocks are the same one.)
+    const ROOM_CLOCK = `(() => { const send = WebSocket.prototype.send, held = new WeakMap(); WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"clock.ping"') && !held.has(this)) { held.set(this, data); return; }
+      send.call(this, data); const ping = held.get(this); if (typeof ping === 'string') { held.set(this, true); send.call(this, ping); } }; })()`, shimmed = new WeakSet();
     Object.assign(ctx, {
       frame, rect, pages,
+      /** The room's clock, in milliseconds. */
+      now: () => virtualNow,
+      /** Load a page again under the frozen clock, as a phone that slept or a TV that was refreshed does, and step until `selector` is back. */
+      async reload(item, selector, maxSeconds = 60) {
+        if (!shimmed.has(item)) { shimmed.add(item); await item.addInitScript(ROOM_CLOCK); }
+        await item.reload({ waitUntil: 'commit' });
+        for (let i = 0; i < maxSeconds * 10; i++) { const back = await item.evaluate(wanted => { window.__partyDemoFrozen = true; return !!document.querySelector(wanted); }, selector).catch(() => false); if (back) return true; await step(100); }
+        return false;
+      },
+      /** Glasses off (or a phone locked): the page stops being visible; `false` puts it back. */
+      hidden: (item, off) => item.evaluate(gone => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => gone ? 'hidden' : 'visible' }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => gone }); document.dispatchEvent(new Event('visibilitychange')); }, off),
       seconds: s => frame(Math.round(s * fps)),
       /** Unfilmed fast-forward: `ms` at a time; the headset draws every step (its frame loop is the wearer's hands), the rest every `every`th. */
-      async skip(seconds, { ms = 100, every = 4, test } = {}) { for (let i = 0; i < seconds * 1000 / ms; i++) { await step(ms, i % every ? [headset] : pages); if (test && i % 2 === 0) { const value = await test(); if (value) return value; } } return null; },
+      async skip(seconds, { ms = 100, every = 4, test } = {}) { for (let i = 0; i < seconds * 1000 / ms; i++) { await step(ms, steps % every ? [headset] : pages); if (test && i % 2 === 0) { const value = await test(); if (value) return value; } } return null; },
       /** Advance film frames until `test()` (async) is truthy; returns its value. */
       async until(test, maxSeconds = 30) { for (let i = 0; i < maxSeconds * fps; i++) { const value = await test(); if (value) return value; await frame(); } throw new Error('A wait in the script ran out of time.'); },
       standIn: (method, ...values) => headset.evaluate(([name, list]) => window.__partyXrStandIn?.[name](...list), [method, values]),
@@ -154,7 +171,7 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
         const chain = []; let last = '0:v', tag = 0;
         const place = (key, input) => { const [x, y, w, h] = LAYOUT[key], next = `v${++tag}`; chain.push(`[${input}:v]scale=${w}:${h}:flags=lanczos${key.startsWith('phone') ? `,fps=${fps}` : ''}[s${tag}];[${last}][s${tag}]overlay=${x}:${y}:shortest=0:eof_action=repeat[${next}]`); last = next; };
         place('tv', 1); place('wearer', 2); filmed.forEach((pane, order) => place(pane, 3 + order));
-        captions.forEach((caption, order) => { const next = `v${++tag}`; chain.push(`[${last}][${3 + filmed.length + order}:v]overlay=${LAYOUT.caption[0]}:${LAYOUT.caption[1]}:enable='between(t,${(caption.from / fps).toFixed(3)},${((caption.to ?? frames) / fps - .001).toFixed(3)})'[${next}]`); last = next; });
+        captions.forEach((caption, order) => { const next = `v${++tag}`; chain.push(`[${last}][${3 + filmed.length + order}:v]overlay=${LAYOUT.caption[0]}:${LAYOUT.caption[1]}:enable='gte(t,${((caption.from - .5) / fps).toFixed(4)})*lt(t,${(((caption.to ?? frames) - .5) / fps).toFixed(4)})'[${next}]`); last = next; });
         mkdirSync(dirname(out), { recursive: true });
         const encode = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', `${chain.join(';')};[${last}]format=yuv420p[v]`, '-map', '[v]', ...(wav ? ['-map', `${3 + filmed.length + captions.length}:a`, '-c:a', 'aac', '-b:a', '128k'] : []), '-t', duration.toFixed(3), '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', String(fps), '-movflags', '+faststart', out], { stdio: 'inherit' });
         if (encode.status !== 0) throw new Error('ffmpeg failed.');

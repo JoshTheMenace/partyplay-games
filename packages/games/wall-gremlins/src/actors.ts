@@ -82,3 +82,31 @@ export function doorLeaf(k: Kit, side: number) {
 }
 export function bridge(k: Kit, length: number) { k.box('wood', WOOD, 0, -.05, 0, length, .1, 1.6); for (let i = 0; i < 5; i++) k.box('plain', DARK, (i - 2) * length / 5, .003, 0, .03, .01, 1.6); for (const z of [-.76, .76]) k.box('wood', WOOD_D, 0, .06, z, length, .12, .1); }
 export const hatch = (k: Kit, width: number, depth: number) => k.box('wood', rgb('#a87860'), 0, -.03, 0, width, .06, depth).box('plain', DARK, 0, .003, -depth * .3, width, .008, .09).box('plain', DARK, 0, .003, depth * .3, width, .008, .09);
+/** A fire curtain hanging from the top of its doorway: riveted iron, a warning band along the bottom. Built to be rolled up. */
+export function curtain(k: Kit, width: number, height: number) {
+  const iron = rgb('#7c8c84'), band = rgb('#d8b03c');
+  k.box('plain', iron, 0, height / 2 + .06, .1, width + .16, height + .1, .07).box('plain', band, 0, .22, .14, width + .16, .3, .02).box('plain', rgb('#b0283e'), 0, height * .62, .14, width * .6, .34, .02).box('plain', CREAM, 0, height * .62, .15, width * .5, .06, .02).box('plain', STEEL, 0, height + .2, .1, width + .5, .26, .3);
+  for (let i = 0; i < 5; i++) k.box('plain', DARK, -width / 2 + .1 + i * (width - .2) / 4, .22, .152, .12, .3, .01, 0, 0, .5);
+  for (const x of [-width / 2 + .06, width / 2 - .06]) for (let i = 0; i < 6; i++) k.ball('plain', STEEL, x, .5 + i * (height - .6) / 5, .14, .03);
+}
+/** The revolve: a turntable let into the stage with a wall of scenery across it, a night forest on one side and a parlour on the other. Centred on the kit, wall along x. */
+export function revolve(k: Kit, r: number) {
+  const boards = rgb('#b08858'), night = rgb('#2c3a6a'), parlour = rgb('#c8785a'), span = r * 2 - .5;
+  k.tube('wood', boards, 0, .02, 0, r, r, .04, 28).ring('plain', BRASS, 0, .045, 0, r - .04, .025, Math.PI / 2, 32).box('wood', WOOD_D, 0, 1.35, 0, span, 2.7, .1).box('plain', night, 0, 1.4, -.06, span - .1, 2.55, .02).box('plain', parlour, 0, 1.4, .06, span - .1, 2.55, .02)
+    .box('wood', WOOD_D, -span / 2, 1.4, 0, .14, 2.8, .3).box('wood', WOOD_D, span / 2, 1.4, 0, .14, 2.8, .3).box('wood', WOOD, -span / 4, .5, -.4, .08, 1, .06, 0, -.6).box('wood', WOOD, span / 4, .5, .4, .08, 1, .06, 0, .6);
+  // The forest side: a moon and three paper-flat trees (flat, or they would poke through into the parlour). The parlour side: a painted fireplace and a picture.
+  k.round([1.3, 1.25, 1], span * .28, 2.1, -.075, .3, Math.PI);
+  for (const [x, h] of [[-1.6, 1.9], [-.5, 2.3], [.7, 1.7]]) k.box('plain', rgb('#14203a'), x, h / 2 + .1, -.075, .16, h, .01).cone('plain', rgb('#1c3040'), x, h + .1, -.09, .5, 1.1, 3, 0, 0, .04).cone('plain', rgb('#17283a'), x, h - .45, -.085, .62, 1, 3, 0, 0, .04);
+  k.box('plain', rgb('#5a3226'), -1, .75, .075, 1.4, 1.3, .02).box('plain', DARK, -1, .6, .08, .9, .9, .02).pane([1.6, .5, .15], -1, .42, .09, .6, .4, .5).box('plain', CREAM, -1, 1.45, .1, 1.6, .1, .12).box('wood', rgb('#e0b85c'), 1.2, 1.7, .075, .9, .7, .03).box('plain', rgb('#3c7a8c'), 1.2, 1.7, .09, .74, .54, .01);
+}
+/** A gremlin's arm, one metre long from the shoulder toward +z (scaled to length), with a grasping paw. Pale: it takes its owner's colour. */
+export const arm = (k: Kit) => k.tube('plain', [.75, .75, .75], 0, 0, .5, .03, .04, 1, 6, Math.PI / 2).ball('plain', [.6, .6, .6], 0, 0, 1, .07, 1, 1, .5).ball('plain', [.6, .6, .6], .06, .02, 1.02, .03, 1, 1, .8).ball('plain', [.6, .6, .6], -.06, .02, 1.02, .03, 1, 1, .8);
+/**
+ * A fake cog once the lantern is on it: told by its shape, whatever colour it looks. A bite out of the rim, five fat teeth
+ * at odd angles where a cog has eight, a square hole, and a luggage label on a string. Pale, tinted by the caller.
+ */
+export function fake(k: Kit) {
+  k.rod([1, 1, 1], 0, 0, 0, .17, .06, 12, Math.PI / 2).slab([.05, .05, .05], 0, 0, 0, .1, .1, .07).slab([.05, .05, .05], .16, .1, 0, .13, .13, .075, 0, 0, .5);
+  for (const angle of [.5, 1.9, 2.9, 4.1, 5.4]) k.slab([.75, .75, .75], Math.cos(angle) * .21, Math.sin(angle) * .21, 0, .13, .1, .055, 0, 0, angle + .3);
+  k.rod([.9, .9, .9], -.08, -.27, 0, .004, .2, 3).slab([1.2, 1.2, 1], -.08, -.4, 0, .11, .07, .01, 0, 0, .2);
+}

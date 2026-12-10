@@ -1,0 +1,15 @@
+{
+ "extends": "../../../../../tsconfig.json",
+ "compilerOptions": {
+  "noEmit": true,
+  "incremental": false
+ },
+ "include": [
+  "../src/*.ts",
+  "../src/*.tsx",
+  "../src/houses/*.ts",
+  "../tests/*.ts",
+  "../tools/*.ts",
+  "../dev/*.ts"
+ ]
+}

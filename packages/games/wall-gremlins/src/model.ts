@@ -1,6 +1,6 @@
 /** Types and tuning shared by the server rules and the client. Nothing here is secret. */
 import type { XrTurnPhase } from '../../../party-xr/src/index';
-import type { MachineId, Machines } from './house';
+import type { Tuning } from './tuning';
 
 export type Settings = {
   /** Seconds per turn. 60 is a quick taste; 150 is the party default. */
@@ -9,12 +9,18 @@ export type Settings = {
   scares: boolean;
   /** How the wearer moves: an instant blink (the comfortable default) or a short glide. */
   comfort: 'blink' | 'glide';
-  /** Show the cutaway of the house on the TV. Turn it off for see-through glasses, where the wearer can see the TV. */
-  tvMap: boolean;
+  /** The TV's cutaway shows where the gremlins and their traps are. `auto` hides them when the glasses are see-through, where the wearer can see the TV. */
+  tvMap: 'auto' | 'on' | 'off';
   /** Computer gremlins join when fewer than two people are free to play them. */
   bots: 'auto' | 'off';
+  /** Which house: `tour` is a different one every turn; a house's id is always that one. */
+  house: string;
+  /** How many people wear the glasses in one evening. A bigger room gets round everybody over several evenings. */
+  wearers: 4 | 8;
+  /** The owner's numbers for real glasses (see `tuning.ts`). */
+  tuning: Partial<Tuning>;
 };
-export const DEFAULT_SETTINGS: Settings = { seconds: 150, scares: true, comfort: 'blink', tvMap: true, bots: 'auto' };
+export const DEFAULT_SETTINGS: Settings = { seconds: 150, scares: true, comfort: 'blink', tvMap: 'auto', bots: 'auto', house: 'tour', wearers: 8, tuning: {} };
 
 /** Things a gremlin leaves on a hop spot. */
 export type TrapKind = 'boo' | 'goo' | 'decoy';
@@ -22,41 +28,69 @@ export type TrapKind = 'boo' | 'goo' | 'decoy';
 export type BooKind = 'sheet' | 'crate' | 'spider';
 /** Everything that can make the wearer jump: the three boo traps, a gremlin bursting out of its vent, a wind-up bug. */
 export type ScareKind = BooKind | 'pounce' | 'bug';
-export type PlayKind = TrapKind | 'lever' | 'dark' | 'bug' | 'pounce';
+export type PlayKind = TrapKind | 'lever' | 'dark' | 'bug' | 'pounce' | 'snatch' | 'rattle';
 export const PLAYS: Record<PlayKind, { cost: number; name: string; hint: string }> = {
-  boo: { cost: 3, name: 'Boo trap', hint: 'Hides in the furniture. Springs when they come close. Scores their flinch.' },
-  goo: { cost: 2, name: 'Goo', hint: 'A sticky puddle. Short, slow hops for a while if they land in it.' },
+  boo: { cost: 2, name: 'Boo trap', hint: 'Hides in the furniture. Springs when they come close. Scores their flinch.' },
+  goo: { cost: 3, name: 'Goo', hint: 'A sticky puddle. Short, slow hops for a while if they land in it.' },
   decoy: { cost: 3, name: 'Fake cog', hint: 'Looks like the real thing from across the room. Costs them time if they grab it.' },
   lever: { cost: 4, name: 'Lever', hint: 'Work the machine in this room. Scores the detour it forces.' },
   dark: { cost: 4, name: 'Lights out', hint: 'The whole house goes dark. Scares in the dark score half as much again.' },
-  bug: { cost: 5, name: 'Clatterbug', hint: 'A wind-up bug you drive yourself. Catch them with it.' },
+  bug: { cost: 4, name: 'Clatterbug', hint: 'A wind-up bug you drive yourself. Catch them with it.' },
   pounce: { cost: 3, name: 'Pounce', hint: 'Burst out of your vent in their face. Only when they are right below you.' },
+  snatch: { cost: 4, name: 'Snatch', hint: 'Pick a cog from their pocket. It only works if they do not look at you.' },
+  rattle: { cost: 0, name: 'Rattle', hint: 'Shake your grille. They will look your way: good for a friend behind them.' },
 };
 export const TRAP_KINDS: readonly TrapKind[] = ['boo', 'goo', 'decoy'];
 export const BOO_KINDS: readonly BooKind[] = ['crate', 'sheet', 'spider'];
 export const SCARE_NAMES: Record<ScareKind, string> = { sheet: 'bedsheet ghost', crate: 'sock puppet', spider: 'rubber spider', pounce: 'pounce', bug: 'clatterbug' };
+/** One thing the wearer takes into the house. Chosen in the glasses before the clock starts. */
+export type Charm = 'galoshes' | 'wick' | 'glove';
+export const CHARMS: Record<Charm, { name: string; hint: string }> = {
+  galoshes: { name: 'Galoshes', hint: 'Goo and tied laces hold you half as long.' },
+  wick: { name: 'Long wick', hint: 'Your lantern shows up fakes and traps from much further off.' },
+  glove: { name: 'Quick glove', hint: 'The glove winds back twice as fast, and gremlins see stars for longer.' },
+};
+export const CHARM_KINDS = Object.keys(CHARMS) as Charm[];
+/** At most this many gremlins are in the walls. A bigger room shares them: several phones to a gremlin, one holding the paw. */
+export const MAX_GREMLINS = 8;
+export const PACK_NAMES: readonly [string, string][] = [['Soot Sprites', '#56decd'], ['Rust Buckets', '#ffa260'], ['Dust Bunnies', '#ff90ba'], ['Draught Dodgers', '#97aeff'], ['Moth Balls', '#e2ef93'], ['Sock Thieves', '#b58aff'], ['Pipe Dreams', '#ff7a6a'], ['Cobweb Club', '#7ee08a']];
 
 export const TUNING = {
-  energyMax: 10, energyStart: 5,
-  /** Milliseconds per energy point for one gremlin; more gremlins each refill slower so the room's total stays playable. */
-  refillMs: 1500, refillMinMs: 2000, refillMaxMs: 9000,
+  /** A full house of gremlins starts with less each, so the first ten seconds are not a pile-on: `startShare` between them, within these limits. */
+  energyMax: 10, energyStart: 5, energyStartMin: 2, startShare: 16,
+  /** Milliseconds per energy point for one gremlin; more gremlins each refill slower, so the room's total is the same from two gremlins to eight. */
+  refillMs: 1500, refillMinMs: 3000, refillMaxMs: 12000,
   /** Once the wearer has every cog the house wakes up and gremlins refill this much faster. */
   awakeRefill: 1.6,
-  hopCooldownMs: 300, gooCooldownMs: 1100, gooMs: 7000, tiedMs: 3000, glideMs: 220,
+  /** A pack refills at `windBase` of a lone gremlin's rate with nobody winding and `windBase + windBoost` with everybody at it; a phone counts as winding for this long after a tap. */
+  windBase: .75, windBoost: .5, windMs: 1600,
+  /** How long one member of a pack holds the paw: the turn shared out, within these limits. */
+  pawMinMs: 12000, pawMaxMs: 20000,
+  hopCooldownMs: 300, gooCooldownMs: 1100, gooMs: 7000, tiedMs: 3000,
   maxOwn: 3, maxDecoys: 2, darkMs: 8000, darkCooldownMs: 20000, leverCooldownMs: 7000, machineMs: 1500,
   /** Gremlins run through the ducts at this speed, metres a second. */
-  scurry: 7, peekMs: 2600,
+  scurry: 7, peekMs: 2600, rattleMs: 1500,
   bonkCooldownMs: 900, bonkReach: 11, dazeMs: 5000, safeMs: 3000, bonkEnergy: 2,
-  bugMs: 13000, bugSpeed: 2.7, bugTurn: 2.6, bugCatch: .8, bugCooldownMs: 6000, pounceCooldownMs: 8000,
-  gooPoints: 4, decoyPoints: 6, decoyPenaltyMs: 8000, tanglePoints: 4, leverMaxPoints: 8, comboPoints: 3, comboMs: 8000, darkBonus: 1.5,
-  cogPoints: 10, escapeBase: 40, bonkPoints: 3, defusePoints: 4, cogs: 3,
+  bugMs: 13000, bugSpeed: 3.2, bugTurn: 2.6, bugCatch: .8, bugCooldownMs: 6000, pounceCooldownMs: 8000,
+  /** A snatch takes this long, in plain sight; the wearer must look at the thief for `spotMs` of it to stop it. */
+  snatchMs: 2200, spotMs: 250, snatchCooldownMs: 15000, maxSnatches: 2, snatchPoints: 16, spotPoints: 5,
+  gooPoints: 4, decoyPoints: 6, decoyPenaltyMs: 8000, tanglePoints: 6, leverMaxPoints: 8, comboPoints: 3, comboMs: 4000, darkBonus: 1.5,
+  /** The wearer's turn is one turn among many: a clean escape is worth about two good turns as a gremlin. `escapeMsPerPoint` of time left is a point. */
+  cogPoints: 8, escapeBase: 20, escapeMsPerPoint: 3000, bonkPoints: 3, defusePoints: 4,
   /** A sprung scare stays on stage this long; the Great Door takes this long to grind open. */
   scareShowMs: 3000, openMs: 2800,
+  /** Someone's first turn in the glasses is this much longer; once they have played one, the gremlins refill this much faster for them. */
+  rookieMs: 30000, veteranRefill: 1.25,
+  /** The lesson starts the turn by itself this long after its last step; anybody may move the room on from a wearer who has not started after `idleMs`; one whose phone has gone is passed over after `goneMs`. */
+  lessonGoMs: 12000, idleMs: 75000, goneMs: 20000,
 } as const;
 
 export type Trap = { id: number; kind: TrapKind; node: number; by: string; boo?: BooKind };
 export type Gremlin = {
+  /** A person's id, a computer's, or `pack-n` when several phones share it. */
   id: string; name: string; color: string; bot: boolean;
+  /** How many phones share it, and who holds the paw until when (its own id when it is one phone or a computer). */
+  size: number; paw: string; pawUntil: number;
   /** Tenths of an energy point. */
   energy: number;
   /** Mischief this turn and over the evening. */
@@ -65,16 +99,18 @@ export type Gremlin = {
   vent: number; from: number; leftAt: number; arriveAt: number;
   /** Seeing stars after a bonk; then safe from another for a moment so it can run. */
   dazedUntil: number; safeUntil: number;
-  /** Hanging out of its vent after doing something: easy to spot. */
-  peekUntil: number;
+  /** Hanging out of its vent after doing something: easy to spot. Rattling its grille until `rattleUntil`. */
+  peekUntil: number; rattleUntil: number;
+  /** How many of its other members are winding the spring, 0 to 1. */
+  wind: number;
 };
 export type Bug = { id: number; by: string; x: number; y: number; z: number; yaw: number; until: number; /** When the wearer flipped it on its back, or 0. */ flippedAt: number };
 export type GameEvent = {
   id: number; at: number;
-  kind: 'placed' | 'sprung' | 'flinch' | 'goo' | 'decoy' | 'lever' | 'dark' | 'bugout' | 'caught' | 'bonk' | 'cog' | 'awake' | 'locked' | 'open' | 'escape' | 'timeup' | 'combo';
+  kind: 'placed' | 'sprung' | 'flinch' | 'goo' | 'decoy' | 'lever' | 'dark' | 'bugout' | 'caught' | 'bonk' | 'cog' | 'awake' | 'locked' | 'open' | 'escape' | 'timeup' | 'combo' | 'rattle' | 'reach' | 'snatched' | 'spotted' | 'lesson' | 'boo';
   /** The gremlin behind it (for a bonk: the gremlin on the receiving end). */
   by?: string; with?: string;
-  play?: PlayKind; scare?: ScareKind; machine?: MachineId;
+  play?: PlayKind; scare?: ScareKind; machine?: number;
   /** What a bonk landed on. */
   hit?: 'gremlin' | 'boo' | 'decoy' | 'bug' | 'cog' | 'nothing';
   /** Where it happened, for the sound's direction. */
@@ -82,15 +118,23 @@ export type GameEvent = {
   /** Points awarded, a flinch score, or seconds, depending on the kind. */
   points?: number; score?: number;
 };
-export type Standing = { id: string; name: string; color: string; escapeMs: number | null; cogs: number; escapeScore: number; mischief: number; total: number };
+export type Standing = { id: string; name: string; color: string; escapeMs: number | null; cogs: number; escapeScore: number; mischief: number; total: number; wore: boolean };
+/** A line of the evening's honours: who, for what. */
+export type Award = { title: string; name: string; color: string; detail: string };
+/** The wearer's first half minute: one thing to do at a time. 0 blink to a wisp, 1 bonk the gremlin, 2 pop the fake cog, 3 pick a charm. */
+export type Lesson = { step: 0 | 1 | 2 | 3; vent: number; node: number; trap: number; doneAt: number };
+/** Calibrating the flinch meter on the person wearing the glasses now. */
+export type Calibration = { step: 'look' | 'wait' | 'boo' | 'done'; n: number; until: number; result: { look: number; jumps: number[] } | null };
 export type View = {
+  /** Counts changes to the fields the snapshot cache holds back: `people`, `standings`, `awards`, `tuning`. */
+  rev: number;
   headsetId: string; pose: number[] | null;
-  turn: { id: number; phase: XrTurnPhase; wearer: string | null; wearerName: string; remainingMs: number; totalMs: number; index: number; count: number };
-  people: { id: string; name: string; color: string }[];
+  turn: { id: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null; wearerName: string; remainingMs: number; totalMs: number; index: number; count: number; house: number; gentle: boolean; /** Their first turn in the glasses: a longer clock and slower gremlins. */ rookie: boolean; charm: Charm | null };
+  /** Everybody on a phone, and the gremlin each of them plays this turn (-1: none, they wear the glasses or joined late). */
+  people: { id: string; name: string; color: string; pack: number }[];
   gremlins: Gremlin[];
-  machines: Machines;
-  /** When each machine last moved (0 = not this turn), and where the shutter came from, for the animation. */
-  moved: Record<MachineId, number>; drumFrom: number;
+  /** The machines' positions, when each last moved (0 = not this turn) and where it came from, for the animation. */
+  machines: number[]; moved: number[]; movedFrom: number[];
   /** Hop spots that still hold a cog. */
   cogs: number[];
   wearer: { node: number; from: number; hopAt: number; hopReadyAt: number; cogs: number; score: number; gooUntil: number; tiedUntil: number; bonkReadyAt: number };
@@ -100,23 +144,31 @@ export type View = {
   awake: boolean; openAt: number;
   /** A scare that has sprung and is still on stage. */
   sprung: { id: number; kind: ScareKind; node: number; vent: number; at: number; by: string } | null;
-  /** The latest measured flinch, for the TV's moment. */
-  flinch: { id: number; by: string; score: number; points: number; scare: ScareKind; at: number } | null;
+  /** A paw reaching for the wearer's pocket: `seen` is how long the wearer has looked at it. */
+  grab: { id: number; by: string; vent: number; at: number; until: number; seen: number } | null;
+  /** The latest measured flinch, for the TV's moment: the score and how the head moved, eight samples a second from just before the scare. */
+  flinch: { id: number; by: string; score: number; points: number; scare: ScareKind; at: number; trace: number[] } | null;
   /** The wearer's latest bonk, for the glove's flight. */
   bonk: { id: number; at: number; hit: NonNullable<GameEvent['hit']>; x: number; y: number; z: number } | null;
+  lesson: Lesson | null; cal: Calibration | null;
   events: GameEvent[];
   /** The finished turn, during its recap. */
-  recap: { wearerName: string; escaped: boolean; ms: number; cogs: number; score: number } | null;
+  recap: { wearerName: string; escaped: boolean; ms: number; cogs: number; score: number; best: { by: string; score: number; scare: ScareKind } | null; top: { name: string; color: string; points: number } | null } | null;
   /** Everyone's evening so far; the finale reads it. */
-  standings: Standing[];
-  settings: Pick<Settings, 'scares' | 'comfort' | 'tvMap'>;
+  standings: Standing[]; awards: Award[];
+  /** The TV must not show what the wearer must not know: they can see it through their glasses. */
+  hush: boolean;
+  settings: Pick<Settings, 'scares' | 'comfort'>; tuning: Tuning;
 };
 export type Action =
   | { k: 'hop'; turn: number; node: number }
   | { k: 'bonk'; turn: number; hit: 'gremlin'; id: string } | { k: 'bonk'; turn: number; hit: 'trap' | 'bug'; id: number } | { k: 'bonk'; turn: number; hit: 'nothing' }
   | { k: 'go'; turn: number; vent: number }
-  | { k: 'play'; turn: number; kind: TrapKind; node: number } | { k: 'play'; turn: number; kind: 'lever' | 'dark' | 'bug' | 'pounce' }
-  | { k: 'start'; turn: number } | { k: 'pass'; turn: number } | { k: 'again'; turn: number };
+  | { k: 'play'; turn: number; kind: TrapKind; node: number } | { k: 'play'; turn: number; kind: 'lever' | 'dark' | 'bug' | 'pounce' | 'snatch' | 'rattle' }
+  | { k: 'wind'; turn: number }
+  | { k: 'start'; turn: number; charm?: Charm } | { k: 'pass'; turn: number } | { k: 'again'; turn: number }
+  | { k: 'gentle'; turn: number; on: boolean } | { k: 'skip'; turn: number }
+  | { k: 'tune'; values: Partial<Tuning> } | { k: 'calibrate'; turn: number; on: boolean };
 /** Held input: the headset's packed pose, or a phone steering its bug (−1…1 each way). */
 export type Held = number[] | { sx: number; sy: number } | null;
 

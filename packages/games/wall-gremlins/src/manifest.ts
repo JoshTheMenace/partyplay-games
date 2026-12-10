@@ -1,9 +1,13 @@
-import type { GameManifest } from '../../../party-contract/src/index';
-/** One headset seat (a device) plus up to eight people on phones. The headset alone is a legal room: computer gremlins fill in. */
+import { MAX_ROOM_PLAYERS, type GameManifest } from '../../../party-contract/src/index';
+/**
+ * One headset seat (a device) plus up to 63 people on phones. The headset alone is a legal room: computer gremlins fill in.
+ * What changes only between turns (who is in which pack, the table, the honours, the owner's numbers) travels when `rev` moves.
+ */
 export const manifest = {
   contractVersion: '1.0', id: 'wall-gremlins', title: 'Wall Gremlins',
-  description: 'XR prototype. One of you wears the glasses and explores a crooked old house, hunting three cogs to open its Great Door. Everyone else is a gremlin in its walls: watching through the vents, setting traps and jump scares, and moving the house about from their phones.',
-  assetBase: '/games/wall-gremlins/', modes: ['shared-display'], players: { min: 1, max: 9 },
+  description: 'One of you wears the glasses and hunts three cogs through a house that will not sit still. Everyone else is a gremlin in its walls: setting traps and jump scares, picking pockets and pulling the levers from their phones.',
+  assetBase: '/games/wall-gremlins/', modes: ['shared-display'], players: { min: 1, max: MAX_ROOM_PLAYERS },
   orientation: { controller: 'any', personalView: 'any' }, timing: 'realtime', input: ['state', 'action'],
-  simulation: { stepHz: 30, snapshotHz: 20, maxCatchUpSteps: 6 }, privatePlayerViews: false, supportsSolo: false,
+  simulation: { stepHz: 30, snapshotHz: 20, maxCatchUpSteps: 6 }, snapshotCache: { revisionField: 'rev', fields: ['people', 'standings', 'awards', 'tuning'] },
+  privatePlayerViews: false, supportsSolo: false,
 } as const satisfies GameManifest;
