@@ -1,13 +1,20 @@
-/** Everything drawable that is not built per turn: the Blender kit (arena, chef, wearer's head), the things that fly, and the canvas textures. */
+/** Everything drawable that is not built per turn: the Blender kit (chef, wearer's head), the three kitchens, the things that fly, and the canvas textures. */
 import { BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, SRGBColorSpace, SphereGeometry, TorusGeometry, type Material, type Mesh } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
-import type { Kind } from '../model';
+import { AMMO, RING, type Kind, type KitchenId } from '../model';
 
-export const INK = '#05071a', NAVY = '#0b1030', CREAM = '#fff6e5', CORAL = '#ff5748', SUN = '#ffd24a', SKY = '#28c6e7', LIME = '#78d955', PINK = '#ff8ac0', CRUST = '#e0a35c', DOUGH = '#f7deb6';
+export const INK = '#05071a', NAVY = '#0b1030', CREAM = '#fff6e5', CORAL = '#ff5748', SUN = '#ffd24a', SKY = '#28c6e7', LIME = '#78d955', PINK = '#ff8ac0', GRAPE = '#b58aff', CRUST = '#e0a35c', DOUGH = '#f7deb6', STEEL = '#c9d3e6', GOLD = '#ffe27a';
 /** What a splat of each kind looks like, on a visor, a face or the floor. */
-export const SPLAT_TINT: Record<Kind, string> = { pie: CREAM, tomato: CORAL, pizza: '#ffb43c', baguette: CRUST, balloon: '#7fe3ff', can: CREAM, cake: PINK };
+export const SPLAT_TINT: Record<Kind, string> = {
+  pie: CREAM, tomato: CORAL, pizza: '#ffb43c', baguette: CRUST, balloon: '#7fe3ff', bao: '#fff1d6', chili: '#ff3b2e', plate: '#ffd98a', leek: '#9fe07a', prawn: '#ff9a7a',
+  scoop: '#ffc1dd', cherry: '#e8203f', waffle: '#f2b65a', sprinkles: GRAPE, jelly: LIME, can: CREAM, wok: STEEL, bell: SUN, cake: PINK,
+};
+/** The big one of each kitchen: what it bursts into. */
+export const BIG_TINT: Record<KitchenId, [string, string]> = { bakery: [PINK, CREAM], noodle: ['#fff1d6', CRUST], parlour: ['#ffc1dd', '#a8ead8'] };
+/** The room behind the picture while a kitchen loads, and behind the glasses in VR. */
+export const KITCHEN_SKY: Record<KitchenId, string> = { bakery: '#0b1030', noodle: '#07091c', parlour: '#5fb7cf' };
 const tint = new Color();
 
 /** One coloured piece of a merged model. */
@@ -25,31 +32,67 @@ export function dyed(scope: ResourceScope, source: BufferGeometry, color: string
   for (let i = 0; i < from.count; i++) { const cloth = from.itemSize === 4 && from.getW(i) < .5; colors[i * 3] = from.getX(i) * (cloth ? tint.r : 1); colors[i * 3 + 1] = from.getY(i) * (cloth ? tint.g : 1); colors[i * 3 + 2] = from.getZ(i) * (cloth ? tint.b : 1); }
   geometry.setAttribute('color', new BufferAttribute(colors, 3)); return scope.own(geometry);
 }
+/**
+ * A kitchen hand, in two pieces a few hundred triangles together: the cloth (white, so each instance's colour dyes it) and
+ * everything else. A crowd of them is two instanced draws. The same build as the kit's chef, facing +Z, feet on y = 0.
+ */
+function staff(scope: ResourceScope): [BufferGeometry, BufferGeometry] {
+  return [
+    merged(scope, [part(new CylinderGeometry(.17, .29, .8, 10), '#ffffff', 0, .44, 0), part(new CylinderGeometry(.175, .175, .1, 10), '#ffffff', 0, 1.24, 0), ...[-1, 1].map(side => part(new CylinderGeometry(.055, .06, .34, 6).rotateZ(side * .22), '#ffffff', side * .29, .6, .02))]),
+    merged(scope, [part(new SphereGeometry(.2, 12, 8), DOUGH, 0, 1.05, 0, 1.07, .97, 1.02), part(new SphereGeometry(.2, 10, 6), CREAM, 0, 1.42, 0, 1.05, .75, 1.05), part(new SphereGeometry(.17, 8, 6), CREAM, 0, .36, .2, 1, 1.3, .5),
+      ...[-1, 1].flatMap(side => [part(new SphereGeometry(.03, 6, 4), INK, side * .078, 1.085, .185), part(new SphereGeometry(.07, 6, 5), CREAM, side * .33, .42, .05), part(new BoxGeometry(.13, .07, .22), INK, side * .11, .035, .06)])]),
+  ];
+}
 
-/** The things that fly. A pie leads with its cream (+Y along its flight); a pizza lies flat and a baguette stands up, as the rules judge them. */
+/**
+ * The things that fly, each drawn the size and shape the rules judge it: a round thing is a ball, what must be ducked lies
+ * flat, what must be leaned around stands up, and the ring of sprinkles faces the way it is going (+Z of its own).
+ */
 function ammo(scope: ResourceScope): Record<Exclude<Kind, 'cake'>, BufferGeometry> {
-  const pepperoni = [0, 1, 2, 3, 4, 5, 6].map(i => part(new CylinderGeometry(.055, .055, .012, 8), '#d8402e', i ? Math.cos(i * 1.05) * .23 : 0, .024, i ? Math.sin(i * 1.05) * .23 : 0));
+  const round = (n: number, r: number, y: number, make: (i: number, x: number, z: number) => BufferGeometry) => Array.from({ length: n }, (_, i) => make(i, Math.cos(i * 6.283 / n) * r, Math.sin(i * 6.283 / n) * r)), pellets = [CORAL, SUN, SKY, LIME, PINK, GRAPE, CREAM], hole = AMMO.sprinkles.rx - RING.pellet;
   return {
-    pie: merged(scope, [part(new CylinderGeometry(.15, .11, .05, 16), '#c9d3e6'), part(new SphereGeometry(.135, 14, 8), CREAM, 0, .03, 0, 1, .6, 1), part(new SphereGeometry(.07, 10, 6), '#ffffff', 0, .09, 0, 1, .6, 1), part(new SphereGeometry(.034, 8, 6), CORAL, 0, .135, 0)]),
-    tomato: merged(scope, [part(new SphereGeometry(.085, 14, 10), CORAL, 0, 0, 0, 1, .92, 1), part(new ConeGeometry(.05, .03, 5), LIME, 0, .08, 0), part(new SphereGeometry(.025, 6, 5), '#ff9d92', -.035, .03, .06)]),
-    pizza: merged(scope, [part(new CylinderGeometry(.4, .4, .03, 28), '#ffc24a'), part(new TorusGeometry(.385, .028, 6, 28).rotateX(Math.PI / 2), CRUST, 0, .008, 0), ...pepperoni, ...[0, 1, 2, 3].map(i => part(new BoxGeometry(.06, .012, .02), LIME, Math.cos(i * 1.7 + .6) * .14, .024, Math.sin(i * 1.7 + .6) * .14))]),
+    pie: merged(scope, [part(new CylinderGeometry(.15, .11, .05, 16), STEEL), part(new SphereGeometry(.135, 14, 8), CREAM, 0, .03, 0, 1, .6, 1), part(new SphereGeometry(.07, 10, 6), '#ffffff', 0, .09, 0, 1, .6, 1), part(new SphereGeometry(.034, 8, 6), CORAL, 0, .135, 0)]),
+    tomato: merged(scope, [part(new SphereGeometry(.1, 14, 10), CORAL, 0, 0, 0, 1, .92, 1), part(new ConeGeometry(.055, .035, 5), LIME, 0, .095, 0), part(new SphereGeometry(.03, 6, 5), '#ff9d92', -.04, .035, .07)]),
+    pizza: merged(scope, [part(new CylinderGeometry(.4, .4, .03, 28), '#ffc24a'), part(new TorusGeometry(.385, .028, 6, 28).rotateX(Math.PI / 2), CRUST, 0, .008, 0), ...round(6, .23, 0, (_, x, z) => part(new CylinderGeometry(.055, .055, .012, 8), '#d8402e', x, .024, z)), part(new CylinderGeometry(.055, .055, .012, 8), '#d8402e', 0, .024, 0), ...[0, 1, 2, 3].map(i => part(new BoxGeometry(.06, .012, .02), LIME, Math.cos(i * 1.7 + .6) * .14, .024, Math.sin(i * 1.7 + .6) * .14))]),
     baguette: merged(scope, [part(new SphereGeometry(.06, 10, 12), CRUST, 0, 0, 0, 1, 7, 1), ...[-2, -1, 0, 1, 2].map(i => part(new BoxGeometry(.075, .018, .03), '#f6d59a', 0, i * .14, .048))]),
     balloon: merged(scope, [part(new SphereGeometry(.13, 14, 10), SKY, 0, 0, 0, 1, 1.15, 1), part(new ConeGeometry(.03, .05, 6), SKY, 0, -.165, 0), part(new SphereGeometry(.035, 8, 6), '#c8f4ff', -.055, .065, .09, 1, 1.4, .5)]),
+    bao: merged(scope, [part(new SphereGeometry(.13, 14, 10), '#fff6e5', 0, 0, 0, 1, .82, 1), ...round(7, .045, 0, (_, x, z) => part(new SphereGeometry(.03, 6, 5), '#f2e3c4', x, .095, z, 1, .7, 1)), part(new SphereGeometry(.022, 6, 5), '#e9d6b0', 0, .112, 0), part(new CylinderGeometry(.1, .1, .012, 12), CRUST, 0, -.105, 0)]),
+    chili: merged(scope, [part(new SphereGeometry(.05, 10, 8), '#ff3b2e', 0, .02, 0, 1, 1.5, 1), part(new ConeGeometry(.046, .12, 10).rotateX(Math.PI), '#e8201a', .012, -.085, 0), part(new CylinderGeometry(.012, .016, .05, 6), LIME, -.01, .115, 0), part(new SphereGeometry(.014, 6, 5), '#ffd0c8', -.022, .05, .04)]),
+    plate: merged(scope, [part(new CylinderGeometry(.38, .26, .035, 24), '#7fe3ff'), part(new CylinderGeometry(.33, .33, .012, 24), '#f4fbff', 0, .016, 0), ...round(8, .13, 0, (i, x, z) => part(new TorusGeometry(.09, .022, 5, 10).rotateX(Math.PI / 2 + (i % 2) * .5), '#ffd98a', x, .045 + (i % 3) * .012, z)), part(new SphereGeometry(.05, 8, 6), LIME, .06, .085, -.03, 1, .5, 1), part(new SphereGeometry(.045, 8, 6), CORAL, -.07, .08, .05, 1, .5, 1)]),
+    leek: merged(scope, [part(new CylinderGeometry(.045, .05, .46, 10), '#f4fbe8', 0, -.19, 0), part(new SphereGeometry(.052, 8, 6), '#f4fbe8', 0, -.42 + .05, 0), ...[-1, 0, 1].map(i => part(new ConeGeometry(.05, .44, 6), i ? '#6fc14e' : '#9fe07a', i * .03, .22, i ? .012 : 0).rotateZ(-i * .12))]),
+    prawn: merged(scope, [part(new TorusGeometry(.075, .04, 8, 12, 4.2).rotateZ(.5), '#ff9a7a'), ...[0, 1, 2, 3].map(i => part(new TorusGeometry(.04, .012, 4, 8).rotateY(Math.PI / 2).rotateZ(.9 + i * .95), '#ffd0b8', Math.cos(.9 + i * .95) * .075, Math.sin(.9 + i * .95) * .075, 0)), part(new ConeGeometry(.05, .07, 5).rotateZ(-2.2), '#ff6f4a', -.03, -.1, 0, 1, 1, .3), part(new SphereGeometry(.014, 6, 4), INK, .1, .045, .03)]),
+    scoop: merged(scope, [part(new SphereGeometry(.13, 14, 10), '#ffc1dd'), part(new TorusGeometry(.115, .03, 6, 14).rotateX(Math.PI / 2), '#ffa8cf', 0, -.07, 0), part(new SphereGeometry(.03, 6, 5), '#ffffff', -.05, .08, .07), ...round(5, .07, 0, (i, x, z) => part(new BoxGeometry(.03, .01, .012), [SUN, SKY, LIME, CREAM, GRAPE][i], x, .105, z))]),
+    cherry: merged(scope, [part(new SphereGeometry(.09, 14, 10), '#e8203f'), part(new CylinderGeometry(.008, .008, .11, 5).rotateZ(-.35), '#6fc14e', .02, .13, 0), part(new SphereGeometry(.026, 6, 5), '#ff9db0', -.035, .035, .065)]),
+    waffle: merged(scope, [part(new CylinderGeometry(.38, .38, .035, 22), '#f2b65a'), ...[-2, -1, 0, 1, 2].flatMap(i => [part(new BoxGeometry(.66 - Math.abs(i) * .1, .016, .03), '#d99438', 0, .024, i * .13), part(new BoxGeometry(.03, .016, .66 - Math.abs(i) * .1), '#d99438', i * .13, .024, 0)]), part(new BoxGeometry(.1, .04, .1), '#fff3b0', .03, .05, -.02), part(new TorusGeometry(.36, .024, 5, 22).rotateX(Math.PI / 2), '#d99438')]),
+    sprinkles: merged(scope, round(16, hole, 0, (i, x, y) => part(new SphereGeometry(RING.pellet * .9, 6, 5), pellets[i % pellets.length], x, y, 0, 1.5, .8, .8))),
+    jelly: merged(scope, [part(new SphereGeometry(.19, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), LIME, 0, -.08, 0, 1, 1.15, 1), part(new CylinderGeometry(.19, .21, .05, 16), '#5fc13e', 0, -.1, 0), part(new CylinderGeometry(.24, .24, .014, 16), '#f4fbff', 0, -.132, 0), part(new SphereGeometry(.04, 8, 6), '#c8f7b0', -.07, .06, .1, 1, 1.3, .5), part(new SphereGeometry(.035, 8, 6), CORAL, 0, .15, 0)]),
     can: merged(scope, [part(new CylinderGeometry(.06, .06, .2, 14), SUN), part(new CylinderGeometry(.062, .062, .05, 14), CORAL, 0, -.04, 0), part(new CylinderGeometry(.035, .05, .04, 12), CREAM, 0, .12, 0), part(new CylinderGeometry(.018, .018, .035, 8), CORAL, 0, .155, 0), part(new BoxGeometry(.03, .014, .03), CORAL, 0, .165, .02)]),
+    // The lid's dome looks along +Y, like the can: held, it faces where the hand points.
+    wok: merged(scope, [part(new SphereGeometry(.3, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2.4), STEEL, 0, -.08, 0, 1, .42, 1), part(new TorusGeometry(.275, .02, 5, 20).rotateX(Math.PI / 2), '#8f9bb8', 0, -.05, 0), part(new CylinderGeometry(.03, .04, .05, 8), INK, 0, .05, 0), part(new SphereGeometry(.04, 8, 6), CORAL, 0, .09, 0)]),
+    bell: merged(scope, [part(new CylinderGeometry(.11, .12, .03, 16), INK, 0, -.05, 0), part(new SphereGeometry(.095, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), SUN, 0, -.035, 0), part(new CylinderGeometry(.014, .014, .04, 6), STEEL, 0, .07, 0), part(new SphereGeometry(.024, 8, 6), CORAL, 0, .1, 0), part(new SphereGeometry(.022, 6, 5), '#fff6c8', -.035, .03, .05)]),
   };
 }
-/** The big cake, a tier at a time, each standing on y = 0 of its own: the game stacks as many as the room charged. Tier 0 has the face. */
-function tiers(scope: ResourceScope): BufferGeometry[] {
+/** The big one, a tier at a time, each standing on y = 0 of its own: the game stacks as many as the room charged. Tier 0 has the face. */
+function tiers(scope: ResourceScope, kitchen: KitchenId): BufferGeometry[] {
+  // Eyes and a frown on the bottom tier, facing +Z: it is coming for you.
+  const face = (r: number) => [part(new SphereGeometry(.07, 10, 8), '#ffffff', -.17, .19, r - .02), part(new SphereGeometry(.07, 10, 8), '#ffffff', .17, .19, r - .02), part(new SphereGeometry(.036, 8, 6), INK, -.17, .185, r + .035), part(new SphereGeometry(.036, 8, 6), INK, .17, .185, r + .035),
+    part(new BoxGeometry(.13, .03, .03), INK, -.17, .275, r + .02).rotateZ(-.1), part(new BoxGeometry(.13, .03, .03), INK, .17, .275, r + .02).rotateZ(.1), part(new BoxGeometry(.2, .035, .03), INK, 0, .07, r + .01)];
   return [0, 1, 2, 3].map(i => {
-    const r = .56 - i * .12, h = .3, sponge = ['#ff8ac0', '#fff6e5', '#b58aff', '#ffd24a'][i];
-    return merged(scope, [
-      part(new CylinderGeometry(r, r, h, 24), sponge, 0, h / 2, 0), part(new CylinderGeometry(r + .02, r + .02, .05, 24), CREAM, 0, h, 0),
-      ...Array.from({ length: 10 }, (_, k) => part(new SphereGeometry(.05, 8, 6), CREAM, Math.cos(k * .628) * (r + .01), h - .04 - (k % 2) * .05, Math.sin(k * .628) * (r + .01), 1, 1.3 + (k % 3) * .4, 1)),
-      ...(i === 3 ? [part(new SphereGeometry(.09, 10, 8), CORAL, 0, h + .1, 0)] : []),
-      // Eyes and a frown on the bottom tier, facing +Z: it is coming for you.
-      ...(i === 0 ? [part(new SphereGeometry(.07, 10, 8), '#ffffff', -.17, .19, r - .02), part(new SphereGeometry(.07, 10, 8), '#ffffff', .17, .19, r - .02), part(new SphereGeometry(.036, 8, 6), INK, -.17, .185, r + .035), part(new SphereGeometry(.036, 8, 6), INK, .17, .185, r + .035),
-        part(new BoxGeometry(.13, .03, .03), INK, -.17, .275, r + .02), part(new BoxGeometry(.13, .03, .03), INK, .17, .275, r + .02), part(new BoxGeometry(.2, .035, .03), INK, 0, .07, r + .01)] : []),
+    const r = .56 - i * .12, h = .3, drips = (color: string, n = 10) => Array.from({ length: n }, (_, k) => part(new SphereGeometry(.05, 8, 6), color, Math.cos(k * 6.283 / n) * (r + .01), h - .04 - (k % 2) * .05, Math.sin(k * 6.283 / n) * (r + .01), 1, 1.3 + (k % 3) * .4, 1));
+    if (kitchen === 'noodle') return merged(scope, [
+      // A stack of bamboo steamers: bands top and bottom, a lid and a puff of steam on the last.
+      part(new CylinderGeometry(r, r, h, 24), '#e9c98a', 0, h / 2, 0), part(new CylinderGeometry(r + .025, r + .025, .06, 24), '#b9722f', 0, .04, 0), part(new CylinderGeometry(r + .025, r + .025, .06, 24), '#b9722f', 0, h - .04, 0),
+      ...Array.from({ length: 12 }, (_, k) => part(new BoxGeometry(.02, h - .12, .02), '#d9b56a', Math.cos(k * .5236) * (r + .005), h / 2, Math.sin(k * .5236) * (r + .005))),
+      ...(i === 3 ? [part(new SphereGeometry(r, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#d9b56a', 0, h, 0, 1, .4, 1), part(new SphereGeometry(.05, 8, 6), '#b9722f', 0, h + r * .4 + .02, 0), ...[0, 1, 2].map(k => part(new SphereGeometry(.07 + k * .02, 8, 6), '#ffffff', (k - 1) * .09, h + r * .4 + .14 + k * .08, 0))] : []),
+      ...(i === 0 ? face(r) : []),
     ]);
+    if (kitchen === 'parlour') return merged(scope, [
+      // A sundae: a glass dish, then scoop on scoop, sauce and a cherry.
+      ...(i === 0 ? [part(new CylinderGeometry(r + .04, r - .16, h, 24), '#c8f4ff', 0, h / 2, 0), part(new TorusGeometry(r + .04, .03, 6, 24).rotateX(Math.PI / 2), '#f4fbff', 0, h, 0), ...face(r - .05)]
+        : [part(new SphereGeometry(r, 18, 10), ['', '#ffc1dd', '#a8ead8', '#fff6e5'][i], 0, h / 2 + .02, 0, 1, .62, 1), ...drips(['', '#ff8ac0', '#7fd9bf', '#8a5a3c'][i], 8)]),
+      ...(i === 3 ? [part(new SphereGeometry(.09, 10, 8), '#e8203f', 0, h + .14, 0), part(new CylinderGeometry(.01, .01, .14, 5).rotateZ(-.4), LIME, .03, h + .26, 0), part(new CylinderGeometry(.05, .05, .5, 8).rotateZ(.5), CRUST, -.2, h + .12, -.05)] : []),
+    ]);
+    return merged(scope, [part(new CylinderGeometry(r, r, h, 24), [PINK, CREAM, GRAPE, SUN][i], 0, h / 2, 0), part(new CylinderGeometry(r + .02, r + .02, .05, 24), CREAM, 0, h, 0), ...drips(CREAM), ...(i === 3 ? [part(new SphereGeometry(.09, 10, 8), CORAL, 0, h + .1, 0)] : []), ...(i === 0 ? face(r) : [])]);
   });
 }
 /** A blob with drips, drawn white so each splat's material tints it. */
@@ -76,26 +119,42 @@ export function nameTag(scope: ResourceScope, name: string, color: string) {
   c.fillStyle = color; c.beginPath(); c.roundRect(3, 3, 378, 90, 30); c.fill(); c.lineWidth = 6; c.strokeStyle = INK; c.stroke();
   c.fillStyle = INK; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (let size = 60; size > 20; size -= 4) { c.font = `${size}px "Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif`; if (c.measureText(name).width < 340) break; }
-  c.fillText(name, 192, 52);
+  // A name too long for the plate at its smallest is cut short rather than squeezed off the ends.
+  let text = name; while (text.length > 4 && c.measureText(text).width > 340) text = `${text.slice(0, -2).trimEnd()}…`;
+  c.fillText(text, 192, 52);
   const texture = scope.own(new CanvasTexture(canvas)); texture.colorSpace = SRGBColorSpace; return texture;
 }
 
 export type Kit = {
-  /** The bakery, lit in its vertex colours: draw it unlit. */
-  arena: BufferGeometry;
   /** A thrower and their throwing arm (hung from the shoulder, pointing up), facing +Z, cloth undyed. */
   chef: BufferGeometry; arm: BufferGeometry;
+  /** A kitchen hand in two: cloth and the rest. The kitchen's crowd is these, instanced. */
+  staff: [BufferGeometry, BufferGeometry];
   /** The wearer's head, facing −Z, hair undyed. */
   head: BufferGeometry;
-  ammo: Record<Exclude<Kind, 'cake'>, BufferGeometry>; tiers: BufferGeometry[];
+  ammo: Record<Exclude<Kind, 'cake'>, BufferGeometry>; tiers: Record<KitchenId, BufferGeometry[]>;
   splat: CanvasTexture; dot: CanvasTexture; triangle: BufferGeometry;
+  /** A kitchen, lit in its vertex colours (draw it unlit): null until it has loaded, and `then` is called when it has. */
+  arena(kitchen: KitchenId, then: () => void): BufferGeometry | null;
 };
 /** Fetch the kit and build the rest. Rejects if the models cannot be had: there is no game to draw without them. */
-export async function loadKit(scope: ResourceScope, base = '/games/duck-duck-splat/'): Promise<Kit> {
-  const response = await fetch(`${base}models/kit.glb`, { signal: scope.signal });
-  if (!response.ok) throw new Error(`Duck Duck Splat could not load its models (${response.status}).`);
-  const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), ''), found = new Map<string, BufferGeometry>();
-  gltf.scene.traverse(node => { const mesh = node as Mesh; if (!mesh.isMesh) return; found.set(mesh.name, scope.own(mesh.geometry)); (mesh.material as Material).dispose(); });
-  const model = (name: string) => { const geometry = found.get(name); if (!geometry) throw new Error(`Duck Duck Splat's models are missing "${name}".`); return geometry; };
-  return { arena: dyed(scope, model('arena'), '#ffffff'), chef: model('chef'), arm: model('arm'), head: model('head'), ammo: ammo(scope), tiers: tiers(scope), splat: splatTexture(scope), dot: dotTexture(scope), triangle: scope.own(new CircleGeometry(1, 3)) };
+export async function loadKit(scope: ResourceScope, first: KitchenId = 'bakery', base = '/games/duck-duck-splat/'): Promise<Kit> {
+  const load = async (name: string) => {
+    const response = await fetch(`${base}models/${name}.glb`, { signal: scope.signal });
+    if (!response.ok) throw new Error(`Duck Duck Splat could not load its models (${response.status}).`);
+    const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), ''), found = new Map<string, BufferGeometry>();
+    gltf.scene.traverse(node => { const mesh = node as Mesh; if (!mesh.isMesh) return; found.set(mesh.name, scope.own(mesh.geometry)); (mesh.material as Material).dispose(); });
+    return (part: string) => { const geometry = found.get(part); if (!geometry) throw new Error(`Duck Duck Splat's models are missing "${part}".`); return geometry; };
+  };
+  const arenas = new Map<KitchenId, BufferGeometry | Promise<void>>(), waiting = new Set<() => void>();
+  const fetchArena = (kitchen: KitchenId) => { const loading = load(kitchen).then(model => { arenas.set(kitchen, dyed(scope, model(kitchen), '#ffffff')); for (const then of waiting) then(); }); arenas.set(kitchen, loading); return loading; };
+  const [model] = await Promise.all([load('kit'), fetchArena(first)]);
+  return {
+    chef: model('chef'), arm: model('arm'), staff: staff(scope), head: model('head'), ammo: ammo(scope), tiers: { bakery: tiers(scope, 'bakery'), noodle: tiers(scope, 'noodle'), parlour: tiers(scope, 'parlour') }, splat: splatTexture(scope), dot: dotTexture(scope), triangle: scope.own(new CircleGeometry(1, 3)),
+    arena(kitchen, then) {
+      const have = arenas.get(kitchen); if (have instanceof BufferGeometry) return have;
+      // A kitchen that cannot be had is not the end of the game: the chefs throw in the dark.
+      waiting.add(then); if (!have) void fetchArena(kitchen).catch(() => {}); return null;
+    },
+  };
 }

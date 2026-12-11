@@ -1,12 +1,15 @@
-"""Duck Duck Splat models: the bakery arena, a chef thrower and the wearer's head. Original, generated from code; Blender 5.2.
+"""Duck Duck Splat models: three kitchens (the midnight bakery, the neon noodle bar, the sundae parlour), a chef thrower and
+the wearer's head. Original, generated from code; Blender 5.2.
 
 Run from the platform root:
   blender -b --factory-startup --python-exit-code 1 --python packages/games/duck-duck-splat/art/build-models.py
 
 Modelling frame is the game's: metres, X right, Y up, the wearer stands on the origin facing -Z. Every mesh carries one
-colour attribute and no texture. The arena's lighting (lamps, oven glow, dusk windows, ambient occlusion) is baked into its
-vertex colours here, so the game draws it unlit: nothing to light twice per eye. Characters get occlusion only and are lit
-by the game. Alpha 0 in a character's colours marks the cloth that takes its player's colour.
+colour attribute and no texture. A kitchen's lighting (lamps, the glow of its hearth, its windows, ambient occlusion) is baked
+into its vertex colours here, so the game draws it unlit: nothing to light twice per eye. Characters get occlusion only and
+are lit by the game. Alpha 0 in a character's colours marks the cloth that takes its player's colour.
+
+Output: models/kit.glb (chef, arm, head) and one models/<kitchen>.glb each, without normals because nothing lights them.
 """
 import bpy, bmesh, random
 from math import pi, tau, sin, cos, radians, sqrt, atan2
@@ -14,13 +17,32 @@ from mathutils import Matrix, Vector, Euler
 from mathutils.bvhtree import BVHTree
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[4] / 'public/games/duck-duck-splat/models/kit.glb'
+OUT = Path(__file__).resolve().parents[4] / 'public/games/duck-duck-splat/models'
 C = dict(
   ink='#05071a', navy='#0b1030', cream='#fff6e5', sun='#ffd24a', coral='#ff5748', sky='#28c6e7', lime='#78d955', grape='#b58aff', pink='#ff8ac0',
   floorA='#2a4f96', floorB='#1b2f6e', wallLo='#1c2a6a', wallHi='#26378a', wains='#3a2a5e', wainsL='#4a3774', ceiling='#0d1338', beam='#3b2618',
   wood='#b8763f', woodD='#7a4a26', woodL='#dba266', brick='#b65a3c', brickD='#8f4530', brickL='#cf7550', stone='#e9dcc4', marble='#f4ead8',
   dough='#f7deb6', blush='#ff9a8c', loaf='#d99a4e', crust='#b9722f', sack='#e6d5b0', sackD='#c4ad82', steel='#c9d3e6', glow='#ffe9a8', fire='#ff9a2e', fireHot='#fff2b0',
-  duskLo='#ffb070', duskMid='#e86a9a', duskHi='#5a45b8', white='#ffffff')
+  duskLo='#ffb070', duskMid='#e86a9a', duskHi='#5a45b8', white='#ffffff', mint='#a8ead8',
+  # What a kitchen may repaint: the counter's stripes and trim, the rail round the walls, the door, the lamps and the goods on the shelves.
+  stripeA='#ff5748', stripeB='#fff6e5', trim='#ffd24a', rail='#e9dcc4', door='#ff5748', shadeA='#ff5748', shadeB='#fff6e5', bulb='#ffe9a8', sign='#ffe9a8', signRim='#ffd24a')
+BASE = dict(C)
+# A kitchen is the bakery repainted, with its own hearth, lamps, shelves and sign, and its own light.
+KITCHENS = dict(
+  bakery=dict(paint={}, flags=('coral', 'sun', 'sky', 'lime', 'cream', 'grape', 'pink'), neon=False,
+              light=dict(lamp=('#ffd7a0', 1.25), hearth=('#ff8a3c', 2.6), window=('#ff9ab0', .9), ambient=(.3, .33, .46), sky=(.08, .09, .15))),
+  noodle=dict(paint=dict(floorA='#1d4a52', floorB='#101c30', wallLo='#2a1250', wallHi='#341a62', wains='#15131f', wainsL='#201c30', ceiling='#07091c', beam='#22122c',
+                         wood='#8c2230', woodD='#3d0f1a', woodL='#c2473f', brick='#1c2238', brickD='#12162a', brickL='#262d4a', stone='#3b4068', marble='#20253f',
+                         loaf='#f3e4c0', crust='#d9b56a', sack='#d8c9a0', sackD='#b39f72', duskLo='#ff3fa4', duskMid='#6a2bd9', duskHi='#0a1a5a',
+                         stripeA='#c0182c', stripeB='#1a0d14', trim='#4ad9ff', rail='#ff3fa4', door='#c0182c', shadeA='#ff5a3a', shadeB='#ff7a4a', bulb='#ffb070', sign='#4ad9ff', signRim='#ff3fa4'),
+              flags=('coral', 'sun', 'coral', 'cream'), neon=True,
+              light=dict(lamp=('#ff7a52', 1.2), hearth=('#4ad9ff', 2.2), window=('#ff3fa4', 1.3), ambient=(.24, .23, .4), sky=(.06, .06, .14))),
+  parlour=dict(paint=dict(floorA='#ff9cc8', floorB='#fff6e5', wallLo='#9fe6d2', wallHi='#bdf1e3', wains='#fff6e5', wainsL='#ffe3ef', ceiling='#5fb7cf', beam='#fff6e5',
+                          wood='#f08fb8', woodD='#c95f8f', woodL='#ffcfe2', brick='#fff6e5', brickD='#ffd9e8', brickL='#ffffff', stone='#ffffff', marble='#fffaf0',
+                          loaf='#ffc1dd', crust='#ff8ac0', sack='#bdf1e3', sackD='#8fd9c2', duskLo='#fff3b8', duskMid='#bfeaff', duskHi='#6cc7ff',
+                          stripeA='#ff8ac0', stripeB='#a8ead8', trim='#ffffff', rail='#ff8ac0', door='#28c6e7', shadeA='#ff8ac0', shadeB='#a8ead8', bulb='#fffaf0', sign='#ffc1dd', signRim='#fff6e5'),
+               flags=('pink', 'mint', 'sky', 'cream', 'grape', 'sun'), neon=False,
+               light=dict(lamp=('#fff4e0', 1.2), hearth=('#ffd0e6', 1.5), window=('#fff3c8', 1.1), ambient=(.5, .5, .56), sky=(.14, .14, .17))))
 
 def lin(h): return tuple((v / 12.92 if v < .04045 else ((v + .055) / 1.055) ** 2.4) for v in (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)))
 def rgb(col): return lin(C.get(col, col)) if isinstance(col, str) else col
@@ -126,12 +148,13 @@ class Mesh:
     m.node_tree.links.new(node.outputs['Color'], m.node_tree.nodes['Principled BSDF'].inputs['Base Color']); me.materials.append(m)
     o = bpy.data.objects.new(s.name, me); bpy.context.scene.collection.objects.link(o); return o
 
-# --- The arena: a bakery after closing time. The counter the chefs stand behind curves round the wearer; the oven that
-# --- fires the big cake is straight ahead. Everything here is on the backdrop layer: hidden in see-through AR.
+# --- A kitchen after closing time. The counter the chefs stand behind curves round the wearer; the hearth that fires the
+# --- big one is straight ahead. Everything here is on the backdrop layer: hidden in see-through AR.
 WALL, CEIL, EYE = 7.6, 4.7, (0, 1.6, 0)
 LAMPS = [(a, 4.5) for a in (-78, -47, -16, 16, 47, 78)] + [(a, 4.4) for a in (118, 150, 210, 242)]
-def arena():
-  m = Mesh('arena'); rng = random.Random(11); UP = (0, 1, 0)
+def arena(kitchen):
+  theme = KITCHENS[kitchen]; C.clear(); C.update(BASE); C.update(theme['paint']); neon = theme['neon']
+  m = Mesh(kitchen); rng = random.Random(11); UP = (0, 1, 0)
   def on_wall(a, r=WALL - .03):  # a frame on the wall at angle a: x along the wall, y up, z into the room
     M = T(polar(a, r)) @ R(face_to(a)); return lambda x, y, z=0: tuple(M @ Vector((x, y, z)))
   # Floor: checkerboard tiles round a wooden inlay where the wearer stands, with footprints to find it by.
@@ -151,45 +174,95 @@ def arena():
   seg = 72
   for i in range(seg):
     a0, a1 = i * 360 / seg, (i + 1) * 360 / seg; paper = 'wallLo' if i % 2 else 'wallHi'
-    for (y0, y1, col) in ((0, .14, 'ink'), (.14, 1.15, 'wains' if i % 2 else 'wainsL'), (1.15, 1.27, 'stone'), (1.27, 2.4, paper), (2.4, 3.5, paper), (3.5, 4.5, paper), (4.5, CEIL, 'stone')):
-      m.quad([polar(a1, WALL, y0), polar(a0, WALL, y0), polar(a0, WALL, y1), polar(a1, WALL, y1)], col, at=(0, (y0 + y1) / 2, 0))
+    for (y0, y1, col) in ((0, .14, 'ink'), (.14, 1.15, 'wains' if i % 2 else 'wainsL'), (1.15, 1.27, 'rail'), (1.27, 2.4, paper), (2.4, 3.5, paper), (3.5, 4.5, paper), (4.5, CEIL, 'stone')):
+      m.quad([polar(a1, WALL, y0), polar(a0, WALL, y0), polar(a0, WALL, y1), polar(a1, WALL, y1)], col, at=(0, (y0 + y1) / 2, 0), glow=neon and col == 'rail')
     m.quad([polar(a0, WALL, CEIL), (0, CEIL + .9, 0), polar(a1, WALL, CEIL)], 'ceiling', face=(0, -1, 0))
   for i in range(8): m.rod(polar(i * 45 + 22.5, WALL, CEIL - .12), (0, CEIL + .72, 0), .09, 'beam', 4)
   # The counter: candy-striped front, marble top, a dark kick board. The chefs stand behind it.
-  stripes = lambda i, side: 'marble' if side == 'top' else ('coral' if i % 2 else 'cream') if side == 'in' else 'woodD'
+  stripes = lambda i, side: 'marble' if side == 'top' else ('stripeA' if i % 2 else 'stripeB') if side == 'in' else 'woodD'
   m.arc(2.72, 3.16, .12, .9, -63, 63, 42, stripes); m.arc(2.76, 3.14, 0, .12, -63, 63, 42, 'ink'); m.arc(2.66, 3.22, .9, .97, -64, 64, 42, lambda i, side: 'woodL' if side == 'top' else 'marble')
-  m.arc(2.69, 2.72, .78, .9, -63, 63, 42, 'sun')
+  m.arc(2.69, 2.72, .78, .9, -63, 63, 42, 'trim', glow=neon)
   for side in (-1, 1):  # set dressing on the far ends of the counter, clear of every thrower
     m.cyl(polar(side * 58, 2.94, .97), .17, .02, 'steel', 14); m.lathe([(.15, 0), (.15, .1), (.11, .19), (.04, .23), (0, .24)], 'pink', 12, c=polar(side * 58, 2.94, .99)); m.ball(polar(side * 58, 2.94, 1.25), .03, 'coral', 8, 6)
     for k in range(3): m.lathe([(.05, 0), (.065, .06), (.045, .11), (0, .13)], ('sun', 'lime', 'sky')[k], 8, c=polar(side * (51.5 + k * 1.6), 2.86 + (k % 2) * .12, .97))
-  # The oven: brick, with an arched mouth that glows, a stone mantel and a chimney breast up to the ceiling.
+  # The hearth, straight ahead: what the big one comes out of.
   ow, oh, oz = 3.4, 3.0, -6.25; rows, cols = 15, 17; Z = (0, 0, 1)
-  m.quad([(-ow / 2, 0, oz - .01), (ow / 2, 0, oz - .01), (ow / 2, oh, oz - .01), (-ow / 2, oh, oz - .01)], 'ink', face=Z)
-  for r in range(rows):
-    for c in range(cols + 1):
-      x0 = -ow / 2 + (c - (.5 if r % 2 else 0)) * ow / cols; x1 = min(ow / 2, x0 + ow / cols); x0 = max(-ow / 2, x0); y0, y1 = r * oh / rows, (r + 1) * oh / rows
-      if x1 - x0 < .01: continue
-      cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-      if abs(cx) < 1.02 and (cy < 1.25 or (cx / 1.02) ** 2 + ((cy - 1.25) / .92) ** 2 < 1): continue  # the mouth
-      m.quad([(x0 + .012, y0 + .012, oz), (x1 - .012, y0 + .012, oz), (x1 - .012, y1 - .012, oz), (x0 + .012, y1 - .012, oz)], rng.choice(('brick', 'brick', 'brickD', 'brickL')), face=Z)
-  for sx in (-1, 1): m.quad([(sx * ow / 2, 0, oz), (sx * ow / 2, 0, -WALL), (sx * ow / 2, oh, -WALL), (sx * ow / 2, oh, oz)], 'brickD', face=(sx, 0, 0))
-  m.box((0, oh + .1, oz - .55), (ow + .3, .2, 1.5), 'stone'); m.box((0, (oh + .2 + CEIL) / 2 + .2, oz - .75), (1.9, CEIL - oh + .4, 1.2), 'brickD')
-  fire, hot = rgb('fire'), rgb('fireHot'); heat = lambda p: tuple(fire[k] + (hot[k] - fire[k]) * max(0., 1 - sqrt(p[0] ** 2 + (p[1] - .15) ** 2) / 1.45) ** 1.5 for k in range(3))
-  def flame(pts):  # the fire is a glowing fan, white-hot at the hearth and orange at the arch
-    for loop in m.quad(pts, 'fire', face=Z, glow=True).loops: loop[m.cl] = (*heat(loop.vert.co), 1)
-  arch = lambda a, r=1., z=.02: (cos(a) * 1.02 * r, 1.25 + sin(a) * .92 * r, oz + z)
-  for j in range(4): x0, x1 = -1.02 + j * .51, -1.02 + (j + 1) * .51; flame([(x0, 0, oz + .02), (x1, 0, oz + .02), (x1, 1.25, oz + .02), (x0, 1.25, oz + .02)])
-  for k in range(14):
-    a0, a1 = pi * k / 14, pi * (k + 1) / 14; flame([(0, 1.25, oz + .02), arch(a0), arch(a1)])
-    m.quad([arch(a0, 1, .05), arch(a0, 1.2, .05), arch(a1, 1.2, .05), arch(a1, 1, .05)], 'stone' if k % 2 else 'marble', face=Z)
-  for sx in (-1, 1): m.box((sx * 1.12, .62, oz + .03), (.2, 1.25, .06), 'stone')
-  m.box((0, .05, oz + .35), (2.6, .1, .7), 'stone')
+  if kitchen == 'bakery':
+    # The oven: brick, with an arched mouth that glows, a stone mantel and a chimney breast up to the ceiling.
+    m.quad([(-ow / 2, 0, oz - .01), (ow / 2, 0, oz - .01), (ow / 2, oh, oz - .01), (-ow / 2, oh, oz - .01)], 'ink', face=Z)
+    for r in range(rows):
+      for c in range(cols + 1):
+        x0 = -ow / 2 + (c - (.5 if r % 2 else 0)) * ow / cols; x1 = min(ow / 2, x0 + ow / cols); x0 = max(-ow / 2, x0); y0, y1 = r * oh / rows, (r + 1) * oh / rows
+        if x1 - x0 < .01: continue
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        if abs(cx) < 1.02 and (cy < 1.25 or (cx / 1.02) ** 2 + ((cy - 1.25) / .92) ** 2 < 1): continue  # the mouth
+        m.quad([(x0 + .012, y0 + .012, oz), (x1 - .012, y0 + .012, oz), (x1 - .012, y1 - .012, oz), (x0 + .012, y1 - .012, oz)], rng.choice(('brick', 'brick', 'brickD', 'brickL')), face=Z)
+    for sx in (-1, 1): m.quad([(sx * ow / 2, 0, oz), (sx * ow / 2, 0, -WALL), (sx * ow / 2, oh, -WALL), (sx * ow / 2, oh, oz)], 'brickD', face=(sx, 0, 0))
+    m.box((0, oh + .1, oz - .55), (ow + .3, .2, 1.5), 'stone'); m.box((0, (oh + .2 + CEIL) / 2 + .2, oz - .75), (1.9, CEIL - oh + .4, 1.2), 'brickD')
+    fire, hot = rgb('fire'), rgb('fireHot'); heat = lambda p: tuple(fire[k] + (hot[k] - fire[k]) * max(0., 1 - sqrt(p[0] ** 2 + (p[1] - .15) ** 2) / 1.45) ** 1.5 for k in range(3))
+    def flame(pts):  # the fire is a glowing fan, white-hot at the hearth and orange at the arch
+      for loop in m.quad(pts, 'fire', face=Z, glow=True).loops: loop[m.cl] = (*heat(loop.vert.co), 1)
+    arch = lambda a, r=1., z=.02: (cos(a) * 1.02 * r, 1.25 + sin(a) * .92 * r, oz + z)
+    for j in range(4): x0, x1 = -1.02 + j * .51, -1.02 + (j + 1) * .51; flame([(x0, 0, oz + .02), (x1, 0, oz + .02), (x1, 1.25, oz + .02), (x0, 1.25, oz + .02)])
+    for k in range(14):
+      a0, a1 = pi * k / 14, pi * (k + 1) / 14; flame([(0, 1.25, oz + .02), arch(a0), arch(a1)])
+      m.quad([arch(a0, 1, .05), arch(a0, 1.2, .05), arch(a1, 1.2, .05), arch(a1, 1, .05)], 'stone' if k % 2 else 'marble', face=Z)
+    for sx in (-1, 1): m.box((sx * 1.12, .62, oz + .03), (.2, 1.25, .06), 'stone')
+    m.box((0, .05, oz + .35), (2.6, .1, .7), 'stone')
+  elif kitchen == 'noodle':
+    # The range: a lacquered wall, two woks over blue flames, steamers stacked either side, a steel hood and a neon bowl above it.
+    m.quad([(-ow / 2, 0, oz), (ow / 2, 0, oz), (ow / 2, CEIL, oz), (-ow / 2, CEIL, oz)], 'stripeB', face=Z)
+    for sx in (-1, 1): m.quad([(sx * ow / 2, 0, oz), (sx * ow / 2, 0, -WALL), (sx * ow / 2, CEIL, -WALL), (sx * ow / 2, CEIL, oz)], 'woodD', face=(sx, 0, 0)); m.box((sx * (ow / 2 - .04), CEIL / 2, oz + .03), (.08, CEIL, .06), 'sun')
+    m.box((0, .45, oz + .5), (ow - .2, .9, 1.0), 'steel'); m.box((0, .93, oz + .5), (ow - .1, .06, 1.06), 'ink'); m.box((0, .2, oz + 1.01), (ow - .5, .2, .02), 'trim', glow=True)
+    for k, x in enumerate((-.56, .56)):
+      m.cyl((x, .96, oz + .5), .3, .04, 'sky', 14, glow=True); m.cyl((x, .97, oz + .5), .17, .05, 'white', 12, glow=True)
+      m.lathe([(0, 0), (.2, .02), (.36, .12), (.46, .28), (.43, .28), (.34, .15), (.19, .06), (0, .05)], 'ink', 16, c=(x, 1.02, oz + .5))
+      m.ball((x, 1.2, oz + .5), (.3, .08, .3), ('sun', 'lime')[k], 12, 6); m.rod((x + .4, 1.26, oz + .6), (x + .86, 1.42, oz + .9), .028, 'woodL', 6)
+    for sx in (-1, 1):
+      for j in range(4): m.cyl((sx * 1.3, .96 + j * .2, oz + .5), .25, .17, 'loaf', 14); m.cyl((sx * 1.3, 1.11 + j * .2, oz + .5), .265, .04, 'crust', 14)
+      m.lathe([(0, 0), (.27, 0), (.22, .08), (.05, .14), (0, .14)], 'crust', 14, c=(sx * 1.3, 1.76, oz + .5))
+    m.box((0, 2.62, oz + .52), (ow, .5, 1.04), 'steel'); m.box((0, 2.35, oz + .52), (ow + .1, .06, 1.1), 'rail', glow=True)
+    cy = 3.72; at = lambda a, r, z=.05: (cos(a) * r, cy + sin(a) * r, oz + z)
+    for k in range(24):
+      a0, a1 = k * tau / 24, (k + 1) * tau / 24; m.quad([at(a0, .78), at(a0, .88), at(a1, .88), at(a1, .78)], 'rail', face=Z, glow=True)
+      if k >= 12: m.quad([(0, cy - .05, oz + .05), at(a0, .5), at(a1, .5)], 'sign', face=Z, glow=True)
+    m.box((0, cy - .05, oz + .06), (1.12, .07, .02), 'white', glow=True)
+    for sx in (-1, 1): m.box((sx * .12 + .2, cy + .32, oz + .07), (.05, .7, .02), 'sun', rot=(0, 0, -24 + sx * 5), glow=True)
+    for k in range(3): m.ball((-.34 + k * .16, cy + .22 + (k % 2) * .14, oz + .06), (.045, .11, .01), 'white', 8, 4, glow=True)
+  else:
+    # The machine: a soft-serve wall with three glowing dials and a chrome skirt, under a giant cone.
+    m.quad([(-ow / 2, 0, oz), (ow / 2, 0, oz), (ow / 2, CEIL, oz), (-ow / 2, CEIL, oz)], 'stripeB', face=Z)
+    for sx in (-1, 1): m.quad([(sx * ow / 2, 0, oz), (sx * ow / 2, 0, -WALL), (sx * ow / 2, CEIL, -WALL), (sx * ow / 2, CEIL, oz)], 'wood', face=(sx, 0, 0))
+    for k in range(8): m.box((-ow / 2 + (k + .5) * ow / 8, 3.2, oz + .02), (ow / 8, CEIL - 1.7, .03), 'stripeA' if k % 2 else 'cream')
+    m.box((0, 1.15, oz + .5), (ow - .4, 2.1, 1.0), 'cream'); m.box((0, 2.24, oz + .5), (ow - .3, .12, 1.08), 'steel'); m.box((0, .08, oz + .5), (ow - .3, .16, 1.08), 'steel')
+    for k, x in enumerate((-.95, 0, .95)):
+      m.ball((x, 1.62, oz + 1.0), (.27, .27, .04), ('pink', 'mint', 'sun')[k], 16, 6, glow=True); m.ball((x, 1.62, oz + 1.03), (.2, .2, .03), 'white', 14, 6, glow=True)
+      m.cyl((x, 1.02, oz + 1.08), .06, .22, 'steel', 10); m.box((x, .82, oz + 1.12), (.5, .04, .3), 'steel'); m.box((x + .2, 1.24, oz + 1.06), (.05, .26, .05), 'coral', rot=(0, 0, 18))
+    m.lathe([(0, 2.3), (.52, 3.25), (.48, 3.3), (0, 3.3)], 'crust', 18, c=(0, 0, oz + .55))
+    for k in range(6): m.rod((sin(k * tau / 6) * .1, 2.45, oz + .55 + cos(k * tau / 6) * .1), (sin(k * tau / 6 + 1.4) * .5, 3.24, oz + .55 + cos(k * tau / 6 + 1.4) * .5), .014, 'loaf', 4)
+    for r, y, col in ((.56, 3.5, 'pink'), (.43, 3.9, 'cream'), (.3, 4.22, 'pink')): m.ball((0, y, oz + .55), (r, r * .72, r), col, 16, 10)
+    m.ball((0, 4.5, oz + .55), .1, 'coral', 10, 8); m.rod((0, 4.56, oz + .55), (.08, 4.68, oz + .55), .012, 'lime', 4)
   # The cake stand in front of the oven, where the big cake grows.
-  m.lathe([(0, 0), (.5, 0), (.5, .08), (.2, .16), (.14, .7), (.24, .86), (.86, .93), (.9, 1.0), (0, 1.0)], 'marble', 20, c=(0, 0, -5.1), cols=['coral', 'coral', 'cream', 'cream', 'cream', 'cream', 'coral', 'marble'])
+  m.lathe([(0, 0), (.5, 0), (.5, .08), (.2, .16), (.14, .7), (.24, .86), (.86, .93), (.9, 1.0), (0, 1.0)], 'marble', 20, c=(0, 0, -5.1), cols=['stripeA', 'stripeA', 'stripeB', 'stripeB', 'stripeB', 'stripeB', 'stripeA', 'marble'])
   # Shelves of bread, cakes and jars either side of the oven.
   def goods(a, r, y):
-    kind = rng.randrange(4)
-    if kind == 0: m.ball(polar(a, r, y + .11), (.2, .11, .13), 'loaf', 10, 6, rot=(0, -a, 0)); m.ball(polar(a, r, y + .17), (.12, .05, .08), 'crust', 8, 4, rot=(0, -a, 0))
+    kind = rng.randrange(4); at = lambda dy=0., da=0.: polar(a + da, r, y + dy)
+    if kitchen == 'noodle':  # bowls, steamers, bottles and buns
+      if kind == 0:
+        for j in range(2): m.lathe([(0, 0), (.07, 0), (.17, .1), (.15, .1), (.06, .02), (0, .02)], ('cream', 'sky')[j], 10, c=at(j * .06))
+      elif kind == 1:
+        for j in range(2): m.cyl(at(j * .13), .15, .11, 'loaf', 12); m.cyl(at(j * .13 + .1), .16, .03, 'crust', 12)
+      elif kind == 2: m.cyl(at(), .07, .2, rng.choice(('coral', 'lime', 'sun')), 8); m.cyl(at(.2), .03, .1, 'ink', 6)
+      else:
+        for j in range(3): m.ball(at(.07, (j - 1) * .9), (.08, .07, .08), 'cream', 8, 6)
+    elif kitchen == 'parlour':  # sundae glasses, sweet jars, cones and scoops
+      if kind == 0: m.lathe([(0, 0), (.09, 0), (.09, .02), (.02, .05), (.02, .12), (.12, .26), (.1, .26), (0, .13)], 'white', 10, c=at()); m.ball(at(.3), .1, rng.choice(('pink', 'mint', 'sun')), 10, 6); m.ball(at(.42), .03, 'coral', 6, 4)
+      elif kind == 1: m.cyl(at(), .11, .24, rng.choice(('sky', 'pink', 'grape', 'lime')), 10); m.cyl(at(.24), .12, .04, 'white', 10); m.ball(at(.3), .035, 'coral', 6, 4)
+      elif kind == 2:
+        for j in range(2): m.lathe([(0, 0), (.08, .2), (0, .2)], 'crust', 8, c=at(0, (j - .5) * 1.1)); m.ball(at(.24, (j - .5) * 1.1), .085, ('pink', 'cream')[j], 8, 6)
+      else:
+        for j in range(3): m.ball(at(.08, (j - 1) * .9), .08, ('pink', 'mint', 'sun')[j], 8, 6)
+    elif kind == 0: m.ball(polar(a, r, y + .11), (.2, .11, .13), 'loaf', 10, 6, rot=(0, -a, 0)); m.ball(polar(a, r, y + .17), (.12, .05, .08), 'crust', 8, 4, rot=(0, -a, 0))
     elif kind == 1: m.cyl(polar(a, r, y), .15, .16, rng.choice(('pink', 'cream', 'sun')), 12); m.cyl(polar(a, r, y + .16), .16, .04, 'cream', 12); m.ball(polar(a, r, y + .23), .035, 'coral', 8, 6)
     elif kind == 2: m.cyl(polar(a, r, y), .1, .26, rng.choice(('sky', 'lime', 'grape')), 10); m.cyl(polar(a, r, y + .26), .11, .04, 'cream', 10)
     else:
@@ -220,9 +293,13 @@ def arena():
   # Pendant lamps and bunting strung between them.
   for i, (a, r) in enumerate(LAMPS):
     x, _, z = polar(a, r); y = 3.25; shade = [(.04, .34), (.07, .3), (.34, .02), (.36, 0)]
-    m.rod((x, y + .3, z), (x, CEIL + .4, z), .012, 'ink', 4); m.ball((x, y + .04, z), .1, 'glow', 10, 6, glow=True)
-    m.lathe(shade[::-1], 'coral' if i % 2 else 'cream', 14, c=(x, y, z)); m.lathe(shade, 'glow', 14, c=(x, y, z), glow=True)
-  flags = ('coral', 'sun', 'sky', 'lime', 'cream', 'grape', 'pink')
+    m.rod((x, y + .3, z), (x, CEIL + .4, z), .012, 'ink', 4)
+    if kitchen == 'noodle':  # paper lanterns
+      m.ball((x, y + .12, z), (.25, .3, .25), 'shadeA' if i % 2 else 'shadeB', 14, 8, glow=True); m.cyl((x, y + .4, z), .1, .05, 'sun', 10); m.cyl((x, y - .21, z), .1, .05, 'sun', 10); m.rod((x, y - .2, z), (x, y - .42, z), .02, 'sun', 4)
+    elif kitchen == 'parlour':  # globes on a pastel collar
+      m.ball((x, y + .1, z), .24, 'bulb', 14, 8, glow=True); m.cyl((x, y + .28, z), .14, .08, 'shadeA' if i % 2 else 'shadeB', 12)
+    else: m.ball((x, y + .04, z), .1, 'glow', 10, 6, glow=True); m.lathe(shade[::-1], 'shadeA' if i % 2 else 'shadeB', 14, c=(x, y, z)); m.lathe(shade, 'glow', 14, c=(x, y, z), glow=True)
+  flags = theme['flags']
   def bunting(a0, a1, r, high, count=9, shift=0):
     for k in range(count):
       t0, t1 = k / count, (k + 1) / count; sag = lambda t: high - .34 * sin(pi * t)
@@ -233,14 +310,25 @@ def arena():
   # The shopfront behind the wearer, which is what the TV and the phones look at: a door under a glowing pie sign,
   # chalkboards, a display case, sacks and crates.
   P = on_wall(180)
-  m.box(P(0, 1.25, .03), (1.5, 2.5, .08), 'stone', rot=face_to(180)); m.box(P(0, 1.2, .08), (1.24, 2.3, .06), 'coral', rot=face_to(180)); m.ball(P(.48, 1.1, .14), .05, 'sun', 8, 6)
+  m.box(P(0, 1.25, .03), (1.5, 2.5, .08), 'stone', rot=face_to(180)); m.box(P(0, 1.2, .08), (1.24, 2.3, .06), 'door', rot=face_to(180)); m.ball(P(.48, 1.1, .14), .05, 'sun', 8, 6)
   for k in range(16):
     a0, a1 = k * tau / 16, (k + 1) * tau / 16
     m.quad([P(0, 1.78, .12), P(cos(a0) * .3, 1.78 + sin(a0) * .3, .12), P(cos(a1) * .3, 1.78 + sin(a1) * .3, .12)], 'duskMid', at=EYE, glow=True)
-    if k not in (1, 2):  # the sign: a pie with a slice out, lit from inside
-      m.quad([P(0, 3.3, .1), P(cos(a0) * .52, 3.3 + sin(a0) * .52, .1), P(cos(a1) * .52, 3.3 + sin(a1) * .52, .1)], 'glow', at=EYE, glow=True)
-      m.quad([P(cos(a0) * .52, 3.3 + sin(a0) * .52, .1), P(cos(a0) * .66, 3.3 + sin(a0) * .66, .1), P(cos(a1) * .66, 3.3 + sin(a1) * .66, .1), P(cos(a1) * .52, 3.3 + sin(a1) * .52, .1)], 'sun', at=EYE, glow=True)
-  m.box(P(0, 3.3, .04), (1.7, 1.7, .06), 'navy', rot=face_to(180)); m.ball(P(.06, 3.46, .11), (.06, .06, .01), 'coral', 8, 4, rot=face_to(180), glow=True)
+    disc = lambda col, cy, r, z=.1: m.quad([P(0, cy, z), P(cos(a0) * r, cy + sin(a0) * r, z), P(cos(a1) * r, cy + sin(a1) * r, z)], col, at=EYE, glow=True)
+    if kitchen == 'noodle':  # the sign: a steaming bowl in a neon ring
+      m.quad([P(cos(a0) * .6, 3.3 + sin(a0) * .6, .1), P(cos(a0) * .7, 3.3 + sin(a0) * .7, .1), P(cos(a1) * .7, 3.3 + sin(a1) * .7, .1), P(cos(a1) * .6, 3.3 + sin(a1) * .6, .1)], 'signRim', at=EYE, glow=True)
+      if k >= 8: disc('sign', 3.28, .42)
+    elif kitchen == 'parlour':  # the sign: three scoops on a cone
+      for col, cy, r in (('pink', 3.36, .26), ('mint', 3.62, .21), ('sign', 3.83, .15)): disc(col, cy, r, .1 + cy * .002)
+    elif k not in (1, 2):  # the sign: a pie with a slice out, lit from inside
+        m.quad([P(0, 3.3, .1), P(cos(a0) * .52, 3.3 + sin(a0) * .52, .1), P(cos(a1) * .52, 3.3 + sin(a1) * .52, .1)], 'glow', at=EYE, glow=True)
+        m.quad([P(cos(a0) * .52, 3.3 + sin(a0) * .52, .1), P(cos(a0) * .66, 3.3 + sin(a0) * .66, .1), P(cos(a1) * .66, 3.3 + sin(a1) * .66, .1), P(cos(a1) * .52, 3.3 + sin(a1) * .52, .1)], 'sun', at=EYE, glow=True)
+  if kitchen == 'noodle':
+    m.box(P(0, 3.28, .11), (.92, .06, .01), 'white', rot=face_to(180), glow=True)
+    for sx in (-1, 1): m.box(P(sx * .1 + .16, 3.56, .11), (.04, .5, .01), 'sun', rot=(0, 180, -22 + sx * 5), glow=True)
+  elif kitchen == 'parlour': m.quad([P(-.24, 3.2, .1), P(.24, 3.2, .1), P(0, 2.62, .1)], 'sun', at=EYE, glow=True); m.ball(P(0, 3.99, .11), (.05, .05, .01), 'coral', 8, 4, rot=face_to(180), glow=True)
+  m.box(P(0, 3.3, .04), (1.7, 1.7, .06), 'navy', rot=face_to(180))
+  if kitchen == 'bakery': m.ball(P(.06, 3.46, .11), (.06, .06, .01), 'coral', 8, 4, rot=face_to(180), glow=True)
   for a, rows_ in ((166, ('sun', 'cream', 'sky', 'cream')), (194, ('pink', 'cream', 'lime', 'cream'))):  # chalkboards: lines of chalk, no words
     P = on_wall(a); m.box(P(0, 1.95, .03), (1.15, 1.5, .06), 'woodL', rot=face_to(a)); m.box(P(0, 1.95, .05), (1.0, 1.35, .05), 'ink', rot=face_to(a))
     for k, col in enumerate(rows_):
@@ -260,17 +348,17 @@ def arena():
   c = polar(74, 4.2, .62); m.box((c[0], .62 + .2, c[2]), (.4, .4, .4), 'woodL', rot=(0, 40, 0))
   c = polar(-58, 5.2); m.lathe([(0, 0), (.3, 0), (.34, .06), (.62, .55), (.66, .6), (.6, .6), (.3, .1), (0, .1)], 'steel', 16, c=c); m.rod((c[0] + .1, .15, c[2]), (c[0] + .62, 1.1, c[2] + .2), .03, 'woodL', 6)
   c = polar(58, 5.3); m.rod((c[0] - .5, .12, c[2]), (c[0] + .5, .12, c[2] + .3), .12, 'woodL', 10)
-  warm, pinkish = lin('#ffd7a0'), lin('#ff9ab0')
-  m.light(lamps=[((polar(a, r)[0], 3.15, polar(a, r)[2]), warm, 1.25, 2.3) for a, r in LAMPS] + [((0, 1.2, oz + .8), lin('#ff8a3c'), 2.6, 2.2), ((0, 2.2, -4.2), lin('#ffcf9a'), .5, 4.), ((0, 2.6, 0), lin('#cfdcff'), .7, 3.)]
-          + [(polar(a, WALL - .9, 2.6), pinkish, .9, 2.0) for a in (-62, 62, -150, 150)] + [(polar(180, WALL - 1.2, 3.2), lin('#ffe9a8'), .8, 2.2)],
-          ambient=(.3, .33, .46), sky=(.08, .09, .15), reach=1.3)
+  light = theme['light']; lamp, hearth, window = light['lamp'], light['hearth'], light['window']
+  m.light(lamps=[((polar(a, r)[0], 3.15, polar(a, r)[2]), lin(lamp[0]), lamp[1], 2.3) for a, r in LAMPS] + [((0, 1.2, oz + (.8 if kitchen == 'bakery' else 1.35)), lin(hearth[0]), hearth[1], 2.2), ((0, 2.2, -4.2), lin('#ffcf9a'), .5, 4.), ((0, 2.6, 0), lin('#cfdcff'), .7, 3.)]
+          + [(polar(a, WALL - .9, 2.6), lin(window[0]), window[1], 2.0) for a in (-62, 62, -150, 150)] + [(polar(180, WALL - 1.2, 3.2), lin(C['sign']), .8, 2.2)],
+          ambient=light['ambient'], sky=light['sky'], reach=1.3)
   return m
 
 # --- A chef: one mesh for the body, head, hat and resting arm, built at the origin facing +Z; the throwing arm is its own
 # --- mesh so the game can swing it. Alpha 0 marks the jacket and hat band, which take the player's colour.
 TINT = dict(alpha=0.)
 def chef():
-  m = Mesh('chef')
+  C.clear(); C.update(BASE); m = Mesh('chef')
   m.lathe([(0, .03), (.2, .04), (.28, .14), (.3, .32), (.28, .52), (.23, .68), (.17, .79), (.12, .84), (0, .86)], 'white', 18, **TINT)
   m.ball((0, .36, .2), (.17, .22, .1), 'cream', 12, 8); m.cyl((0, .8, 0), .165, .06, 'cream', 16, smooth=True)
   for x in (-.11, .11): m.ball((x, .045, .08), (.1, .055, .15), 'ink', 10, 6)
@@ -312,13 +400,16 @@ def wearer_head():
   m.light(ambient=(.66, .66, .66), sky=(.34, .34, .34), reach=.3, occlusion=.7)
   return m
 
-if __name__ == '__main__':
-  bpy.ops.wm.read_factory_settings(use_empty=True)
-  objs = [build().finish() for build in (arena, chef, chef_arm, wearer_head)]
+def export(objs, name, normals):
   bpy.ops.object.select_all(action='DESELECT')
   for o in objs: o.select_set(True)
-  OUT.parent.mkdir(parents=True, exist_ok=True)
-  bpy.ops.export_scene.gltf(filepath=str(OUT), export_format='GLB', use_selection=True, export_yup=True, export_apply=True, export_texcoords=False,
-                            export_normals=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_animations=False, export_extras=False)
+  path = OUT / f'{name}.glb'
+  bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB', use_selection=True, export_yup=True, export_apply=True, export_texcoords=False,
+                            export_normals=normals, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_animations=False, export_extras=False)
   for o in objs: o.data.calc_loop_triangles()
-  print('duck-duck-splat kit:', ', '.join(f'{o.name} {len(o.data.loop_triangles)}' for o in objs), f'triangles, {OUT.stat().st_size / 1024:.0f} KiB -> {OUT}')
+  print('duck-duck-splat', name + ':', ', '.join(f'{o.name} {len(o.data.loop_triangles)}' for o in objs), f'triangles, {path.stat().st_size / 1024:.0f} KiB')
+
+if __name__ == '__main__':
+  bpy.ops.wm.read_factory_settings(use_empty=True); OUT.mkdir(parents=True, exist_ok=True)
+  for kitchen in KITCHENS: export([arena(kitchen).finish()], kitchen, False)
+  export([build().finish() for build in (chef, chef_arm, wearer_head)], 'kit', True)
