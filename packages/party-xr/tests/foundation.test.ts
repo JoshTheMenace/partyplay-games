@@ -4,7 +4,7 @@ import { angleBetween, forward, mixPose, packPose, quatFromYawPitch, restPose, u
 import { FlinchMeter, HeadMotion, flinchScore } from '../src/flinch';
 import { MAX_ROOM_PLAYERS } from '../../party-contract/src/index';
 import { computerFill, computerPlayers, headsetWait, isHeadsetSeat, isStandInSeat, parseXrSeat, roundXrSeats, splitXrSeats, validateXrStart } from '../src/seats';
-import { XR_TURN_DEFAULTS, createXrTurns, finishXrTurn, restartXrTurns, skipXrTurn, startXrTurn, stepXrTurns, xrRemainingMs, xrTurnOrder, xrWearer, type XrTurnEvent } from '../src/turns';
+import { XR_TURN_DEFAULTS, createXrTurns, finishXrTurn, restartXrTurns, skipXrTurn, startXrTurn, stepXrTurns, xrNextWearer, xrRemainingMs, xrTurnOrder, xrWearer, type XrTurnEvent } from '../src/turns';
 import { PoseHistory, PoseTrack } from '../src/track';
 
 const near = (a: number, b: number, epsilon = 1e-3) => assert(Math.abs(a - b) <= epsilon, `${a} is not within ${epsilon} of ${b}`);
@@ -40,6 +40,19 @@ test('mirror interpolation presents delayed poses between snapshots and never ex
   track.push(1000, at(0)); track.push(1100, at(1)); track.push(1200, at(2));
   near(track.sample(1150)!.head.p[0], .5); near(track.sample(1250)!.head.p[0], 1.5, .06); near(track.sample(5000)!.head.p[0], 2);
   track.push(5100, null); assert.equal(track.sample(5200), null);
+});
+
+test('a blink through the house or return from a hidden session cuts the TV to the new pose', () => {
+  const track = new PoseTrack(100);
+  const old = { ...restPose('vr'), worn: true }, next = { ...old, head: { ...old.head, p: [4, 1.6, 0] as [number, number, number] } };
+  track.push(1000, old); track.push(1100, next);
+  near(track.sample(1150)!.head.p[0], 4);
+  track.push(1200, { ...next, worn: false });
+  assert.equal(track.sample(1225)?.worn, false);
+  track.push(1300, { ...old, head: { ...old.head, p: [4.6, 1.6, 0] } });
+  near(track.sample(1375)!.head.p[0], 4.6);
+  track.push(1400, { ...old, head: { ...old.head, p: [4.8, 1.6, 0] } });
+  const drift = track.sample(1450)!.head.p[0]; assert.ok(drift > 4.6 && drift < 4.8);
 });
 
 test('pose history answers where the head was, interpolated, and distrusts a wrong clock', () => {
@@ -136,6 +149,20 @@ test('turn director: a person who passes is skipped from handoff or ready, witho
   for (; now < 1000; now += 100) stepXrTurns(turns, now, { worn: true, selects: 0 }); assert.equal(turns.phase, 'ready');
   stepXrTurns(turns, now, { worn: true, selects: 1 }); assert.equal(turns.phase, 'live'); assert.equal(skipXrTurn(turns, now), null, 'a running turn is finished, not skipped');
   const last = createXrTurns(['ann'], 0); assert.equal(skipXrTurn(last, 0), 'finale'); assert.equal(last.phase, 'finale');
+});
+test('a pass goes to the next connected wearer in one step and leaves room to reconnect', () => {
+  const turns = createXrTurns(['ann', 'bo', 'cy', 'dee', 'elle', 'fred'], 100);
+  assert.equal(xrNextWearer(turns, id => id === 'dee'), 'dee');
+  assert.equal(xrWearer(turns), 'ann');
+  assert.equal(skipXrTurn(turns, 300, id => id === 'dee'), 'next');
+  assert.equal(xrWearer(turns), 'dee'); assert.equal(turns.turn, 2);
+  assert.equal(xrNextWearer(turns, () => false), 'elle');
+  assert.equal(skipXrTurn(turns, 400, () => false), 'next');
+  assert.equal(xrWearer(turns), 'elle'); assert.equal(turns.turn, 3);
+  assert.equal(skipXrTurn(turns, 500, () => true), 'next');
+  assert.equal(xrWearer(turns), 'fred');
+  assert.equal(xrNextWearer(turns), null);
+  assert.equal(skipXrTurn(turns, 600, () => false), 'finale');
 });
 test('turn director: auto-starts after readyMs, forfeits an abandoned turn and skips people whose phones are gone', () => {
   const config = { ...XR_TURN_DEFAULTS, turnMs: 30000, recapMs: 1000, readyMs: 5000, abandonMs: 10000 }, turns = createXrTurns(['ann', 'bo', 'cy'], 0), log: XrTurnEvent[] = [];

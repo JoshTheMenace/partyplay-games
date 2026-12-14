@@ -2,15 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { restPose, type Vec3 } from '../../../party-xr/src/pose';
 import { rules } from '../src/server';
+import { headline, news } from '../src/hud';
 import { CUES, OWN, RECIPES, cue } from '../src/audio';
 import type { Fx } from '../src/model';
 import { Group, Vector3 } from 'three';
-import { HOUSES, doorstep, floorOf, guideTo, houseOf, roomAt, route } from '../src/houses';
-import { DRILL, GAZE, HOUSE_IDS, HX, HZ, KINDS, KIND_NAMES, RATTLE, RULES, SCALE, SPEED, TALL, TUNE_KEYS, TUNE_SPEC, aimAt, catchPoints, framePlace, gazeAngle, gazeFootprint, gazeLevel, gazeOf, inSight, inTorch, lookAt, onHouse, players, pull, readCrumbs, readDust, readMice, readProps, readTune, scalePose, settle, standable, stock, tableOver, tuned, turnStick, twoHands, type Hold } from '../src/model';
+import { HOUSES, doorstep, floorOf, guideHeading, guideTo, houseOf, openingHeading, roomAt, route } from '../src/houses';
+import { DRILL, GAZE, HOUSE_IDS, HX, HZ, KINDS, KIND_NAMES, RATTLE, RULES, SCALE, SPEED, TALL, TUNE_KEYS, TUNE_SPEC, aimAt, catchPoints, framePlace, gazeAngle, gazeFootprint, gazeLevel, gazeOf, inSight, inTorch, lookAt, onHouse, padCount, players, pull, readCrumbs, readDust, readMice, readProps, readTune, scalePose, settle, standable, stock, tableOver, tuned, turnStick, twoHands, type Hold } from '../src/model';
 import { NORTH, SOUTH, SPECS, game, type Game } from './harness';
 
 /** The dollhouse. In its garden, open to a head in the south; in the hallway, behind the wall from there; under the nursery's play tent. */
 const D = houseOf('dollhouse'), OPEN: [number, number] = [1.3, .5], HIDDEN: [number, number] = [0, .1], TENT: [number, number] = [-.2, .72], HIDE = 45000, GRACE = tuned().grace;
+test('the final card in the glasses names winners, counts ties and skips computer mice', () => {
+  const view = game().view();
+  view.phase = 'finale';
+  view.cast = ['Ada', 'Jo', 'Bo', 'Computer'].map((name, i) => ({ id: name, name, color: '#fff', bot: i === 3 }));
+  view.tally = [0, 0, 1, 0, 1, 1, 2, 1, 0, 0, 1, 2, 9, 0, 5, 3];
+  assert.deepEqual(headline(view), ['Final standings', 'Jo wins with 1 point.']);
+  view.tally[0] = 1;
+  assert.equal(headline(view)[1], '2 players tie at 1 point.');
+  view.cast[0].bot = view.cast[2].bot = true;
+  assert.deepEqual(headline(view), ['Caught 1 of 3 mice', 'You scored 1 point.']);
+  view.tally[2] = view.tally[10] = 5;
+  assert.equal(headline(view)[0], 'Every mouse caught!');
+});
+
 const tent = D.furniture.findIndex(item => item.kind === 'tent');
 /** Stand a hider somewhere, plain and still. */
 const put = (hider: { x: number; z: number; speed: number }, x: number, z: number) => Object.assign(hider, { x, z, speed: 0 });
@@ -359,7 +374,7 @@ test('a Shake: after a warning, every mouse still moving yelps and loses its dis
   g.stick(a.person.id, 1, 0); g.stick(b.person.id, 1, 0); g.stick(c.person.id, 1, 0); g.advance(RULES.quakeMs - 300); g.stick(b.person.id, 0, 0); const id = b.id; g.advance(400);
   assert.deepEqual([a.kind >= 0, b.kind >= 0, b.id === id], [false, true, true]); assert.equal(g.view().quake, 0);
   const yelps = fxOf(g, 'yelp'); assert.equal(yelps.length, 2); assert(yelps.every(yelp => [a, c].some(mouse => Math.hypot(yelp.x - mouse.x, yelp.z - mouse.z) <= RULES.yelp + .02) && yelp.slot === undefined), 'a yelp is heard near its mouse and does not say whose');
-  assert.equal(fxOf(g, 'quake').at(-1)!.tier, 3, 'two were caught moving'); assert.equal(a.caught, false, 'a Shake reveals; it does not catch');
+  assert.equal(news(g.view(), fxOf(g, 'quake').at(-1)!), 'Shake! 2 mice yelped.'); assert.equal(a.caught, false, 'a Shake reveals; it does not catch');
 });
 
 test('rattling a table, bed or bench spots whoever is under it; an empty one costs a little time', () => {
@@ -453,6 +468,38 @@ test('Velvet paws is private, requires two distinct pads and a disguise, and spe
   assert.equal(g.state.dust.length + fxOf(g, 'door').length, 0);
   while (me().quiet > 0) move(1);
   move(1); assert(g.state.dust.length && fxOf(g, 'door').length);
+});
+
+test('the opening phone camera points down the trail with room for a first step in every starting slot', () => {
+  for (const h of HOUSES) for (const queue of floorOf(h).starts) for (const [x, z] of queue.slice(0, Math.ceil(31 / h.holes.length))) {
+    // Mice reach the phone with their heading rounded to whole degrees.
+    const angle = Math.round(openingHeading(h, x, z) * 180 / Math.PI) * Math.PI / 180;
+    const push = turnStick({ x: 0, y: -1 }, angle - Math.PI);
+    assert(guideTo(h, x, z, 0).slice(0, 4).some(([a, b]) => (a - x) * push.x + (b - z) * push.y > .025), h.name);
+    for (let step = 1; step <= 16; step++) {
+      const length = SPEED.run * .5 * step / 16;
+      assert(standable(h, x + length * push.x, z + length * push.y, false), `${h.name} at ${x},${z}`);
+    }
+  }
+});
+
+test('following the stick arrow with eight-way input clears the bends to two pads', () => {
+  for (const h of HOUSES) for (const queue of floorOf(h).starts) {
+    let [x, z] = queue[0], mask = 0;
+    const yaw = openingHeading(h, x, z) - Math.PI;
+    for (let step = 0; step < 100; step++) {
+      const heading = guideHeading(h, x, z, guideTo(h, x, z, mask));
+      const angle = Math.round((Math.PI - heading + yaw) * 4 / Math.PI) * Math.PI / 4;
+      const push = turnStick({ x: Math.sin(angle), y: -Math.cos(angle) }, yaw);
+      for (let tick = 0; tick < 6; tick++) {
+        [x, z] = settle(h, x + push.x * SPEED.run / 30, z + push.y * SPEED.run / 30, false);
+        const pad = h.gadgets.findIndex(g => Math.hypot(g.x - x, g.z - z) < RULES.reach);
+        if (pad >= 0) mask |= 1 << pad;
+      }
+      if (padCount(mask) >= 2) break;
+    }
+    assert.equal(padCount(mask), 2, h.name);
+  }
 });
 
 test('phone route guides every spawn to two reachable pads in succession and back to a hole', () => {
@@ -570,6 +617,30 @@ test('a phone that locks or drops: its mouse stands still a moment, then the com
   g.until(() => g.view().left < 30000); assert.equal(hider.squeakAt, 0, 'it hides; it does not squeak for points'); assert.equal(hider.caught, false);
   rules.onPresenceChange(g.state, id, true, g.now); g.advance(66); assert.equal(hider.auto, null); const x = hider.x; g.stick(id, -1, 0); g.advance(660); assert(hider.x < x || hider.kind >= 0 && Math.abs(hider.x - x) < .1, 'the stick is theirs again');
   g.until(() => g.state.turns.phase === 'recap'); assert(hider.points >= RULES.points.survive, 'and surviving still pays');
+});
+
+test('a sleeping phone leaves the golden crumb for others, keeps earned points and gets no computer bonuses', () => {
+  const g = game({ phones: 2, settings: { hiders: 0, seconds: 45 } }); g.hunt();
+  const [mouse] = g.state.hiders, id = mouse.person.id;
+  g.act(id, { t: 'squeak', turn: 1 }); const earned = mouse.person.score; assert(earned > 0);
+  put(mouse, ...OPEN); mouse.carry = 2; rules.onPresenceChange(g.state, id, false, g.now);
+  g.until(() => !!mouse.auto); assert.equal(mouse.carry, 0); assert(g.state.crumbs.some(crumb => crumb.gold));
+  const pad = g.state.house.gadgets[0]; put(mouse, pad.x, pad.z); g.advance(33); assert.equal(mouse.done, 0);
+  g.until(() => g.state.turns.phase === 'recap');
+  assert.equal(mouse.carry, 0); assert.equal(mouse.points, earned); assert.equal(mouse.person.score, earned);
+});
+
+test('host replay names all 32 seekers before repeats, and passing skips a missing phone', () => {
+  const { players } = game({ phones: 32 }), offered = new Set<string>();
+  for (let i = 0; i < 4; i++) {
+    const s = rules.create({ roomId: 'tea-tour', roundId: String(i), players, seed: 33 + i, nowMs: 0 }, rules.validateSettings({}));
+    for (const id of s.turns.order) { offered.add(id); rules.applyAction(s, id, { t: 'pass', turn: s.turns.turn }, 0); }
+    rules.dispose(s);
+  }
+  assert.equal(offered.size, 32);
+  const g = game({ phones: 4 }), [first, gone, third] = g.state.turns.order;
+  rules.onPresenceChange(g.state, gone, false, g.now); g.act(first, { t: 'pass', turn: 1 });
+  assert.equal(g.view().wearer, third);
 });
 
 test('passing the glasses on: the named wearer may, anybody may once their phone is gone or the glasses have sat a while, and nobody once the turn is on', () => {

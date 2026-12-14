@@ -5,6 +5,7 @@
  */
 import type { GameRules } from '../../../party-contract/src/index';
 import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrRemainingMs, xrWearer, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
+import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
 import { planBot, type BotGuess } from './bot';
 import { BLEEP, isRude } from './clean';
 import { LOOKALIKES, WORDS } from './content';
@@ -19,7 +20,7 @@ const TWIST_CHANCE = .35, TWIST_IDS = Object.keys(TWISTS) as TwistId[];
 /** A phone gone this long is passed over when the glasses move on; it gets one more chance at the end of the evening. */
 const AWAY_MS = 20000, GALLERY_POINTS = 400;
 type Stroke = { k: number; c: number; d: string; at: number };
-type Person = Seat & { connected: boolean; awayAt: number; score: number; sit: boolean; hits: number; fastest: number; close: number; laughs: number };
+type Person = Seat & { connected: boolean; awayAt: number; score: number; hits: number; fastest: number; close: number; laughs: number };
 type HatWord = { word: string; by: string };
 type Drawn = GalleryItem & { size: number };
 type Turn = {
@@ -51,9 +52,9 @@ export type State = {
   /** The people who score (in a solo room, the headset seat), then the computer guessers. */
   roster: Person[];
   settings: Settings; config: XrTurnConfig; turns: XrTurns; turn: Turn;
-  /** The wearing order goes round this shuffle for as long as the room keeps playing, so a rematch starts with whoever has not drawn. */
-  cycle: string[]; cursor: number; requeued: Set<string>;
-  /** Shared with the room's memory, so they outlive the round: words already dealt, the hat, how the glasses are tuned, and who has had the lesson. */
+  rotation: XrRotation; requeued: Set<string>;
+  /** The room remembers cards, tuning, lessons and volunteers between rounds. */
+  sitting: Set<string>;
   used: Set<string>; hat: HatWord[]; tuning: Partial<Tuning>; taught: Set<string>;
   records: Drawn[]; gallery: GalleryItem[]; awards: Award[] | null; fave: { by: number; text: string } | null;
   twisted: boolean; lastTwist: TwistId | null;
@@ -61,10 +62,11 @@ export type State = {
 };
 
 /** What a room has already drawn and what is still in its hat, kept between rounds so "Play again" brings fresh words. */
-const ROOMS = new Map<string, { used: Set<string>; hat: HatWord[]; tuning: Partial<Tuning>; taught: Set<string> }>();
-export const forgetRooms = () => ROOMS.clear();
+const rotations = createXrRotationStore();
+const ROOMS = new Map<string, Pick<State, 'used' | 'hat' | 'tuning' | 'taught' | 'sitting'>>();
+export const forgetRooms = () => { ROOMS.clear(); rotations.clear(); };
 function remember(roomId: string) {
-  const memory = ROOMS.get(roomId) ?? { used: new Set<string>(), hat: [], tuning: {}, taught: new Set<string>() };
+  const memory = ROOMS.get(roomId) ?? { used: new Set<string>(), hat: [], tuning: {}, taught: new Set<string>(), sitting: new Set<string>() };
   ROOMS.delete(roomId); ROOMS.set(roomId, memory);
   if (ROOMS.size > 200) ROOMS.delete(ROOMS.keys().next().value!);
   return memory;
@@ -75,12 +77,14 @@ const BOT_RUSH_MS = 20000;
 const rand = (state: State) => { state.random = (Math.imul(state.random, 1664525) + 1013904223) >>> 0; return state.random / 4294967296; };
 const pick = <T,>(state: State, list: readonly T[]) => list[Math.floor(rand(state) * list.length)];
 const tens = (points: number) => Math.round(points / 10) * 10;
-const order = (state: State) => Array.from({ length: turnCount(state.settings.length, state.cycle.length) }, () => state.cycle[state.cursor++ % state.cycle.length]);
 const fresh = (state: State) => { const wearer = xrWearer(state.turns); return state.settings.tutorial && !!wearer && !state.taught.has(wearer); };
 const present = (person: Person, nowMs: number) => person.connected || nowMs - person.awayAt < AWAY_MS;
 /** Somebody who can take the glasses now: not sitting out, and their phone not long gone. */
-const usable = (state: State, id: string, nowMs: number) => { const person = state.roster.find(item => item.id === id); return id === state.headsetId || !!person && !person.sit && present(person, nowMs); };
-const nextArtist = (state: State, nowMs: number) => state.cycle.findIndex((_, i) => usable(state, state.cycle[(state.cursor + i) % state.cycle.length], nowMs));
+const usable = (state: State, id: string, nowMs: number) => { const person = state.roster.find(item => item.id === id); return id === state.headsetId || !!person && !state.sitting.has(id) && present(person, nowMs); };
+function order(state: State, nowMs: number) {
+  const ids = state.rotation.order.filter(id => usable(state, id, nowMs));
+  return ids.length ? Array.from({ length: turnCount(state.settings.length, ids.length) }, (_, i) => ids[i % ids.length]) : [];
+}
 /** A hat word needs somebody besides the artist and the writer to guess it. */
 const canOffer = (state: State, word: HatWord, nowMs: number) => state.roster.some(person => person.id !== xrWearer(state.turns) && person.id !== word.by && present(person, nowMs));
 function cards(state: State, nowMs: number) {
@@ -91,16 +95,17 @@ function cards(state: State, nowMs: number) {
 /** A fresh turn: one unused word of each difficulty from different packs, perhaps one out of the hat, an empty sky. */
 function deal(state: State, nowMs: number): Turn {
   const { settings, turns } = state, wearer = xrWearer(turns), packs = new Set<string>();
-  const choices = (settings.words === 'easy' ? [0, 1, 2] : [1, 2, 3]).map(level => {
+  if (wearer) offerXrTurn(state.rotation, wearer);
+  const choices = !wearer ? [] : (settings.words === 'easy' ? [0, 1, 2] : [1, 2, 3]).map(level => {
     const all = WORDS.filter(entry => entry.level === level && (settings.pack === 'mix' || entry.cat === settings.pack));
     const unused = all.filter(entry => !state.used.has(entry.word)), varied = unused.filter(entry => !packs.has(entry.cat));
     const entry = pick(state, varied.length ? varied : unused.length ? unused : all);
     state.used.add(entry.word); packs.add(entry.cat); return entry;
   });
-  const hat = settings.hat ? state.hat.filter(item => item.by !== wearer && canOffer(state, item, nowMs)) : [], offered = hat.length ? pick(state, hat) : null;
+  const hat = wearer && settings.hat ? state.hat.filter(item => item.by !== wearer && canOffer(state, item, nowMs)) : [], offered = hat.length ? pick(state, hat) : null;
   if (offered) choices.push({ word: offered.word, level: 2, cat: 'hat' });
   // A first-time wearer has enough to learn without a twist.
-  const twist = settings.twists === 'off' || settings.twists === 'some' && (turns.index === 0 || state.twisted || fresh(state) || rand(state) >= TWIST_CHANCE) ? null : pick(state, TWIST_IDS.filter(id => id !== state.lastTwist));
+  const twist = !wearer || settings.twists === 'off' || settings.twists === 'some' && (turns.index === 0 || state.twisted || fresh(state) || rand(state) >= TWIST_CHANCE) ? null : pick(state, TWIST_IDS.filter(id => id !== state.lastTwist));
   state.twisted = !!twist; state.lastTwist = twist ?? state.lastTwist; state.rev++;
   state.config.turnMs = twist === 'rush' ? Math.max(25000, settings.seconds * 500) : settings.seconds * 1000;
   return {
@@ -113,7 +118,7 @@ function deal(state: State, nowMs: number): Turn {
 function arrive(state: State, nowMs: number) {
   const { turns } = state;
   for (let id = xrWearer(turns); id && !usable(state, id, nowMs); id = xrWearer(turns)) {
-    if (!state.roster.find(person => person.id === id)?.sit && !state.requeued.has(id)) { state.requeued.add(id); turns.order.push(id); }
+    if (!state.sitting.has(id) && !state.requeued.has(id)) { state.requeued.add(id); turns.order.push(id); }
     if (skipXrTurn(turns, nowMs) === 'finale') return finish(state);
   }
   state.turn = deal(state, nowMs);
@@ -264,24 +269,31 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
   },
   create(ctx, settings) {
     const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' ? computerPlayers(computerFill(Math.max(0, people.length - 1), 3)) : [], memory = remember(ctx.roomId);
-    const seat = (person: { id: string; name: string; color: string }, bot: boolean): Person => ({ id: person.id, name: person.name, color: person.color, bot, connected: true, awayAt: 0, score: 0, sit: false, hits: 0, fastest: Infinity, close: 0, laughs: 0 });
+    const seat = (person: { id: string; name: string; color: string }, bot: boolean): Person => ({ id: person.id, name: person.name, color: person.color, bot, connected: true, awayAt: 0, score: 0, hits: 0, fastest: Infinity, close: 0, laughs: 0 });
     const state: State = {
       headsetId: headset.id, roster: [...(people.length ? people : [headset]).map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))],
       settings: { ...settings, hat: settings.hat && people.length >= 2 && people.length + bots.length >= 3 },
       // readyMs 0: the glasses may still be changing heads, so only the wearer starts a turn.
       config: { ...XR_TURN_DEFAULTS, turnMs: settings.seconds * 1000, recapMs: 11000, finaleMs: 48000, readyMs: 0, abandonMs: 60000 },
-      turns: null!, turn: null!, cycle: [], cursor: 0, requeued: new Set(), used: memory.used, hat: memory.hat, tuning: memory.tuning, taught: memory.taught, records: [], gallery: [], awards: null, fave: null, twisted: false, lastTwist: null,
+      turns: null!, turn: null!, rotation: null!, requeued: new Set(), ...memory, records: [], gallery: [], awards: null, fave: null, twisted: false, lastTwist: null,
       // Neighbouring seeds must not deal neighbouring evenings.
       random: Math.imul(ctx.seed ^ 0x9e3779b9, 2654435761) >>> 0 || 1, rev: 0, input: null, complete: false,
     };
     // Words wait in the hat for the people who wrote them; most of the list must be left to deal from.
     memory.hat.splice(0, Infinity, ...memory.hat.filter(item => state.roster.some(person => person.id === item.by)));
     if (memory.used.size > WORDS.length * .7) memory.used.clear();
-    state.cycle = state.roster.filter(person => !person.bot).map(person => person.id);
-    for (let i = state.cycle.length - 1; i > 0; i--) { const j = Math.floor(rand(state) * (i + 1)); [state.cycle[i], state.cycle[j]] = [state.cycle[j], state.cycle[i]]; }
+    const seeded = state.roster.filter(person => !person.bot).map(person => person.id);
+    for (let i = seeded.length - 1; i > 0; i--) { const j = Math.floor(rand(state) * (i + 1)); [seeded[i], seeded[j]] = [seeded[j], seeded[i]]; }
+    state.rotation = rotations.start(ctx, seeded);
+    for (const ids of [memory.sitting, memory.taught]) for (const id of ids) if (!seeded.includes(id)) ids.delete(id);
     // Teams alternate down the wearing order, so the glasses pass from one side to the other.
-    if (settings.teams) state.cycle.forEach((id, index) => { state.roster.find(person => person.id === id)!.team = (index % 2) as 0 | 1; });
-    state.turns = createXrTurns(order(state), ctx.nowMs); state.turn = deal(state, ctx.nowMs);
+    if (settings.teams) state.rotation.order.forEach((id, index) => { state.roster.find(person => person.id === id)!.team = (index % 2) as 0 | 1; });
+    const lineup = order(state, ctx.nowMs);
+    // If everyone opted out last round, open the finale so a phone can volunteer without dealing any cards.
+    state.turns = createXrTurns(lineup.length ? lineup : [headset.id], ctx.nowMs);
+    if (!lineup.length) skipXrTurn(state.turns, ctx.nowMs);
+    state.turn = deal(state, ctx.nowMs);
+    if (!lineup.length) finish(state);
     return state;
   },
   applyAction(state, playerId, action, nowMs) {
@@ -292,7 +304,7 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
     }
     if (action.kind === 'sit') {
       if (!phone) throw new Error('Only phones can sit out.');
-      person.sit = action.on;
+      if (action.on) state.sitting.add(playerId); else state.sitting.delete(playerId);
       if (action.on && playerId === xrWearer(turns) && skipXrTurn(turns, nowMs)) { if (turns.phase === 'finale') finish(state); else arrive(state, nowMs); }
       return;
     }
@@ -382,13 +394,11 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
       case 'again': {
         if (!headset && !person) throw new Error('Only players can start another evening.');
         if (turns.phase !== 'finale') throw new Error('The evening is not over yet.');
-        const offset = nextArtist(state, nowMs);
-        if (offset < 0) throw new Error('Someone needs to opt in on their phone first.');
-        // A whole quick evening might otherwise pass over people who opted out and end before anyone draws.
-        if (offset >= turnCount(state.settings.length, state.cycle.length)) state.cursor += offset;
+        const lineup = order(state, nowMs);
+        if (!lineup.length) throw new Error('Someone needs to opt in on their phone first.');
         for (const item of roster) Object.assign(item, { score: 0, hits: 0, fastest: Infinity, close: 0, laughs: 0 });
         Object.assign(state, { records: [], gallery: [], awards: null, fave: null, requeued: new Set() });
-        restartXrTurns(turns, order(state), nowMs); arrive(state, nowMs); return;
+        restartXrTurns(turns, lineup, nowMs); arrive(state, nowMs); return;
       }
     }
   },
@@ -436,7 +446,7 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
       ...(state.settings.teams ? { teams: teamTotals(roster) } : {}),
       pose: input ? packPose(input.pose) : null, tip: input?.tip ?? '', pen: turn.open ? { t: turns.turn, k: turn.open.k, c: turn.open.c, ...tailOf(turn.open.d) } : null,
       used: Math.min(1, Math.max((turn.strokes.length + turn.faded.length) / INK.strokes, (turn.points + pointCount(turn.open?.d ?? '')) / INK.points)), lastCall: turn.lastCall, ...(state.settings.hat ? { hat: state.hat.length } : {}),
-      ...(turns.phase === 'finale' && nextArtist(state, ctx.nowMs) < 0 ? { needsArtist: true } : {}),
+      ...(turns.phase === 'finale' && !state.rotation.order.some(id => usable(state, id, ctx.nowMs)) ? { needsArtist: true } : {}),
       nudge: waiting && ctx.nowMs - turn.at >= NUDGE_MS, lesson: turns.phase === 'ready' && turn.unlocked && fresh(state), ...(turn.step && turns.phase === 'ready' && fresh(state) ? { step: turn.step } : {}),
       ...(state.fave && (waiting || over) ? { fave: state.fave } : {}), ...(over && state.awards ? { awards: state.awards } : {}),
     };
@@ -452,7 +462,7 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
     return {
       seat: 'phone', mine: (turn.mine.get(playerId)?.list ?? []).map(item => ({ ...item })), points: turn.got.includes(index) ? turn.gains[index] : null,
       hat: state.hat.filter(item => item.by === playerId).map(item => item.word), authored: index >= 0 && index === turn.author && running ? turn.entry!.word : null,
-      voted: turn.votes.get(playerId) ?? null, sit: !!state.roster[index]?.sit,
+      voted: turn.votes.get(playerId) ?? null, sit: state.sitting.has(playerId),
     };
   },
   outcome(state) {

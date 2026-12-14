@@ -11,6 +11,7 @@
  *
  * Run from the platform root on a build made with `npm run build:isolated -- wall-gremlins` that is not being served.
  */
+import { MUSIC, MUSIC_LEVEL, musicMood } from '../src/audio.ts';
 import { frameCamera } from '../../../party-xr/tools/frame-camera.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ const log = (...parts) => console.log(new Date().toISOString().slice(11, 19), ..
  *   film     a directory to film into, or null to only play; `shown` names the two phones that get a pane
  *   lobby    async (ctx) => {} run in real time before the freeze, to change settings through the real UI
  */
-export async function openStage({ build = 'wall-gremlins', port, people = ['Sam', 'Bo'], fps = 30, film = null, shown = people.slice(0, 2), lobby, phoneSize = () => ({ width: 390, height: 844 }), quality = 'low' }) {
+export async function openStage({ build = 'wall-gremlins', port, people = ['Sam', 'Bo'], fps = 30, film = null, shown = people.slice(0, 2), lobby, phoneSize = () => ({ width: 390, height: 844 }), quality = process.env.XR_QUALITY ?? 'low' }) {
   const buildRoot = resolve('output/builds', build), meta = JSON.parse(readFileSync(resolve(buildRoot, 'build.json'), 'utf8')), work = film ?? resolve(buildRoot, `../.wall-gremlins-stage-${port}`);
   if (film) { rmSync(film, { recursive: true, force: true }); for (const pane of ['tv', 'wearer', 'phone0', 'phone1']) mkdirSync(`${film}/${pane}`, { recursive: true }); }
   process.env.PARTY_QA = meta.qa ? '1' : '0';
@@ -58,7 +59,7 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
   const sessions = new Map(), session = async item => { if (!sessions.has(item)) sessions.set(item, await item.context().newCDPSession(item)); return sessions.get(item); }, camera = frameCamera();
   for (const [, page] of panes) camera.add(page, await session(page));
   let frames = 0, owed = 0, recording = false, steps = 0; const spent = { step: 0, photo: 0 };
-  const captions = [], marks = [];
+  const captions = [], marks = [], music = [];
   let failed = null;
   const close = async () => { await browser.close().catch(() => {}); await app.close().catch(() => {}); if (!film) rmSync(work, { recursive: true, force: true }); };
   try {
@@ -73,7 +74,21 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
     /** Every clock moves on by `ms`; the pages in `draw` (default: all) then run one batch of animation frames. */
     const step = async (ms, draw = pages) => {
       virtualNow += ms; steps++; await sleep(28);
-      const drew = new Map(); await Promise.all(pages.map(async item => { await item.clock.runFor(ms); if (draw.includes(item)) drew.set(item, await item.evaluate(() => window.__partyDemoFrame()) ? Date.now() : 0); }));
+      const drew = new Map();
+      await Promise.all(pages.map(async item => {
+        await item.clock.runFor(ms);
+        if (!draw.includes(item)) return;
+        const track = recording && item === tv;
+        const [ran, view] = await item.evaluate(track => {
+          const ran = window.__partyDemoFrame(), view = track && window.__wallGremlins?.view;
+          return [ran, view ? { awake: view.awake, turn: view.turn } : null];
+        }, track);
+        if (track) {
+          const mood = musicMood(view);
+          if (mood !== music.at(-1)?.mood) music.push({ mood, at: frames / fps });
+        }
+        drew.set(item, ran ? Date.now() : 0);
+      }));
       return drew;
     };
     /** One film frame (1/fps), photographed if the camera is rolling. */
@@ -119,16 +134,33 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
         recording = false; const duration = frames / fps; ctx.caption(null); log(`cut: ${frames} frames, ${duration.toFixed(1)} s${camera.direct ? `; ${camera.direct} pictures captured directly` : ''}`);
         await camera.stop();
         // The soundtrack: every effect the TV played, re-synthesized offline at the frame it happened.
-        const wav = await tv.evaluate(async ([start, seconds]) => {
+        const wav = await tv.evaluate(async ([start, seconds, cues, urls, levels]) => {
           const live = window.__partyXrSfx, events = (window.__partyXrSfxLog ?? []).filter(event => event.t >= start && event.t < start + seconds * 1000); if (!live || !events.length) return null;
-          const rate = 22050, offline = new OfflineAudioContext(2, Math.ceil(rate * (seconds + 1)), rate), sfx = new live.constructor(live.recipes, offline);
+          const rate = 44100, offline = new OfflineAudioContext(2, Math.ceil(rate * (seconds + 1)), rate), sfx = new live.constructor(live.recipes, offline);
           for (const event of events) { sfx.origin = (event.t - start) / 1000; sfx.recipes[event.name]?.(sfx, { pan: event.pan, gain: event.gain }); }
+          // Match the TV's music changes on the film clock, even when the browser renders slowly.
+          const loop = async (url, at) => {
+            const response = await fetch(url);
+            const player = offline.createBufferSource(), gain = offline.createGain();
+            player.buffer = await offline.decodeAudioData(await response.arrayBuffer());
+            player.loop = true; gain.gain.value = 0; player.connect(gain); gain.connect(offline.destination); player.start(at);
+            return { level: gain.gain, rate: player.playbackRate };
+          };
+          const dread = await loop(urls.dread, 0);
+          let comedy;
+          for (const { mood, at } of cues) {
+            const between = mood === 'between';
+            if (between) comedy = await loop(urls.comedy, at);
+            dread.level.setTargetAtTime(between ? 0 : levels[mood], at, between ? .1 : .5);
+            dread.rate.setTargetAtTime(mood === 'awake' ? 1.07 : 1, at, 1);
+            comedy?.level.setTargetAtTime(between ? levels.between : 0, at, .1);
+          }
           const buffer = await offline.startRendering(), length = buffer.length, data = new DataView(new ArrayBuffer(44 + length * 4)), text = (at, value) => { for (let i = 0; i < value.length; i++) data.setUint8(at + i, value.charCodeAt(i)); };
           text(0, 'RIFF'); data.setUint32(4, 36 + length * 4, true); text(8, 'WAVEfmt '); data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 2, true); data.setUint32(24, rate, true); data.setUint32(28, rate * 4, true); data.setUint16(32, 4, true); data.setUint16(34, 16, true); text(36, 'data'); data.setUint32(40, length * 4, true);
           const left = buffer.getChannelData(0), right = buffer.getChannelData(1); for (let i = 0; i < length; i++) { data.setInt16(44 + i * 4, Math.max(-1, Math.min(1, left[i])) * 32767, true); data.setInt16(46 + i * 4, Math.max(-1, Math.min(1, right[i])) * 32767, true); }
           let binary = ''; const bytes = new Uint8Array(data.buffer); for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768)); return { base64: btoa(binary), events: events.length };
-        }, [ctx.audioStart, duration]).catch(error => { log('no soundtrack:', error.message.split('\n')[0]); return null; });
-        if (wav) { writeFileSync(`${film}/audio.wav`, Buffer.from(wav.base64, 'base64')); log(`soundtrack: ${wav.events} effects`); }
+        }, [ctx.audioStart, duration, music, MUSIC, MUSIC_LEVEL]).catch(error => { log('no soundtrack:', error.message.split('\n')[0]); return null; });
+        if (wav) { writeFileSync(`${film}/audio.wav`, Buffer.from(wav.base64, 'base64')); log(`soundtrack: ${wav.events} effects`, music); }
         // The backdrop and the captions are drawn by the browser, so they use the collection's own fonts.
         const board = await openPage(browser, { viewport: { width: 1920, height: 1080 } }); await board.goto(base); await board.waitForLoadState('networkidle').catch(() => {});
         const paint = (kind, payload) => board.evaluate(([what, data, boxes]) => {
@@ -157,7 +189,7 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
         if (encode.status !== 0) throw new Error('ffmpeg failed.');
         log(`wrote ${out}: ${(statSync(out).size / 1048576).toFixed(1)} MB, ${duration.toFixed(1)} s`);
         if (shots) { mkdirSync(shots, { recursive: true }); for (const [index, mark] of marks.entries()) spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', (Math.min(frames - 1, mark.frame) / fps).toFixed(3), '-i', out, '-frames:v', '1', `${shots}/${String(index + 1).padStart(2, '0')}-${mark.name}.png`], { stdio: 'inherit' }); log(`stills: ${marks.map(mark => mark.name).join(', ')}`); }
-        writeFileSync(`${film}/captions.json`, JSON.stringify({ fps, frames, captions, marks }, null, 2));
+        writeFileSync(`${film}/captions.json`, JSON.stringify({ fps, frames, captions, marks, music }, null, 2));
       },
       close,
     });

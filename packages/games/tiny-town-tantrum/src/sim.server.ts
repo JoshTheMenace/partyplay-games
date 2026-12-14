@@ -5,7 +5,7 @@
 import { forward, type Vec3, type XrPose } from '../../../party-xr/src/pose';
 import { driveBot, newMind, type BotMind } from './bot';
 import { segmentDistance, stepHand, type Gesture, type HandTrack } from './gesture';
-import { BUILDING, CAR, CHAIN, CHAIN_MS, CHUTE, D, DISTRICTS, DIZZY, DRIVE, FLAT, FLY, GRAVITY, HALF, HAND, HELD, LOTS, MEGA, PAT_POINTS, PINCH_DELAY, PINCH_RESET, PLANS, RAY, SHOP, SHOPS, SPAWNS, STARE, STAR_MS, W, aimSpot, flattens, keepOnStreet, lotDistance, node, shopDelay, zapNeed, type CarWire, type District, type EventKind, type Happening, type View } from './model';
+import { BUILDING, CAR, CHAIN, CHAIN_MS, CHUTE, D, DISTRICTS, DIZZY, DRIVE, FLAT, FLY, GRAVITY, HALF, HAND, HELD, LOTS, MEGA, PAT_POINTS, PINCH_DELAY, PINCH_RESET, PLANS, RAY, SHOP, SHOPS, SPAWNS, STARE, STAR_MS, W, aimSpot, flattens, patHand, keepOnStreet, lotDistance, node, shopDelay, zapNeed, type CarWire, type District, type EventKind, type Happening, type View } from './model';
 
 export type Car = {
   id: string; mind: BotMind | null; guide: BotMind | null; away: boolean;
@@ -148,7 +148,7 @@ export function stepSim(sim: Sim, pose: XrPose | null, stamp: number, steer: (id
     sim.stamp = stamp;
     // At fingertip height the pinch is a grab. Higher up or with no joints, it marks a delayed pat.
     if (pose.selects !== sim.selects && nowMs >= sim.pinchAt) {
-      const side = pose.selectHand ?? 'right', hand = side === 'left' ? 0 : 1, tip = pose.hands?.[side], aim = aimSpot(pose.ray);
+      const side = patHand(pose), hand = side === 'left' ? 0 : 1, tip = pose.hands?.[side], aim = aimSpot(pose.ray);
       if ((!tip || tip[1] > HAND.grabHeight) && !held(hand) && nowMs >= sim.limp[hand] && aim) {
         sim.mark = { ...aim, at: nowMs + PINCH_DELAY, hand }; sim.pinchAt = nowMs + PINCH_RESET; emit('warning', aim.x, aim.z);
       }

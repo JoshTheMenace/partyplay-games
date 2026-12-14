@@ -1,14 +1,23 @@
 import { useState } from 'react';
 import { ArcadeButton } from '../../../party-ui/src/index';
-import { AMMO, type View } from './model';
+import { AMMO, type Clip, type View } from './model';
 import { clipsOf, playhead, type Playback } from './replay';
 
-export type SplatCam = { playback: Playback | null; slider: HTMLInputElement | null; save: boolean };
+type Selection = Playback & { recap?: Clip };
+export type SplatCam = { playback: Selection | null; slider: HTMLInputElement | null; save: boolean };
+
+/** A photo in progress can outlast the last recap, even when its clip misses the evening's cut. */
+export function cameraClips(view: View, selection: Selection) {
+  if (selection.phaseAt === view.phaseAt) return clipsOf(view);
+  const clip = selection.recap;
+  if (view.phase !== 'finale' || !clip || clip.turn !== view.turn) return [];
+  return [clip, ...clipsOf(view).filter(other => other.turn !== clip.turn || other.replay.id !== clip.replay.id)];
+}
 const ANGLES = ['Face', 'Side', 'Counter'];
 
 /** Time, camera and the saved picture belong to this phone. No room actions or uploads. */
-export function SplatCamPanel({ view, cam, close }: { view: View; cam: SplatCam; close(): void }) {
-  const clips = clipsOf(view), state = cam.playback!, [index, setIndex] = useState(state.index), clip = clips[index];
+export function SplatCamPanel({ view, cam, close, inShow }: { view: View; cam: SplatCam; close(): void; inShow: boolean }) {
+  const state = cam.playback!, clips = cameraClips(view, state), [index, setIndex] = useState(state.index), clip = clips[index];
   const [playing, setPlaying] = useState(state.playingAt !== null), [angle, setAngle] = useState(state.angle);
   const seek = (ms: number, run: boolean) => {
     state.offset = ms;
@@ -19,7 +28,7 @@ export function SplatCamPanel({ view, cam, close }: { view: View; cam: SplatCam;
     <header>
       <b>Splat Cam</b>
       <span><bdi>{view.base.roster[clip.wearer]?.name}</bdi> · {AMMO[clip.replay.kind].label}</span>
-      <button type="button" onClick={close}>Scores</button>
+      <button type="button" onClick={close}>{inShow ? 'Back to show' : 'Scores'}</button>
     </header>
     <footer>
       <div>{ANGLES.map((label, index) => <button key={label} type="button" aria-pressed={angle === index} onClick={() => { state.angle = index; setAngle(index); }}>{label}</button>)}</div>

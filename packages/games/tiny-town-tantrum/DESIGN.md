@@ -10,7 +10,7 @@ A giant sees a miniature town within arm's reach. A driver sees that same giant 
 
 - **Handoff and ready.** A stable worn pose opens the placement controls. Either the headset or the named player can confirm start. The named player can pass, and others can skip after 12 seconds. No ready countdown starts play.
 - **Live.** Each turn lasts 45, 60, 90 or 120 seconds, ending immediately on the third zap. A lost headset pauses after a two-second grace period. The clock resumes after 800 ms back on. A minute away gives the town the turn without bonuses. An absent phone stops driving, collecting or scoring team bonuses and resets its input counter on return.
-- **Recap and finale.** Seven seconds to see the winning side and gains, then another handoff or a 16-second final scoreboard. **Play again** works in the glasses and on phones here. Otherwise the platform receives all scores and tied ranks. A platform replay starts a fresh round.
+- **Recap and finale.** Seven seconds to see the winning side and gains, then another handoff or a 16-second final scoreboard. **Play again** works in the glasses and on phones here. Otherwise the platform receives all scores and tied ranks. A platform replay in the same room resets the scores and continues the queue. A pass counts as an offer.
 
 ## Town and drivers
 

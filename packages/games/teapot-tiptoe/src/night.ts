@@ -60,9 +60,11 @@ export function rooftops(scope: ResourceScope) {
   return panorama;
 }
 
-/** Velvet tablecloth in the TV and VR views. A see-through headset keeps the real table. */
-export function nightStage(scope: ResourceScope) {
-  const cloth = fabric(scope, 1024, 1024, c => {
+/** A velvet tablecloth under the board. See-through glasses keep the real table. */
+export function nightStage(scope: ResourceScope, phone = false) {
+  const width = phone ? 512 : 1024, size = phone ? 8 : 21;
+  const cloth = fabric(scope, width, width, c => {
+    c.scale(width / 1024, width / 1024);
     c.translate(512, 512);
     const gradient = c.createRadialGradient(0, 0, 24, 0, 0, 512);
     gradient.addColorStop(0, '#79466e'); gradient.addColorStop(.4, '#463366'); gradient.addColorStop(1, '#211d4c');
@@ -81,8 +83,8 @@ export function nightStage(scope: ResourceScope) {
       c.rotate(Math.PI / 24); c.beginPath(); c.moveTo(0, 112); c.lineTo(3, 118); c.lineTo(0, 124); c.lineTo(-3, 118); c.closePath(); c.stroke();
     }
   });
-  const floor = new Mesh(scope.own(new PlaneGeometry(21, 21)), cloth);
+  const floor = new Mesh(scope.own(new PlaneGeometry(size, size)), cloth);
   floor.rotation.x = -Math.PI / 2; floor.position.y = -.045;
   const stage = new Group(); stage.add(rooftops(scope), floor);
-  return showOnlyTo(stage, 'backdrop');
+  return phone ? stage : showOnlyTo(stage, 'backdrop');
 }

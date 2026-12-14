@@ -70,13 +70,23 @@ export function startXrTurn(turns: XrTurns, nowMs: number, config: XrTurnConfig 
   if (turns.phase !== 'ready') return false;
   enter(turns, 'live', nowMs); turns.endsAt = nowMs + config.turnMs; return true;
 }
+/** Skip missing phones when another wearer is waiting. Otherwise give the next phone time to rejoin. */
+function nextIndex(turns: XrTurns, present: (id: string) => boolean) {
+  for (let i = turns.index + 1; i < turns.order.length; i++) if (present(turns.order[i])) return i;
+  return turns.index + 1;
+}
+/** Announce the same next wearer the director will choose if nobody joins or leaves before the handoff. */
+export function xrNextWearer(turns: XrTurns, present: (id: string) => boolean = () => true): string | null {
+  return turns.phase === 'finale' || turns.phase === 'done' ? null : turns.order[nextIndex(turns, present)] ?? null;
+}
 /**
  * Somebody does not want the glasses: move on from `handoff` or `ready` to the next person with no recap. Returns `'next'`,
  * or `'finale'` when they were the last, or null outside those phases. Handle the result as you handle the step's events.
  */
-export function skipXrTurn(turns: XrTurns, nowMs: number): 'next' | 'finale' | null {
+export function skipXrTurn(turns: XrTurns, nowMs: number, present: (id: string) => boolean = () => true): 'next' | 'finale' | null {
   if (turns.phase !== 'handoff' && turns.phase !== 'ready') return null;
-  if (++turns.index >= turns.order.length) { enter(turns, 'finale', nowMs); return 'finale'; }
+  turns.index = nextIndex(turns, present);
+  if (turns.index >= turns.order.length) { enter(turns, 'finale', nowMs); return 'finale'; }
   turns.turn++; enter(turns, 'handoff', nowMs); return 'next';
 }
 /** Start another evening inside the same round, so the wearer never leaves XR. Turn ids keep counting up. */
@@ -108,7 +118,7 @@ export function stepXrTurns(turns: XrTurns, nowMs: number, headset: XrPresence, 
       break;
     case 'recap':
       if (nowMs - turns.phaseAt < config.recapMs) break;
-      do turns.index++; while (turns.index < turns.order.length && !present(turns.order[turns.index]) && turns.order.slice(turns.index).some(present));
+      turns.index = nextIndex(turns, present);
       if (turns.index >= turns.order.length) { enter(turns, 'finale', nowMs); events.push('finale'); }
       else { turns.turn++; enter(turns, 'handoff', nowMs); events.push('next'); }
       break;

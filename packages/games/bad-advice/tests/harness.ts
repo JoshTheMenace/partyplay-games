@@ -65,6 +65,9 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
       assertSerializable(view); assertSerializable(rules.outcome(state));
       assert.deepEqual(Object.keys(view).sort(), [...PUBLIC, ...(view.reveal ? ['reveal'] : [])].sort());
       assert.equal(view.scores.length, view.roster.length);
+      const waiting = view.phase === 'recap' ? state.turns.order.slice(state.turns.index + 1) : [];
+      const next = waiting.find(id => state.roster.some(p => p.id === id && p.connected)) ?? waiting[0];
+      assert.equal(view.next, next && next !== SPECS ? next : null);
       for (const player of players) {
         const secret = rules.playerView(state, player.id, ctx()); assertSerializable(secret);
         assert.equal(secret !== null, playing && player.id !== SPECS && player.id !== wearer, `${player.id}: an adviser's phone is told its part during the turn; the glasses and their wearer's phone never`);
@@ -80,4 +83,4 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
   return g;
 }
 const xrWearerOf = (state: State) => state.turns.phase === 'finale' || state.turns.phase === 'done' ? null : state.turns.order[state.turns.index];
-const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'round', 'rounds', 'stage', 't', 'left', 'total', 'rig', 'done', 'grip', 'advisers', 'nudges', 'says', 'result', 'tally', 'pose', 'scores', 'away', 'crew', 'evidence', 'stamps', 'scanner', 'scan', 'ballots'];
+const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'next', 'round', 'rounds', 'stage', 't', 'left', 'total', 'rig', 'done', 'grip', 'advisers', 'nudges', 'says', 'result', 'tally', 'pose', 'scores', 'away', 'crew', 'evidence', 'stamps', 'scanner', 'scan', 'ballots'];

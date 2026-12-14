@@ -30,10 +30,13 @@ Each turn is about a minute in the glasses (a quick turn is half that), in one o
 
 A hit covers part of the wearer's view in cream until they pass a hand in front of their face (it also slides off by itself).
 Something swatted with a moving hand flies straight back, and that chef's phone is a sheet of cream until they rub it clean
-with a finger. After the last turn comes **the show**: the night's three best moments again, awards, the final scores, and
-**Same again**.
+with a finger.
 
-**Splat Cam** opens from a phone between turns or during the final show. Switch between Face, Side and Counter, drag the timeline to freeze a moment or tap **Impact** to jump to the instant before contact. **Save photo** downloads a JPEG of the chosen angle without the controls. The long edge is about 1440 pixels, or 960 with lighter graphics. All the movement comes from recorded poses. No camera footage is needed. The room keeps playing.
+After the last turn, the TV and phones replay up to three highlights. In the glasses, a miniature kitchen on a dessert stand
+shows the same plays without moving your view. Watch the winners collect their awards, then check the final scores and
+choose **Same again** for another game.
+
+**Splat Cam** opens from a phone between turns or during the final show. Switch between Face, Side and Counter, drag the timeline to freeze a moment or tap **Impact** to jump to the instant before contact. **Save photo** downloads a JPEG of the chosen angle without the controls. The long edge is about 1440 pixels, or 960 with lighter graphics. All the movement comes from recorded poses. No camera footage is needed. The room keeps playing. Opening Splat Cam during a highlight freezes the moment you picked. You can finish a photo from the last turn after the show starts. **Back to show** catches up to the TV.
 
 The wearer starts each normal turn with 12 spotless points and loses one per splat. Every three close shaves restore a lost point. Swats earn extra points. Chefs score two for a basic hit. Your total combines both roles.
 

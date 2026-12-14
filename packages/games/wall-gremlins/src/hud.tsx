@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { flinchWord } from './flinch';
 import { COGS, type House } from './house';
-import { CHARMS, PLAYS, SCARE_NAMES, clock, finaleTitle, type GameEvent, type Gremlin, type View } from './model';
+import { CHARMS, PLAYS, SCARE_NAMES, clock, finaleTitle, passLine, startHint, type GameEvent, type Gremlin, type View } from './model';
 
 /** Re-render a few times a second on the server clock (clocks, fades). */
 export function useNow(serverNowMs: () => number, everyMs = 250) {
@@ -140,15 +140,15 @@ export function TvHud({ view, house, watching, serverNowMs }: { view: View; hous
       <p>{cal.step === 'done' && cal.result ? `Looking about now scores ${cal.result.look}. The flinches score ${cal.result.jumps.join(', ')}.` : cal.step === 'look' ? `${Math.max(0, Math.ceil((cal.until - now) / 1000))} seconds left. Keep your feet still. Pinch Stop to finish early.` : 'Keep your feet still. Flinch in place on each cue.'}</p></div>
       : <div className="wg-tv-card"><p className="kp-eyebrow">{where}{turn.rookie && !solo ? ' · first turn: +30 s' : ''}</p>
         <h1>{lesson && lesson.step < 3 ? `${name} is learning the ropes` : `${name} is picking a charm`}</h1>
-        {lesson ? <ol className="wg-tv-lesson">{LESSON.map((text, step) => <li key={text} data-done={lesson.step > step} data-now={lesson.step === step}>{text}</li>)}</ol>
+        {lesson && lesson.step < 3 ? <ol className="wg-tv-lesson">{LESSON.map((text, step) => <li key={text} data-done={lesson.step > step} data-now={lesson.step === step}>{text}</li>)}</ol>
           : <ol className="wg-tv-how">{Object.values(CHARMS).map(charm => <li key={charm.name}><b>{charm.name}</b><span>{charm.hint}</span></li>)}</ol>}
-        <p>{turn.gentle ? 'A gentle turn: no jump scares. ' : ''}{solo ? 'The clock starts when a charm is picked.' : 'Gremlins: phones ready. The clock starts when a charm is picked.'}</p></div>)}
+        <p>{turn.gentle ? 'A gentle turn: no jump scares. ' : ''}{!solo && 'Phones ready. '}{startHint(turn, now)}. {lesson && lesson.step < 3 ? 'Finish or skip the lesson.' : 'Pick a charm to start now.'}</p></div>)}
     {turn.phase === 'recap' && recap && <div className="wg-tv-card wg-tv-recap" data-tone={recap.escaped ? 'win' : 'lose'}><p className="kp-eyebrow">{recap.wearerName === 'You' ? 'The wearer' : recap.wearerName} · {house.name}</p>
       <h1>{recap.escaped ? `Out in ${clock(recap.ms)}!` : recap.cogs === COGS ? 'So close. Time’s up.' : 'Time’s up.'}</h1>
       <p>{recap.cogs} of {COGS} cogs · {recap.score} points</p>
       <ul>{recap.best && recap.best.score >= 12 && <li><span>Biggest jump</span><b>{recap.best.score}</b> at {view.people.find(person => person.id === recap.best!.by)?.name ?? credit(view, recap.best.by)}’s {SCARE_NAMES[recap.best.scare]}</li>}
         {recap.top && <li><span>Top gremlin</span><b style={{ color: recap.top.color }}>{recap.top.name}</b> with {recap.top.points} mischief</li>}</ul>
-      <p>{turn.index + 1 < turn.count ? 'The glasses go to the next person.' : 'Final scores next.'}</p></div>}
+      <p>{passLine(view)}</p></div>}
     {(turn.phase === 'finale' || turn.phase === 'done') && <div className="wg-tv-card wg-tv-finale"><p className="kp-eyebrow">That’s the evening</p><h1>{finaleTitle(view)}</h1><Standings view={view}/><p>Play again on any phone or in the glasses, or wait for the results.</p></div>}
   </div>;
 }

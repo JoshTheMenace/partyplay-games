@@ -58,6 +58,9 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
       for (const player of players) if (players.length <= 8 || player.id === players[Math.round(now / STEP) % players.length].id) assertSerializable(rules.playerView(state, player.id, ctx()));
       assert.equal(g.secret(SPECS), null, 'the glasses get no private view'); if (state.turns.phase !== 'finale' && state.turns.phase !== 'done') assert.equal(g.secret(wearer), null, 'nor does the phone of whoever wears them');
       assert.equal(view.scores.length, view.roster.length);
+      const waiting = view.phase === 'recap' ? state.turns.order.slice(state.turns.index + 1) : [];
+      const next = waiting.find(id => state.roster.some(p => p.id === id && p.connected)) ?? waiting[0];
+      assert.equal(view.next, next && next !== SPECS ? next : null);
       // The public view: nothing but the listed fields, the scene as it stands or nothing, and events that name no meddler until it is no secret.
       assert.deepEqual(Object.keys(view).sort(), PUBLIC);
       const playing = view.phase === 'live' || view.phase === 'paused';
@@ -74,6 +77,6 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
   g.check();
   return g;
 }
-const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'stage', 'left', 'total', 'scene', 'pose', 'saboteurs', 'locked', 'heard', 'found', 'events', 'frozen', 'tally', 'scores', 'away', 'accused', 'grouped', 'collection', 'seals', 'scan', 'reveal'].sort();
+const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'next', 'stage', 'left', 'total', 'scene', 'pose', 'saboteurs', 'locked', 'heard', 'found', 'events', 'frozen', 'tally', 'scores', 'away', 'accused', 'grouped', 'collection', 'seals', 'scan', 'reveal'].sort();
 /** The slots where two cabinets differ. */
 export const differs = (a: readonly Look[], b: readonly Look[]) => a.flatMap((look, slot) => look.some((value, index) => value !== b[slot][index]) ? [slot] : []);

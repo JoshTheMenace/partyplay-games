@@ -42,7 +42,7 @@ function spray(scope: ResourceScope, map: CanvasTexture, size: number, grain = .
 
 export type Role = 'wearer' | 'tv' | 'phone';
 export type WorldOptions = {
-  role: Role; sfx: XrSfx;
+  role: Role; sfx: XrSfx; miniature?: number;
   /** A flight (or a gadget's doing) has been decided on this screen: the TV and phones wait until their delayed clock reaches it. */
   onResult?(result: Result): void;
 };
@@ -62,7 +62,7 @@ const bits = (n: number) => { let count = 0; for (; n; n >>= 1) count += n & 1; 
 
 export function buildWorld(scope: ResourceScope, scene: Scene, kit: Kit, options: WorldOptions) {
   const stage = new Group(), { sfx, role } = options;
-  const sky = new HemisphereLight('#fff1dc', '#5560b0', 2.3), sun = new DirectionalLight('#ffe6c0', 1.5); sun.position.set(1.2, 4, 3); scene.add(sky, sun, stage);
+  const sky = new HemisphereLight('#fff1dc', '#5560b0', 2.3), sun = new DirectionalLight('#ffe6c0', 1.5); sun.position.set(1.2, 4, 3); if (!options.miniature) scene.add(sky, sun, stage);
   scope.defer(() => { sky.removeFromParent(); sun.removeFromParent(); stage.removeFromParent(); });
   const lit = scope.own(new MeshLambertMaterial({ vertexColors: true })), gold = scope.own(new MeshLambertMaterial({ vertexColors: true, color: '#ffe08a', emissive: '#8a6200' })), flat = scope.own(new MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
   // The kitchen is a backdrop: in see-through glasses the chefs stand in the wearer's own room instead.
@@ -70,8 +70,9 @@ export function buildWorld(scope: ResourceScope, scene: Scene, kit: Kit, options
   // The spot is for everyone: a bright ring whose outer edge is the limit of the wearer's feet.
   const spot = new Mesh(merged(scope, [part(new RingGeometry(ARENA.ring - .05, ARENA.ring, 48), SUN), ...Array.from({ length: 12 }, (_, i) => part(new RingGeometry(ARENA.ring + .03, ARENA.ring + .08, 4, 1, i * Math.PI / 6, .2), CREAM))]), flat);
   spot.rotation.x = -Math.PI / 2; spot.position.y = .012; stage.add(spot);
-  const chefs = buildChefs(scope, kit, stage, lit, gold), avatar = buildAvatar(scope, kit), eyes = buildEyes(scope, kit); stage.add(avatar.group);
-  const air = spray(scope, kit.dot, 260), mess = spray(scope, kit.dot, 160, .07); mess.points.layers.set(XR_LAYERS.outside); stage.add(air.points, mess.points);
+  const chefs = buildChefs(scope, kit, stage, lit, gold, role !== 'phone'), avatar = role === 'wearer' ? null : buildAvatar(scope, kit), eyes = buildEyes(scope, kit);
+  if (avatar) stage.add(avatar.group);
+  const air = spray(scope, kit.dot, 260, .055 * (options.miniature ?? 1)), mess = spray(scope, kit.dot, 160, .07); mess.points.layers.set(XR_LAYERS.outside); stage.add(air.points, mess.points);
   // The big one: as many tiers as the room has charged, on its stand and then in the air.
   const cake = new Group(), tiers = [0, 1, 2, 3].map(() => new Mesh(kit.tiers.bakery[0], lit)); cake.add(...tiers); cake.visible = false; stage.add(cake);
   // The gadget in the wearer's hand. Through their own eyes the wok lid is only its rim: a shield they can still see the food through.
@@ -95,7 +96,7 @@ export function buildWorld(scope: ResourceScope, scene: Scene, kit: Kit, options
   /** A flight has been decided on this screen: burst, sound, and tell whoever is listening. `at` is where it was. */
   function land(result: Result, at: ArrayLike<number> | null) {
     // A punch this screen did not see coming (it stalled, or has only just opened) still sends the big one back, from in front of the spot.
-    const tint = SPLAT_TINT[result.kind], big = BIG_TINT[kitchen], where = at ?? (result.on !== undefined && result.on >= 0 ? chefs.face(result.on, a)?.toArray() ?? null : result.verdict === 'punch' ? [0, 1.4, -.5] : result.verdict === 'burn' ? avatar.head.toArray() : null);
+    const tint = SPLAT_TINT[result.kind], big = BIG_TINT[kitchen], where = at ?? (result.on !== undefined && result.on >= 0 ? chefs.face(result.on, a)?.toArray() ?? null : result.verdict === 'punch' ? [0, 1.4, -.5] : result.verdict === 'burn' ? avatar?.head.toArray() ?? [0, 1.6, 0] : null);
     if (where) switch (result.verdict) {
       case 'hit': case 'soak': mess.burst(where, tint, result.verdict === 'hit' ? 28 : 16, 1.7); if (result.g) air.burst(where, GOLD, 24, 2.6); break;
       case 'land': mess.burst(where, big[0], 70, 3); mess.burst(where, big[1], 50, 2.2); air.burst(where, big[0], 40, 3.4); break;
@@ -117,7 +118,7 @@ export function buildWorld(scope: ResourceScope, scene: Scene, kit: Kit, options
   }
 
   return {
-    stage, avatar, eyes, chefs,
+    stage, arena, avatar, eyes, chefs,
     /** Draw the wearer's own hands (false in see-through glasses, where the real ones are in view). */
     set hands(on: boolean) { handsOn = on; },
     /** Forget every flight and verdict, so the same ones can be shown again (a replay) or dropped (a new turn). */
@@ -127,11 +128,11 @@ export function buildWorld(scope: ResourceScope, scene: Scene, kit: Kit, options
       const wall = reviewing ? clock : performance.now(), live = view.phase === 'live';
       air.step(dt); mess.step(dt);
       if (view.turn !== turn) { turn = view.turn; clear(); }
-      if (view.base.wearer !== wearer) { wearer = view.base.wearer; const who = view.base.roster[wearer]; if (who) avatar.dye(who.color); }
-      kitchen = view.base.kitchen; if (drawn !== kitchen) { const geometry = kit.arena(kitchen); arena.visible = !!geometry; if (geometry) { arena.geometry = geometry; drawn = kitchen; } }
+      if (view.base.wearer !== wearer) { wearer = view.base.wearer; const who = view.base.roster[wearer]; if (who) avatar?.dye(who.color); }
+      kitchen = view.base.kitchen; if (!options.miniature && drawn !== kitchen) { const geometry = kit.arena(kitchen); arena.visible = !!geometry; if (geometry) { arena.geometry = geometry; drawn = kitchen; } }
       chefs.seat(view, wall);
       // The order card names the recipient. Nearby labels can cover the entire target on a phone.
-      for (const chef of chefs.chefs) chef.tag.visible = role !== 'phone' && view.phase !== 'finale' && view.phase !== 'done' && !replay;
+      for (const chef of chefs.chefs) if (chef.tag) chef.tag.visible = view.phase !== 'finale' && view.phase !== 'done' && !replay;
       // Only the glasses hear in the wearer's left and right: the TV stands wherever it stands in the room, so it plays everything in the middle.
       listener = pose && role === 'wearer' ? { p: pose.head.p, yaw: yawOf(pose.head.q) } : null;
       // The turn's own sounds: each phase and stage, the last seconds, the volley's roll and count, a shift called, the pump of the big one, a lesson learnt.
@@ -152,7 +153,7 @@ export function buildWorld(scope: ResourceScope, scene: Scene, kit: Kit, options
       chefs.update({ view, clock, wall, dt, shots: all, results: view.results, onWind: chef => play('wind', { pan: pan(chef.from.hand), gain: .7 }) });
       // A special in the hand sparkles, and so does anything golden: the wearer can see which chef to watch.
       for (const chef of chefs.chefs) if (dt > 0 && chef.flags && Math.random() < .35) air.burst([chef.from.hand[0], chef.from.hand[1] + .5, chef.from.hand[2]], chef.flags & FLAG.gold ? GOLD : SUN, 1, .9);
-      if (role !== 'wearer') avatar.update(pose, replay ? 1 : dt, view.stand, view.marks, replay?.until, { stuck: [view.stuck[0] > clock, view.stuck[1] > clock], fire: view.fire > clock });
+      avatar?.update(pose, replay ? 1 : dt, view.stand, view.marks, replay?.until, { stuck: [view.stuck[0] > clock, view.stuck[1] > clock], fire: view.fire > clock });
 
       // Flights: follow each launch record until this screen's clock reaches its verdict.
       for (const shot of view.shots) {

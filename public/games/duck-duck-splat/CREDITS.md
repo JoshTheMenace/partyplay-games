@@ -1,7 +1,6 @@
 # Duck Duck Splat: asset credits
 
-Everything in this folder was made for this game, in this repository. Nothing was downloaded and there is no third-party art,
-model, font or sound.
+The game uses Blender models and procedural animation. The [XR artwork notes](../XR-ART.md) document the catalog illustration.
 
 | File | What it is | How it was made |
 | --- | --- | --- |
@@ -17,7 +16,7 @@ blender -b --factory-startup --python-exit-code 1 --python packages/games/duck-d
 ```
 
 Made in code at run time (`packages/games/duck-duck-splat/src/render/kit.ts`): every food, the three gadgets and the tiers of
-the big one; the splat and dot textures; the name tags. The game's picture in the lobby and on the results
+the big one; the splat and dot textures; the name tags. The game's fallback picture
 (`src/art.tsx`) is SVG drawn by hand in code. All sound and music is synthesised from recipes in
 `src/audio.ts`; there are no audio files.
 

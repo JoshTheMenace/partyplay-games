@@ -4,13 +4,14 @@
  * clock, so every screen (and a replay) shows the same wind-up: item held at the chest when loaded, raised beside the hat
  * while aiming, a swing that always takes SWING_MS, a pie tin on the face when creamed. Four draws a chef and a name.
  */
-import { Color, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Sprite, SpriteMaterial, Vector3, type BufferGeometry } from 'three';
+import { Color, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, type Sprite, SpriteMaterial, Vector3, type BufferGeometry } from 'three';
+import { scopedSprite } from '../../../../party-3d/src/index';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { FLAG, KINDS, KITCHENS, KT, MAX_PEOPLE, SWING_MS, TH, place, placeAngles, type Kind, type Place, type Result, type Shot, type View } from '../model';
 import { dyed, nameTag, type Kit } from './kit';
 
 const SCALE = 1.22, DOWN = 2.85, READY = 1.05, WIND = -.35, clamp = (n: number) => Math.max(0, Math.min(1, n)), UP = new Vector3(0, 1, 0);
-export type Chef = { index: number; from: Place; group: Group; arm: Mesh; item: Mesh; mask: Mesh; tag: Sprite; theta: number; winding: boolean; since: number; flags: number };
+export type Chef = { index: number; from: Place; group: Group; arm: Mesh; item: Mesh; mask: Mesh; tag: Sprite | null; theta: number; winding: boolean; since: number; flags: number };
 export type ChefFrame = { view: View; clock: number; wall: number; dt: number; /** Every flight this screen knows of, launched or (in a replay) still to come. */ shots: readonly Shot[]; results: readonly Result[]; onWind?(chef: Chef): void };
 /** Where the kitchen's staff stand: two loose rows behind the counter, either side of the hearth, clear of the big one's path. */
 export function staffPlace(slot: number): { x: number; z: number; angle: number } {
@@ -18,8 +19,8 @@ export function staffPlace(slot: number): { x: number; z: number; angle: number 
   return { x: Math.sin(a) * r, z: -Math.cos(a) * r, angle };
 }
 
-export function buildChefs(scope: ResourceScope, kit: Kit, stage: Group, lit: MeshLambertMaterial, gold: MeshLambertMaterial) {
-  const chefs: Chef[] = [], bodies = new Map<string, [BufferGeometry, BufferGeometry]>(), tags = new Map<number, SpriteMaterial>(), root = new Group(), was = new Set<number>(); stage.add(root);
+export function buildChefs(scope: ResourceScope, kit: Kit, stage: Group, lit: MeshLambertMaterial, gold: MeshLambertMaterial, names: boolean) {
+  const chefs: Chef[] = [], bodies = new Map<string, [BufferGeometry, BufferGeometry]>(), tags = names ? new Map<number, SpriteMaterial>() : null, root = new Group(), was = new Set<number>(); stage.add(root);
   // The crowd: cloth takes each instance's colour, the rest is drawn as it is.
   const cloth = new InstancedMesh(kit.staff[0], lit, MAX_PEOPLE), rest = new InstancedMesh(kit.staff[1], lit, MAX_PEOPLE), crowd: number[] = [], pumps = new Map<number, [number, number]>(), m = new Matrix4(), q = new Quaternion(), at = new Vector3(), size = new Vector3(), shade = new Color();
   for (const mesh of [cloth, rest]) { mesh.count = 0; mesh.frustumCulled = false; stage.add(mesh); }
@@ -35,15 +36,16 @@ export function buildChefs(scope: ResourceScope, kit: Kit, stage: Group, lit: Me
       view.base.line.forEach((index, slot) => {
         const person = view.base.roster[index], from = place(angles[slot]); if (!person) return;
         const variant = index % kit.chefs.length, costume = `${variant}-${person.color}`;
-        let made = bodies.get(costume), tagPaint = tags.get(index);
+        let made = bodies.get(costume), tagPaint = tags?.get(index);
         if (!made) bodies.set(costume, made = [dyed(scope, kit.chefs[variant], person.color), dyed(scope, kit.arm, person.color)]);
-        if (!tagPaint) tags.set(index, tagPaint = scope.own(new SpriteMaterial({ map: nameTag(scope, person.name, person.color), fog: false, toneMapped: false })));
-        const group = new Group(), body = new Mesh(made[0], lit), arm = new Mesh(made[1], lit), item = new Mesh(kit.ammo.pie, lit), mask = new Mesh(kit.ammo.pie, lit), tag = new Sprite(tagPaint);
+        if (tags && !tagPaint) tags.set(index, tagPaint = scope.own(new SpriteMaterial({ map: nameTag(scope, person.name, person.color), fog: false, toneMapped: false })));
+        const group = new Group(), body = new Mesh(made[0], lit), arm = new Mesh(made[1], lit), item = new Mesh(kit.ammo.pie, lit), mask = new Mesh(kit.ammo.pie, lit), tag = tagPaint ? scopedSprite(scope, tagPaint) : null;
         // Half a step to their own left, so the throwing hand is over the spot the rules launch from.
         group.position.set(from.at[0] - from.right[0] * .25, 0, from.at[2] - from.right[2] * .25); group.rotation.order = 'YXZ'; group.rotation.y = -angles[slot] * Math.PI / 180;
         body.scale.setScalar(SCALE); arm.scale.setScalar(SCALE); arm.position.set(-.25 * SCALE, .74 * SCALE, 0); item.position.set(0, .5, .02); item.scale.setScalar(.85 / SCALE); arm.add(item);
-        mask.position.set(0, 1.02 * SCALE, .27 * SCALE); mask.rotation.x = -Math.PI / 2; mask.visible = false; tag.position.set(0, 2.12, 0); tag.scale.set(.62, .155, 1);
-        group.add(body, arm, mask, tag); root.add(group);
+        mask.position.set(0, 1.02 * SCALE, .27 * SCALE); mask.rotation.x = -Math.PI / 2; mask.visible = false;
+        group.add(body, arm, mask); root.add(group);
+        if (tag) { tag.position.set(0, 2.12, 0); tag.scale.set(.62, .155, 1); group.add(tag); }
         chefs.push({ index, from, group, arm, item, mask, tag, theta: DOWN, winding: false, since: was.size && !was.has(index) ? wall : -1e9, flags: 0 });
       });
       was.clear(); for (const index of view.base.line) was.add(index);

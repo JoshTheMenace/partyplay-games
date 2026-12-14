@@ -163,6 +163,9 @@ export function threatened(view: View, car: CarWire, palms?: XrPose['palms']) {
   return !!palms && [palms.left, palms.right].some((hand, i) => hand && !(view.limp & (1 << i)) && hand[1] < .32
     && Math.hypot(hand[0] - car[0] / 1000, hand[2] - car[1] / 1000) < radius);
 }
+/** A quick pinch can reach the server after release, with a new count but no active hand. */
+export const patHand = ({ selectHand, hands }: XrPose) => selectHand ?? (hands?.left && !hands.right ? 'left' : 'right');
+
 /** The same ray intersection for the wearer's cursor and the server. Keep the outer streets easy to target. */
 export function aimSpot({ o, d }: XrPose['ray']) {
   if (d[1] >= -.05 || o[1] < 0) return null;

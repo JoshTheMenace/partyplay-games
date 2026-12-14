@@ -1,9 +1,9 @@
 /** A turnable ink model. No second WebGL context, answer dictionary or extra network stream on the phone. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { ArcadeButton } from '../../../party-ui/src/index';
 import { frameSketch, lines, LiveLine, type Line } from './sketch';
 import { COLORS, type PublicView } from './types';
-import { nameOf } from './show';
+import { galleryProgress, nameOf, type finaleBeat } from './show';
 
 function draw(ctx: CanvasRenderingContext2D, strokes: Line[], width: number, height: number, angle: number, progress: number) {
   ctx.clearRect(0, 0, width, height);
@@ -57,23 +57,25 @@ function saveCard(strokes: Line[], angle: number, word: string, artist: string) 
   link.href = card.toDataURL(); link.download = 'thin-air.png'; link.click();
 }
 
-export function SketchView({ view, card }: { view: Drawing; card?: { word: string; artist: string } }) {
+export function SketchView({ view, card }: { view: Drawing; card?: { word: string; artist: string; replay?: number } }) {
   const canvas = useRef<HTMLCanvasElement>(null), drag = useRef<{ id: number; x: number; angle: number } | null>(null);
-  const [angle, setAngle] = useState(0), [progress, setProgress] = useState(1);
-  const [playing, play] = useState(false);
+  const [angle, setAngle] = useState(0), [manual, setProgress] = useState(1);
+  const [startAt, play] = useState<number | null>(null);
+  const progress = card?.replay ?? manual;
+  const hold = card?.replay === undefined ? undefined : () => setProgress(progress);
   const control = useRef({ angle: 0, progress: 1 });
   useEffect(() => {
-    if (!playing) return;
-    let last = performance.now(), frame = 0, at = control.current.progress % 1;
+    if (startAt === null) return;
+    let last = performance.now(), frame = 0, at = startAt;
     const run = (now: number) => {
       at = Math.min(1, at + Math.max(0, now - last) / 4200);
       last = now;
       setProgress(at);
-      if (at < 1) frame = requestAnimationFrame(run); else play(false);
+      if (at < 1) frame = requestAnimationFrame(run); else play(null);
     };
     frame = requestAnimationFrame(run);
     return () => cancelAnimationFrame(frame);
-  }, [playing]);
+  }, [startAt]);
   const data = useRef({ rev: -1, closed: [] as Line[], live: new LiveLine(), strokes: [] as Line[] });
   useEffect(() => {
     const el = canvas.current!, ctx = el.getContext('2d');
@@ -129,24 +131,36 @@ export function SketchView({ view, card }: { view: Drawing; card?: { word: strin
       {occupied && (!angle ? <span className="ta-drag-hint" aria-hidden="true">↔ Drag to turn</span> : <button type="button" className="ta-reset" onClick={() => turn(0)}>↺ Front</button>)}
     </div>
     {card && <div className="ta-print">
-      <button type="button" className="ta-play" onClick={() => play(!playing)}>{playing ? 'Pause' : progress === 1 ? 'Replay' : 'Play'}</button>
-      <input aria-label="Replay drawing" type="range" min="0" max="100" value={Math.round(progress * 100)} onChange={event => { play(false); setProgress(event.target.valueAsNumber / 100); }}/>
+      <button type="button" className="ta-play" onClick={() => play(startAt === null ? manual % 1 : null)}>{startAt !== null ? 'Pause' : manual === 1 ? 'Replay' : 'Play'}</button>
+      <input aria-label="Replay drawing" type="range" min="0" max="100" value={Math.round(progress * 100)}
+        onPointerDown={hold} onFocus={hold} onChange={event => { play(null); setProgress(event.target.valueAsNumber / 100); }}/>
       <ArcadeButton size="sm" tone="sky" onClick={() => saveCard(data.current.strokes, angle, card.word, card.artist)}>Save art</ArcadeButton>
     </div>}
   </div>;
 }
 
-export function Sketchbook({ view }: { view: PublicView }) {
-  const [page, setPage] = useState(0);
-  const gallery = view.gallery, item = gallery[page];
+export function Sketchbook({ view, beat }: { view: PublicView; beat?: ReturnType<typeof finaleBeat> }) {
+  const [chosen, setPage] = useState<number | null>(null);
+  const [reduced] = useState(() => typeof window === 'undefined' ? null : window.matchMedia?.('(prefers-reduced-motion: reduce)'));
+  const gallery = view.gallery;
+  const page = chosen ?? (!beat || beat.part === 'intro' ? 0 : beat.part === 'gallery' ? beat.item : gallery.length - 1);
+  const item = gallery[page];
   if (!item) return null;
   const artist = nameOf(view, item.by);
-  return <section className="ta-book" aria-label="Sketchbook">
+  // Claim the page before a drag, key press or tap can cross a change of drawing.
+  const auto = chosen === null ? beat : undefined;
+  const claim = auto ? (event: SyntheticEvent) => {
+    if ((event.target as Element).closest('button, input, canvas')) setPage(page);
+  } : undefined;
+  const replay = auto && !reduced?.matches ? galleryProgress(auto) : undefined;
+  return <section className="ta-book" aria-label="Sketchbook" onPointerDownCapture={claim} onFocusCapture={claim} onClickCapture={claim} onChangeCapture={claim}>
     <div className="ta-book-nav">
       {gallery.length > 1 && <button aria-label="Previous drawing" onClick={() => setPage((page + gallery.length - 1) % gallery.length)}>‹</button>}
       <p aria-live="polite"><b>{item.word}</b><span>{artist} · {page + 1} of {gallery.length}</span></p>
       {gallery.length > 1 && <button aria-label="Next drawing" onClick={() => setPage((page + 1) % gallery.length)}>›</button>}
     </div>
-    <SketchView key={page} view={{ rev: page, ink: item.ink, pen: null }} card={{ word: item.word, artist }}/>
+    <SketchView key={page} view={{ rev: page, ink: item.ink, pen: null }} card={{ word: item.word, artist, replay }}/>
+    {beat?.part === 'gallery' && <p className="ta-book-story"><b>{item.got ? `${item.got} of ${item.of} got it` : 'Nobody got it'}</b>
+      {item.best && <span>Best wrong guess · “{item.best}”</span>}</p>}
   </section>;
 }

@@ -2,6 +2,7 @@
 import { CREWS, KIND, KINDS, THINGS, deed, revealAt, revealLooks, scanLabels, type Happening, type RevealItem, type View } from './model';
 
 export type Mark = { slot: number; color: string; size?: number; pulse?: boolean };
+export const sealText = (count: number) => count < 0 ? 'Marked' : count ? `${count} left` : 'Clear';
 export const seatOf = (view: View, id: string | null | undefined) => view.roster.find(seat => seat.id === id);
 export const nameOf = (view: View, id: string | null | undefined) => seatOf(view, id)?.name ?? 'The house';
 export const wearerName = (view: View) => view.wearer === view.headsetId ? 'The detective' : nameOf(view, view.wearer);

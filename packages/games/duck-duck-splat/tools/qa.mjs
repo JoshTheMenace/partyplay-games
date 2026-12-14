@@ -47,6 +47,7 @@ export default {
   },
   async play(ctx) {
     const { tv, headset, phones, fps, base, code } = ctx, people = !phones.length ? 1 : phones.length + SETUP.extra.length; ctx.record(false);
+    let lastPhoto = '';
     const screens = [['tv', tv], ['glasses', headset], ...phones.map((phone, index) => [`phone${index + 1}`, phone.page])], PANES = { tv: 'tv', glasses: 'wearer', phone1: 'phone0', phone2: 'phone1' }, report = { mode: MODE, fps, people, checks: [], turns: [], shots: [], measured: {} };
     mkdirSync(OUT, { recursive: true }); for (const [name, page] of screens) { page.on('pageerror', error => console.log(`  PAGE ERROR on ${name}: ${(error.stack ?? error.message).slice(0, 900)}`)); page.on('console', said => { if (/socket closed/.test(said.text())) (report.socketsClosed ??= []).push(`${name}: ${said.text()}`); if (said.type() === 'error' || /context|WebGL|socket closed|clock answer/i.test(said.text())) console.log(`  CONSOLE on ${name}: ${said.text().slice(0, 400)}`); }); }
     const save = () => writeFileSync(`${OUT}/report.json`, JSON.stringify({ ...report, failed: report.checks.filter(item => !item.ok).map(item => item.name) }, null, 1));
@@ -161,6 +162,11 @@ export default {
         await ctx.tap(page, 'Play'); await tick(3); await ctx.tap(page, 'Scores'); await tick(2);
         check('Splat Cam returns to scores without moving the room', !await page.locator('.dds-camera').count() && last.phase === 'recap');
       }
+      if (MODE === 'loop' && label === 'turn2' && recap.clip) {
+        const page = phones[0].page;
+        await ctx.tap(page, 'Splat Cam'); await tick(3); await ctx.tap(page, 'Impact'); await tick(3);
+        lastPhoto = await page.locator('.dds-camera header span').innerText();
+      }
       const later = await until(`${label} tally card`, async now => now.phase !== 'recap' || /scored/.test(await said(tv, '.dds-tv-card')), 20); if (later.phase === 'recap') { await tick(fps); await shoot(`${label}-8-tally`); }
       const key = `${round}:${recap.turn}`, rows = did[key] ?? [];
       Object.assign(turn, { stand: recap.stand, turnSeconds: +((recap.now - live.phaseAt) / 1000).toFixed(1), tally: recap.tally, mostInTheAir: air[key] ?? 0, counters: lines[key]?.size ?? 0, kinds: [...(kinds[key] ?? [])], scores: Object.fromEntries(recap.names.map((name, index) => [name, recap.turnScores[index]]).filter(([, score]) => score)), did: Object.fromEntries(recap.names.map((name, index) => [name, rows[index]]).filter(([, row]) => row).map(([name, row]) => [name, `${row.throws} throws, ${row.orders} orders, ${row.taps} taps`])),
@@ -172,7 +178,39 @@ export default {
     const show = async (label, clips = true) => {
       const finale = await until(`${label}: the finale`, now => now.phase === 'finale' && !!now.show, 40), part = () => tv.evaluate(() => document.querySelector('.dds-tv')?.dataset.show ?? '');
       check(`${label}: the show has the evening's best moments and its awards`, (!clips || finale.show.clips > 0) && finale.show.awards.length > 0, `${finale.show.clips} clips; ${finale.show.awards.join(', ')}`);
-      for (const [name, wait] of [['title', 1.2], ['clip', 3.4], ['award', 1.5], ['scores', 1.5]]) { if (!finale.show.clips && (name === 'title' || name === 'clip')) continue; await until(`${label}: the show's ${name}`, async () => await part() === name, 120); await tick(Math.round(fps * wait)); await shoot(`${label}-show-${name}`); }
+      for (const [name, wait] of [['title', 1.2], ['clip', 3.4], ['award', 1.5], ['scores', 1.5]]) {
+        if (!finale.show.clips && (name === 'title' || name === 'clip')) continue;
+        await until(`${label}: the show's ${name}`, async () => await part() === name, 120);
+        await tick(Math.round(fps * wait));
+        if (name === 'title' && lastPhoto) {
+          const page = phones[0].page;
+          check('The last photo stays open when the show starts', lastPhoto === await page.locator('.dds-camera header span').innerText() &&
+            Number(await page.locator('.dds-camera input').inputValue()) === 2550);
+          if (finale.show.clips > 1) {
+            await ctx.tap(page, 'Next clip'); await tick(2);
+            check('Next clip now offers earlier turns', !!await ctx.rect(page, 'Pause'));
+          }
+          await ctx.tap(page, 'Back to show'); await tick(2);
+        }
+        await shoot(`${label}-show-${name}`);
+        const visor = await headset.evaluate(() => [window.__dds?.show, window.__dds?.miniature]);
+        const pages = await Promise.all(phones.map(({ page }) => page.evaluate(() => [
+          document.querySelector('.dds-phone')?.dataset.show, !!document.querySelector('.dds-highlight'), !!document.querySelector('.dds-card-final'),
+        ])));
+        const miniature = name === 'clip' || name === 'award';
+        check(`${label}: TV, glasses and phones all show ${name}`, visor[0] === name && visor[1] === miniature &&
+          pages.every(([part, highlight, scores]) => part === name && highlight === (name !== 'scores') && scores === (name === 'scores')), JSON.stringify({ visor, pages }));
+        if (MODE === 'loop' && name === 'clip') {
+          const page = phones[0].page;
+          await ctx.tap(page, 'Splat Cam'); await tick(3);
+          check('Splat Cam opens the exact moment you chose', !!await ctx.rect(page, 'Play'));
+          const held = await page.locator('.dds-camera input').inputValue(); await tick(fps);
+          check('The private camera can pause while the other phone follows the TV', held === await page.locator('.dds-camera input').inputValue() &&
+            await phones[1].page.locator('.dds-phone').getAttribute('data-show') === await part());
+          await ctx.tap(page, 'Back to show'); await tick(3);
+          check('Back to show catches up to the TV', !await page.locator('.dds-camera').count() && await page.locator('.dds-phone').getAttribute('data-show') === await part());
+        }
+      }
       return { ...finale, board: await said(tv, '.dds-tv-final') };
     };
     /** Everybody the lobby has un-readied readies again: pages with a real tap, socket seats with the same message. */

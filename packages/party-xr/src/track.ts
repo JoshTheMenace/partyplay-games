@@ -2,6 +2,13 @@
 import { SnapshotBuffer } from '../../party-runtime/src/metrics';
 import { mixPose, type XrPose } from './pose';
 
+/** Cut rather than fly through the scenery on a blink or a change of tracking space.
+ * A 1.5 m step between adjacent samples is larger than a normal head movement. */
+export function mirrorCut(a: XrPose | null, b: XrPose) {
+  if (!a || a.worn !== b.worn || a.mode !== b.mode) return true;
+  const from = a.head.p, to = b.head.p;
+  return Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) > 1.5;
+}
 export class PoseTrack {
   private buffer: SnapshotBuffer<XrPose>;
   private latest: XrPose | null = null;
@@ -10,6 +17,7 @@ export class PoseTrack {
   /** Push the pose from one snapshot with its server time. `null` (headset gone) clears the track. */
   push(serverTimeMs: number, pose: XrPose | null, arrivalMs?: number) {
     if (!pose) { this.latest = null; this.buffer.clear(); return; }
+    if (mirrorCut(this.latest, pose)) this.buffer.clear();
     this.latest = pose; this.buffer.push(serverTimeMs, pose, arrivalMs);
   }
   /** The pose to draw now, on the server clock: interpolated between snapshots, never extrapolated. */

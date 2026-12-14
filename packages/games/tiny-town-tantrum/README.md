@@ -31,6 +31,8 @@ npx vite --config packages/games/tiny-town-tantrum/dev/vite.config.mjs --host 12
 # http://127.0.0.1:4443/?view=tv&phones=32&auto=1&drive=1&extraCharge=1
 ```
 
+The [model credits](../../../public/games/tiny-town-tantrum/CREDITS.md) document the Blender assets. The catalog uses `cover.webp` from the [XR artwork](../../../public/games/XR-ART.md) collection.
+
 ## Verification and recording
 
 The Node suite exercises the real rules, all 96 starting-position and district combinations, the 32-phone room over sockets with maximum-length names, input acceptance, pause, replay, the scripted opening at 20/24/30 fps, headset cues and sight lines through the actual model kit. The browser scripts below use the shared Playwright launcher. Run one room at a time against your isolated server. The recorder starts its own stepped room on a separate port.

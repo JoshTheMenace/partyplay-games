@@ -2,7 +2,8 @@
 import type { CSSProperties } from 'react';
 import type { ResultsViewProps } from '../../../party-ui/src/index';
 import { Art } from './art';
-import { AMMO, AWARDS, CAKE, FLAG, KINDS, KITCHENS, LESSON_STEPS, PLAN, TH, WEARER, foodsOf, showAt, standings, winnerLine, type Kind, type Result, type Stage, type Tally, type Verdict, type View } from './model';
+import { AMMO, AWARDS, CAKE, FLAG, KINDS, KITCHENS, LESSON_STEPS, PLAN, TH, WEARER, foodsOf, readyCountdown, standings, winnerLine, type Clip, type Kind, type Result, type Stage, type Tally, type Verdict, type View } from './model';
+import { showMoment } from './replay';
 
 export const VERDICT_WORDS: Record<Verdict, [string, string]> = {
   hit: ['SPLAT!', '#ff5748'], soak: ['Soaked!', '#28c6e7'], land: ['BURIED!', '#ff8ac0'], shave: ['Close shave', '#78d955'], dodge: ['Dodged', '#78d955'], wide: ['Wide', '#a9b3e6'], out: ['Off the spot!', '#ff5748'],
@@ -36,6 +37,9 @@ export function feedLine(view: View, result: Pick<Result, 'verdict' | 'kind' | '
     default: return null;
   }
 }
+export function clipLine(view: View, clip: Clip) {
+  return feedLine({ ...view, base: { ...view.base, wearer: clip.wearer, kitchen: clip.kitchen } }, { ...clip.replay, thrower: 0, wearer: 0, ...(clip.replay.verdict === 'creamed' ? { on: clip.replay.by, by: WEARER } : {}) })?.text ?? KITCHENS[clip.kitchen].name;
+}
 export function TallyLine({ view }: { view: View }) {
   const tally: Tally = view.tally, parts: [number | string, string][] = [[tally.taken, tally.taken === 1 ? 'splat taken' : 'splats taken'], [tally.backs, 'sent back'], [tally.creamed, tally.creamed === 1 ? 'chef creamed' : 'chefs creamed'], [tally.shaves, tally.shaves === 1 ? 'close shave' : 'close shaves'], [`+${view.clean}`, 'still spotless']];
   return <><ul className="dds-tally">{parts.map(([count, label]) => <li key={label} data-zero={count === 0}><b className="kp-numeral">{count}</b>{label}</li>)}</ul>
@@ -66,13 +70,14 @@ export function Menu({ view }: { view: View }) {
 
 /** Over the TV's picture: the clock, who is wearing, the scores, the news, and a card for every phase that is not play. */
 export function TvHud({ view, nowMs, replaying }: { view: View; nowMs: number; replaying: boolean }) {
-  const { roster, wearer, order, line, next } = view.base, who = roster[wearer], seconds = Math.ceil(view.left / 1000), turnIndex = order.indexOf(wearer), after = roster[order[turnIndex + 1]], live = view.phase === 'live', name = who?.name ?? 'The wearer', kitchen = KITCHENS[view.base.kitchen], people = roster.filter(person => !person.bot && person.id !== view.base.headset).length;
+  const { roster, wearer, order, line, next } = view.base, who = roster[wearer], seconds = Math.ceil(view.left / 1000), turnIndex = order.indexOf(wearer), after = roster[view.nextWearer ?? -1], live = view.phase === 'live', name = who?.name ?? 'The wearer', kitchen = KITCHENS[view.base.kitchen], people = roster.filter(person => !person.bot && person.id !== view.base.headset).length;
   const feed = view.results.map(result => ({ result, line: feedLine(view, result) })).filter(item => item.line).slice(-3);
   const pop = live ? [...view.results].reverse().find(result => !result.l && nowMs - result.at < 1500 && nowMs >= result.at && !['wide', 'dodge', 'lost', 'void', 'shave'].includes(result.verdict)) : undefined;
   const volley = live && view.volleyAt ? Math.max(1, Math.ceil((view.volleyAt - nowMs) / 1000)) : 0, shift = live && view.shiftAt > nowMs ? Math.max(1, Math.ceil((view.shiftAt - nowMs) / 1000)) : 0, gadget = live && view.gadget[0] >= 0 && view.gadget[1] > nowMs ? KINDS[view.gadget[0]] as keyof typeof GADGET_WORDS : null;
   const special = live ? line.find(index => (view.th[index]?.[TH.flags] ?? 0) & FLAG.special) : undefined, golden = live ? line.find(index => (view.th[index]?.[TH.flags] ?? 0) & FLAG.gold) : undefined, lesson = live && view.stage === 'lesson' && view.lesson ? LESSON_STEPS[view.lesson[0]] : undefined;
   const coming = next.filter(index => !line.includes(index)).map(index => roster[index]?.name).filter(Boolean);
-  const show = view.phase === 'finale' || view.phase === 'done' ? showAt(view.base.show, view.phase === 'done' ? 1e9 : nowMs - view.phaseAt) : null, award = show?.part === 'award' ? view.base.show!.awards[show.index] : null, clip = show?.part === 'clip' ? view.base.show!.clips[show.index] : view.phase === 'recap' && replaying ? view.base.clip : null;
+  const show = showMoment(view, nowMs), award = show?.part === 'award' ? show.award : null;
+  const clip = show?.part === 'clip' ? show.clip : view.phase === 'recap' && replaying ? view.base.clip : null;
   const call = !live ? null
     : view.stage === 'cake' ? <p className="dds-tv-call" data-tone="pink"><b>THE BIG ONE!</b> Watch the cue, {name}!</p>
     : view.stage === 'charge' ? <div className="dds-tv-call" data-tone="pink"><b>{kitchen.big.toUpperCase()}</b> Everybody tap your phone!<CakeMeter view={view}/></div>
@@ -94,12 +99,12 @@ export function TvHud({ view, nowMs, replaying }: { view: View; nowMs: number; r
     {pop && <p key={pop.id} className="dds-tv-pop" style={{ color: VERDICT_WORDS[pop.verdict][1] }}>{VERDICT_WORDS[pop.verdict][0]}</p>}
     {call}
     {view.phase === 'handoff' && who && <section className="dds-tv-card dds-tv-low"><p className="kp-eyebrow">Next in the glasses · {kitchen.name}</p><h1>{who.name}, you’re up!</h1>
-      <p>Put the glasses on and stand where you can swing both arms without touching anything. Your feet stay on the spot all turn.{view.skipAt > 0 && ' Not keen? Tap Skip my turn on your phone.'}</p><Menu view={view}/></section>}
-    {view.phase === 'ready' && who && <section className="dds-tv-card dds-tv-low"><p className="kp-eyebrow">{who.name} is in the glasses · {kitchen.name}</p>
-      <h1>{view.calib ? view.calib[2] ? view.calib[2] > 0 ? 'Swat measured!' : 'Not enough swats: nothing changed' : `Swat the pies: ${view.calib[0]} of ${view.calib[1]}` : 'Feet on the spot. Pinch to start.'}</h1>
-      <p>{who.name}: lean, duck, swat and wipe. Never step. {people > 1 ? 'Everyone else: you are the chefs. Drag on your phone to aim and let go to throw.' : 'Computer chefs do the throwing.'}</p><Menu view={view}/></section>}
+      <p>{view.base.gentle ? 'Sit or stand with room for both hands. Slow food, no ducking.' : 'Put the glasses on and stand where you can swing both arms without touching anything. Your feet stay on the spot all turn.'}{view.skipAt > 0 && ' Not keen? Tap Skip my turn on your phone.'}</p><Menu view={view}/></section>}
+    {view.phase === 'ready' && who && <section className="dds-tv-card dds-tv-low"><p className="kp-eyebrow">{who.name} is in the glasses · {kitchen.name}{readyCountdown(view, nowMs)}</p>
+      <h1>{view.calib ? view.calib[2] ? view.calib[2] > 0 ? 'Swat measured!' : 'Not enough swats: nothing changed' : `Swat the pies: ${view.calib[0]} of ${view.calib[1]}` : view.base.gentle ? 'Sitting is fine. Pinch to start.' : 'Feet on the spot. Pinch to start.'}</h1>
+      <p>{who.name}, {view.base.gentle ? 'lean, swat and wipe.' : 'lean, duck, swat and wipe. Never step.'} {people > 1 ? people - 1 > line.length ? 'At the counter, drag and release to throw. In the kitchen, tap a dish to send it.' : 'Chefs, drag to aim and release to throw.' : 'Computer chefs do the throwing.'}</p><Menu view={view}/></section>}
     {view.phase === 'paused' && <section className="dds-tv-card dds-tv-low"><p className="kp-eyebrow">Paused</p><h1>Glasses off.</h1><p>The clock is stopped and everything in the air has fizzled. Put them back on to carry on.</p></section>}
-    {clip && <p className="dds-tv-replay"><b>{show ? `Best of the night ${show.part === 'clip' ? show.index + 1 : ''}` : 'Replay'}</b>{feedLine({ ...view, base: { ...view.base, wearer: clip.wearer, kitchen: clip.kitchen } }, { ...clip.replay, thrower: 0, wearer: 0, ...(clip.replay.verdict === 'creamed' ? { on: clip.replay.by, by: WEARER } : {}) })?.text}</p>}
+    {clip && <p className="dds-tv-replay"><b>{show ? `Best of the night ${show.part === 'clip' ? show.index + 1 : ''}` : 'Replay'}</b>{clipLine(view, clip)}</p>}
     {view.phase === 'recap' && who && !replaying && <section className="dds-tv-card"><p className="kp-eyebrow">Time!</p><h1>{who.name} scored {view.turnScores[wearer]}</h1><TallyLine view={view}/><p>{after ? `Hand the glasses to ${after.name}.` : 'That was the last turn.'}</p></section>}
     {show?.part === 'title' && <section className="dds-tv-card dds-tv-title"><Art/><p className="kp-eyebrow">Duck Duck Splat</p><h1>The night’s best splats</h1></section>}
     {award && <section key={award.id} className="dds-tv-card dds-tv-award"><p className="kp-eyebrow">Award {show!.part === 'award' ? show!.index + 1 : ''} of {view.base.show!.awards.length}</p><h1>{AWARDS[award.id].title}</h1><h2><i style={{ background: roster[award.who]?.color }}/>{roster[award.who]?.name}</h2><p>{AWARDS[award.id].line(award.count)}</p></section>}

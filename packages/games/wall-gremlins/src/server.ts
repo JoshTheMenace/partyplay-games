@@ -1,5 +1,5 @@
 import type { GameRules } from '../../../party-contract/src/index';
-import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrRemainingMs, xrTurnOrder, xrWearer, type XrPose, type XrTurnConfig, type XrTurnEvent, type XrTurns } from '../../../party-xr/src/index';
+import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrNextWearer, xrRemainingMs, xrTurnOrder, xrWearer, type XrPose, type XrTurnConfig, type XrTurnEvent, type XrTurns } from '../../../party-xr/src/index';
 import { steerBug, think } from './bot';
 import { FLINCH, calibrated, flinchScore, headPeaks, headSample, remember, type HeadPeaks, type HeadSample } from './flinch';
 import { COGS, headingTo, random, type House } from './house';
@@ -11,13 +11,13 @@ type LiveGremlin = Omit<Gremlin, 'energy' | 'wind'> & { energy: number; members:
 type LiveBug = Bug & { caught: boolean };
 type OpenFlinch = { id: number; by: string; paw: string; scare: ScareKind; at: number; dark: boolean };
 type LiveCal = Calibration & { samples: HeadSample[]; from: number; look: HeadPeaks | null; jumps: number[] };
-/** What a room keeps between platform rounds: who has worn the glasses, who knows the ropes, the owner's numbers. */
-type Memory = { wore: Map<string, number>; taught: Set<string>; seasoned: Set<string>; gentle: Set<string>; charm: Map<string, Charm>; tuning: Partial<Tuning>; seen: string; house: number };
+/** What a room keeps between platform rounds: time with the paw, who has worn the glasses, who knows the ropes, the owner's numbers. */
+type Memory = { drove: Map<string, number>; wore: Map<string, number>; taught: Set<string>; seasoned: Set<string>; gentle: Set<string>; charm: Map<string, Charm>; tuning: Partial<Tuning>; seen: string; house: number };
 type Tally = { best: { wearer: string; by: string; score: number; scare: ScareKind } | null; bonked: Map<string, number>; snatched: Map<string, number>; glove: Map<string, number> };
 export type State = {
   seed: number; random(): number; settings: Settings; headsetId: string; solo: boolean; memory: Memory; tuning: Tuning; rev: number; sawAr: boolean;
   people: { id: string; name: string; color: string; connected: boolean }[]; packs: Map<string, number>;
-  turns: XrTurns; config: XrTurnConfig; pose: XrPose | null; head: HeadSample[]; waitSince: number; gentle: boolean; rookie: boolean; charm: Charm | null;
+  turns: XrTurns; config: XrTurnConfig; clock: number; pose: XrPose | null; head: HeadSample[]; waitSince: number; gentle: boolean; rookie: boolean; charm: Charm | null;
   house: House; machines: number[]; moved: number[]; movedFrom: number[]; leverReadyAt: number[];
   cogs: number[]; wearer: View['wearer']; traps: Trap[]; bugs: LiveBug[]; gremlins: LiveGremlin[]; nextId: number;
   darkUntil: number; darkReadyAt: number; awake: boolean; openAt: number; grab: View['grab']; snatches: number; snatchReadyAt: number;
@@ -30,7 +30,7 @@ const ROOMS = new Map<string, Memory>();
 /** For tests: a room that has never played. */
 export const forgetRooms = () => ROOMS.clear();
 function remembered(roomId: string): Memory {
-  const memory = ROOMS.get(roomId) ?? { wore: new Map(), taught: new Set(), seasoned: new Set(), gentle: new Set(), charm: new Map(), tuning: {}, seen: '{}', house: -1 };
+  const memory = ROOMS.get(roomId) ?? { drove: new Map(), wore: new Map(), taught: new Set(), seasoned: new Set(), gentle: new Set(), charm: new Map(), tuning: {}, seen: '{}', house: -1 };
   ROOMS.delete(roomId); ROOMS.set(roomId, memory); if (ROOMS.size > 200) ROOMS.delete(ROOMS.keys().next().value!);
   return memory;
 }
@@ -62,7 +62,8 @@ function hit(state: State, by: string, points: number, nowMs: number) {
 /** Who wears the glasses this evening: the people who have worn them least, in a seeded order. */
 function wearingOrder(state: Pick<State, 'people' | 'memory' | 'settings' | 'solo' | 'headsetId'>, seed: number) {
   if (state.solo) return [state.headsetId];
-  return xrTurnOrder(state.people.map(person => person.id), seed).map((id, at) => ({ id, at })).sort((a, b) => (state.memory.wore.get(a.id) ?? 0) - (state.memory.wore.get(b.id) ?? 0) || a.at - b.at).slice(0, state.settings.wearers).map(item => item.id);
+  const present = state.people.filter(person => person.connected);
+  return xrTurnOrder((present.length ? present : state.people).map(person => person.id), seed).map((id, at) => ({ id, at })).sort((a, b) => (state.memory.wore.get(a.id) ?? 0) - (state.memory.wore.get(b.id) ?? 0) || a.at - b.at).slice(0, state.settings.wearers).map(item => item.id);
 }
 
 /** A fresh house and a fresh pack of gremlins for whoever wears the glasses next. */
@@ -83,6 +84,8 @@ function beginTurn(state: State, nowMs: number) {
   state.lesson = memory.taught.has(wearer) ? null : { step: 0, vent: house.vents.findIndex(vent => vent.room === start), node: here.reduce((best, item) => Math.hypot(item.node.x - house.nodes[house.start].x, item.node.z - house.nodes[house.start].z) > Math.hypot(best.node.x - house.nodes[house.start].x, best.node.z - house.nodes[house.start].z) ? item : best).at, trap: -1, doneAt: 0 };
   // One gremlin each while they fit in the walls; a bigger room is dealt into packs that share one.
   const shuffled = xrTurnOrder(humans.map(person => person.id), state.seed + state.turns.turn * 31), packed = humans.length > MAX_GREMLINS;
+  // Deal the paw to the least-played drivers first. Short escapes and replays keep the same queue.
+  if (packed) shuffled.sort((a, b) => (memory.drove.get(a) ?? 0) - (memory.drove.get(b) ?? 0));
   const cast: { id: string; name: string; color: string; bot: boolean; members: string[] }[] = packed
     ? PACK_NAMES.slice(0, MAX_GREMLINS).map(([name, color], at) => ({ id: `pack-${at + 1}`, name, color, bot: false, members: shuffled.filter((_, order) => order % MAX_GREMLINS === at) }))
     : [...humans.map(person => ({ id: person.id, name: person.name, color: person.color, bot: false, members: [person.id] })), ...(state.settings.bots === 'auto' ? computerPlayers(computerFill(humans.length, 2)) : []).map(bot => ({ id: bot.id, name: bot.name, color: bot.color, bot: true, members: [bot.id] }))];
@@ -91,7 +94,24 @@ function beginTurn(state: State, nowMs: number) {
   state.gremlins = cast.map((gremlin, at) => { const vent = homes[(at * 5 + state.turns.turn * 3) % homes.length]; return { ...gremlin, size: gremlin.members.length, paw: gremlin.members[0], pawUntil: 0, windAt: {}, scouts: new Map(), energy: Math.max(TUNING.energyStartMin, Math.min(TUNING.energyStart, TUNING.startShare / cast.length)), points: 0, total: packed ? 0 : state.mischief.get(gremlin.id) ?? 0, vent, from: vent, leftAt: 0, arriveAt: 0, dazedUntil: 0, safeUntil: 0, peekUntil: 0, rattleUntil: 0, nextBotAt: Infinity, bugReadyAt: 0, pounceReadyAt: 0, rattleReadyAt: 0 }; });
   state.packs = new Map(state.gremlins.flatMap((gremlin, at) => gremlin.members.map(member => [member, at] as [string, number]))); state.rev++;
 }
+function nextPaw(members: string[], paw: string, here: (id: string) => boolean) {
+  const index = members.indexOf(paw);
+  for (let step = 1; step < members.length; step++) {
+    const id = members[(index + step) % members.length];
+    if (here(id)) return id;
+  }
+}
 const pawMs = (state: State, gremlin: LiveGremlin) => Math.max(TUNING.pawMinMs, Math.min(TUNING.pawMaxMs, state.config.turnMs / gremlin.size));
+// All screens count down to the same deadline. A solo learner can practise as long as they like.
+function autoStartAt({ turns, cal, lesson, waitSince, solo }: State) {
+  if (turns.phase !== 'ready' || cal) return null;
+  const since = Math.max(turns.phaseAt, waitSince);
+  if (!lesson) return since + XR_TURN_DEFAULTS.readyMs;
+  const limit = solo ? null : since + 90000;
+  if (lesson.step < 3) return limit;
+  const chosenBy = Math.max(lesson.doneAt, since) + TUNING.lessonGoMs;
+  return limit === null ? chosenBy : Math.min(limit, chosenBy);
+}
 /** The clock starts: the lesson's props are cleared away and the gremlins wake. */
 function launch(state: State, nowMs: number, charm?: Charm) {
   const wearer = xrWearer(state.turns)!; if (!startXrTurn(state.turns, nowMs, state.config)) return false;
@@ -136,11 +156,30 @@ function awards(state: State): Award[] {
 }
 function react(state: State, events: readonly (XrTurnEvent | 'finale' | 'next')[], nowMs: number) {
   for (const event of events) {
+    // The grace period was already added to endsAt, so do not award it twice.
+    if (event === 'pause') state.turns.remainingMs = state.turns.endsAt - nowMs;
     if (event === 'timeout' || event === 'abandon') endTurn(state, false, nowMs, state.config.turnMs, 0);
     if (event === 'next') beginTurn(state, nowMs);
     if (event === 'finale') { state.recap = null; state.traps = []; state.bugs = []; state.sprung = null; state.lesson = null; state.cal = null; state.awards = awards(state); state.rev++; }
     if (event === 'done') state.complete = true;
   }
+}
+/** Keep the room clock for all screens. A tracking loss must not finish a pocket theft,
+ * expire a shortcut or pass the paw. Move every active deadline by the same amount. */
+function holdHouse(state: State, delay: number) {
+  const later = (t: number) => t ? t + delay : 0;
+  if (state.turns.phase === 'live') state.turns.endsAt += delay;
+  for (const key of ['darkUntil', 'darkReadyAt', 'openAt', 'snatchReadyAt'] as const) state[key] = later(state[key]);
+  for (const key of ['hopAt', 'hopReadyAt', 'bonkReadyAt', 'tiedUntil', 'gooUntil'] as const) state.wearer[key] = later(state.wearer[key]);
+  for (const g of state.gremlins) {
+    for (const key of ['pawUntil', 'leftAt', 'arriveAt', 'dazedUntil', 'safeUntil', 'peekUntil', 'rattleUntil', 'rattleReadyAt', 'nextBotAt', 'pounceReadyAt', 'bugReadyAt'] as const) g[key] = later(g[key]);
+    for (const scout of g.scouts.values()) scout.at += delay;
+    for (const id of Object.keys(g.windAt)) g.windAt[id] += delay;
+  }
+  for (const bug of state.bugs) { bug.until += delay; bug.flippedAt = later(bug.flippedAt); }
+  if (state.grab) { state.grab.at += delay; state.grab.until += delay; }
+  if (state.lastHit) state.lastHit.at += delay;
+  state.moved = state.moved.map(later); state.leverReadyAt = state.leverReadyAt.map(later);
 }
 /** Something jumps out: it goes on stage and the flinch meter opens. */
 function scare(state: State, kind: ScareKind, by: string, node: number, vent: number, nowMs: number) {
@@ -416,7 +455,7 @@ export const rules: GameRules<State, Held, Action, Settings, View, null> = {
     // The host's numbers win when the host has just changed them; otherwise the room keeps what the glasses last set.
     if (host !== memory.seen) { Object.assign(memory.tuning, settings.tuning); memory.seen = host; }
     const state = { seed: ctx.seed >>> 0, random: random(ctx.seed ^ 0x51ed27), settings, headsetId: headset.id, solo, memory, tuning: { ...DEFAULT_TUNING, ...memory.tuning }, rev: 0, sawAr: false, people: people.map(person => ({ id: person.id, name: person.name, color: person.color, connected: true })),
-      config: { ...XR_TURN_DEFAULTS, turnMs: settings.seconds * 1000, recapMs: 9000, finaleMs: 60000, readyMs: 0 }, pose: null, head: [], cogs: [], machines: [], gremlins: [], nextId: 1, results: new Map(), mischief: new Map(), tally: { best: null, bonked: new Map(), snatched: new Map(), glove: new Map() }, awards: [], complete: false } as unknown as State;
+      clock: ctx.nowMs, config: { ...XR_TURN_DEFAULTS, turnMs: settings.seconds * 1000, recapMs: 9000, finaleMs: 60000, readyMs: 0 }, pose: null, head: [], cogs: [], machines: [], gremlins: [], nextId: 1, results: new Map(), mischief: new Map(), tally: { best: null, bonked: new Map(), snatched: new Map(), glove: new Map() }, awards: [], complete: false } as unknown as State;
     state.turns = createXrTurns(wearingOrder(state, ctx.seed), ctx.nowMs); beginTurn(state, ctx.nowMs); return state;
   },
   applyAction(state, playerId, action, nowMs) {
@@ -451,10 +490,11 @@ export const rules: GameRules<State, Held, Action, Settings, View, null> = {
       if (state.solo) fail('There is nobody to pass them to.');
       // Anybody may move things along once the room has waited long enough, or if the person who is up has gone.
       if (!theirs && nowMs - state.waitSince < TUNING.idleMs && state.people.find(item => item.id === wearer)?.connected) fail('Only the person who is up can pass the glasses on.');
-      const moved = skipXrTurn(turns, nowMs) ?? fail('The turn has already started.'); bump(state.memory.wore, wearer!); react(state, [moved], nowMs); return;
+      const moved = skipXrTurn(turns, nowMs, id => state.solo || !!state.people.find(person => person.id === id)?.connected) ?? fail('The turn has already started.'); bump(state.memory.wore, wearer!); react(state, [moved], nowMs); return;
     }
     if (phase === 'ready' && glasses && (action.k === 'hop' || action.k === 'bonk') && !state.cal) { practise(state, action, nowMs); return; }
     if (phase !== 'live') fail(phase === 'paused' ? 'Paused until the glasses are back on.' : 'Wait for the turn to start.');
+    if (!state.pose?.worn) fail('Paused until the glasses are back on.');
     if (action.k === 'play' || action.k === 'go' || action.k === 'signal' || action.k === 'wind') {
       const gremlin = state.gremlins[state.packs.get(playerId) ?? -1];
       if (glasses || playerId === wearer || !gremlin) fail('The wearer cannot play gremlin.');
@@ -483,7 +523,16 @@ export const rules: GameRules<State, Held, Action, Settings, View, null> = {
   },
   tick(state, inputs, dt, nowMs) {
     const raw = inputs.get(state.headsetId), turns = state.turns; state.pose = Array.isArray(raw) ? unpackPose(raw) : null;
-    if (state.pose) { remember(state.head, headSample(nowMs, state.pose)); if (state.pose.mode === 'ar') state.sawAr = true; }
+    if (turns.phase === 'paused' || turns.phase === 'live' && turns.lostSince !== null) {
+      holdHouse(state, nowMs - state.clock);
+      dt = 0;
+    }
+    state.clock = nowMs;
+    if (state.pose?.worn) { remember(state.head, headSample(nowMs, state.pose)); if (state.pose.mode === 'ar') state.sawAr = true; }
+    else if (turns.phase === 'live') {
+      // Removing the glasses or losing tracking is not a flinch. Never replay a scare on re-entry.
+      state.head.length = 0; state.flinches.length = 0; state.sprung = null;
+    }
     // A closed flinch window becomes points for the gremlin behind the scare, and a replay for the TV.
     for (const flinch of state.flinches.filter(item => nowMs > item.at + FLINCH.toMs)) {
       const score = flinchScore(state.head, flinch.at, state.tuning), points = Math.round(score / 10 * (flinch.dark ? TUNING.darkBonus : 1)), from = state.head.find(sample => sample.t >= flinch.at - 250), wearer = xrWearer(turns) ?? '';
@@ -499,11 +548,11 @@ export const rules: GameRules<State, Held, Action, Settings, View, null> = {
     react(state, stepXrTurns(turns, nowMs, state.pose && { worn: state.pose.worn, selects: turns.phase === 'ready' && turns.selects !== null ? turns.selects : state.pose.selects }, state.config, id => state.solo || !!state.people.find(person => person.id === id)?.connected), nowMs);
     if (state.sprung && nowMs - state.sprung.at > TUNING.scareShowMs) state.sprung = null;
     if (state.cal && (turns.phase === 'handoff' || turns.phase === 'ready')) runCalibration(state, nowMs); else state.cal = null;
-    // Nobody has to find the button: a taught wearer is off after half a minute, a lesson a little after its last step.
-    if (turns.phase === 'ready' && !state.cal) { const held = Math.max(turns.phaseAt, state.waitSince), since = nowMs - held, lesson = state.lesson; if (lesson ? lesson.step === 3 && nowMs - Math.max(lesson.doneAt, held) >= TUNING.lessonGoMs || since >= 90000 : since >= 30000) launch(state, nowMs); }
+    const deadline = autoStartAt(state);
+    if (deadline !== null && nowMs >= deadline && state.pose?.worn) launch(state, nowMs);
     // Somebody whose phone has gone and who has not picked the glasses up is not coming: the room moves on without being asked.
-    const up = xrWearer(turns); if (turns.phase === 'handoff' && !state.solo && up && nowMs - Math.max(turns.phaseAt, state.waitSince) >= TUNING.goneMs && !state.people.find(person => person.id === up)?.connected) { const moved = skipXrTurn(turns, nowMs); if (moved) { bump(state.memory.wore, up); react(state, [moved], nowMs); } }
-    if (turns.phase !== 'live') return;
+    const up = xrWearer(turns); if (turns.phase === 'handoff' && !state.solo && up && nowMs - Math.max(turns.phaseAt, state.waitSince) >= TUNING.goneMs && !state.people.find(person => person.id === up)?.connected) { const moved = skipXrTurn(turns, nowMs, id => state.solo || !!state.people.find(person => person.id === id)?.connected); if (moved) { bump(state.memory.wore, up); react(state, [moved], nowMs); } }
+    if (turns.phase !== 'live' || !state.pose?.worn) return;
     // Out: the Great Door has finished opening.
     if (state.openAt && nowMs >= state.openAt + TUNING.openMs) { const remaining = xrRemainingMs(turns, nowMs, state.config); if (finishXrTurn(turns, nowMs)) endTurn(state, true, nowMs, state.config.turnMs - remaining, remaining); return; }
     if (state.grab) runGrab(state, dt, nowMs);
@@ -513,10 +562,10 @@ export const rules: GameRules<State, Held, Action, Settings, View, null> = {
       if (gremlin.size > 1) {
         // The paw goes round the pack, past anyone whose phone has gone, and never while its holder is driving a bug.
         if ((nowMs >= gremlin.pawUntil && !state.bugs.some(bug => bug.by === gremlin.id) || !here(gremlin.paw)) && gremlin.members.some(here)) {
-          let next = gremlin.members.indexOf(gremlin.paw); do next = (next + 1) % gremlin.size; while (!here(gremlin.members[next]));
-          gremlin.scouts.clear(); gremlin.paw = gremlin.members[next]; gremlin.pawUntil = nowMs + pawMs(state, gremlin);
+          gremlin.scouts.clear(); gremlin.paw = nextPaw(gremlin.members, gremlin.paw, here) ?? gremlin.paw; gremlin.pawUntil = nowMs + pawMs(state, gremlin);
         }
       }
+      if (!gremlin.bot && here(gremlin.paw)) bump(state.memory.drove, gremlin.paw, dt);
       const winding = gremlin.members.filter(member => member !== gremlin.paw && nowMs - (gremlin.windAt[member] ?? -Infinity) < TUNING.windMs).length / Math.max(1, gremlin.size - 1);
       gremlin.energy = Math.min(TUNING.energyMax, gremlin.energy + dt * 1000 / refill * (gremlin.size > 1 ? TUNING.windBase + TUNING.windBoost * winding : 1));
       if (!gremlin.bot || nowMs < gremlin.nextBotAt) continue;
@@ -533,19 +582,22 @@ export const rules: GameRules<State, Held, Action, Settings, View, null> = {
   },
   publicView(state, ctx) {
     const wearer = xrWearer(state.turns), turns = state.turns, nowMs = ctx.nowMs;
+    const next = state.recap && xrNextWearer(turns, id => state.people.some(person => person.id === id && person.connected));
     return {
       rev: state.rev, headsetId: state.headsetId, pose: state.pose && packPose(state.pose),
-      turn: { id: turns.turn, phase: turns.phase, phaseAt: turns.phaseAt, wearer, wearerName: who(state, wearer).name, remainingMs: Math.round(xrRemainingMs(turns, nowMs, state.config)), totalMs: state.config.turnMs, index: Math.min(turns.index, turns.order.length - 1), count: turns.order.length, house: state.house.index, gentle: state.gentle, rookie: state.rookie, charm: state.charm },
+      turn: { id: turns.turn, phase: turns.phase, phaseAt: turns.phaseAt, autoStartAt: autoStartAt(state), wearer, wearerName: who(state, wearer).name, remainingMs: Math.round(xrRemainingMs(turns, nowMs, state.config)), totalMs: state.config.turnMs, index: Math.min(turns.index, turns.order.length - 1), count: turns.order.length, house: state.house.index, gentle: state.gentle, rookie: state.rookie, charm: state.charm },
       people: state.people.map(({ id, name, color }) => ({ id, name, color, pack: id === wearer ? -1 : state.packs.get(id) ?? -1 })),
       gremlins: state.gremlins.map(({ nextBotAt: _next, bugReadyAt: _bug, pounceReadyAt: _pounce, members, scouts, windAt, energy, ...gremlin }) => {
         const signal = routePick(scouts, nowMs);
-        return { ...gremlin, ...(signal ? { signal } : {}), energy: Math.floor(energy * 10), wind: members.filter(member => member !== gremlin.paw && nowMs - (windAt[member] ?? -Infinity) < TUNING.windMs).length / Math.max(1, gremlin.size - 1) };
+        const imminent = gremlin.size > 1 && turns.phase === 'live' && gremlin.pawUntil < turns.endsAt && gremlin.pawUntil - nowMs <= 5000 && !state.bugs.some(bug => bug.by === gremlin.id);
+        const next = imminent && nextPaw(members, gremlin.paw, id => !!state.people.find(person => person.id === id)?.connected);
+        return { ...gremlin, ...(next ? { nextPaw: next } : {}), ...(signal ? { signal } : {}), energy: Math.floor(energy * 10), wind: members.filter(member => member !== gremlin.paw && nowMs - (windAt[member] ?? -Infinity) < TUNING.windMs).length / Math.max(1, gremlin.size - 1) };
       }),
       machines: [...state.machines], moved: [...state.moved], movedFrom: [...state.movedFrom], cogs: [...state.cogs], wearer: { ...state.wearer },
       traps: state.traps.map(trap => ({ ...trap })), bugs: state.bugs.map(({ caught: _caught, ...bug }) => ({ ...bug, x: Math.round(bug.x * 100) / 100, z: Math.round(bug.z * 100) / 100, yaw: Math.round(bug.yaw * 100) / 100 })),
       darkUntil: state.darkUntil, darkReadyAt: state.darkReadyAt, awake: state.awake, openAt: state.openAt, sprung: state.sprung && { ...state.sprung }, grab: state.grab && { ...state.grab, seen: Math.round(state.grab.seen) }, flinch: state.flinch && { ...state.flinch }, bonk: state.bonk && { ...state.bonk },
       lesson: state.lesson && { ...state.lesson }, cal: state.cal && { step: state.cal.step, n: state.cal.n, until: Math.round(state.cal.until), result: state.cal.result }, events: state.events.map(event => ({ ...event })),
-      recap: state.recap && { ...state.recap }, standings: standings(state), awards: state.awards, hush: state.settings.tvMap === 'off' || state.settings.tvMap === 'auto' && state.sawAr,
+      recap: state.recap && { ...state.recap, ...(next ? { next } : {}) }, standings: standings(state), awards: state.awards, hush: state.settings.tvMap === 'off' || state.settings.tvMap === 'auto' && state.sawAr,
       settings: { scares: state.settings.scares, comfort: state.settings.comfort }, tuning: state.tuning,
     };
   },

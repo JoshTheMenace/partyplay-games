@@ -26,8 +26,10 @@ export function splitXrSeats<P extends Seated>(players: readonly P[]): { headset
   return { headset: players.find(isHeadsetSeat) ?? null, people: players.filter(player => !isHeadsetSeat(player)) };
 }
 /** Keep the start instructions useful after a disconnect or when the room has no free device slots. */
-export function headsetWait(players: (Seated & { name: string; connected: boolean; ready: boolean })[]) {
+export function headsetWait(players: (Seated & { name: string; connected: boolean; ready: boolean; standby?: true })[]) {
   const seat = players.find(isHeadsetSeat);
+  const spare = players.find(player => player.standby && player.connected);
+  if (!seat && spare && players.length < MAX_ROOM_PLAYERS) return `Choose the glasses seat on ${spare.name} or another device.`;
   if (!seat) return players.length >= MAX_ROOM_PLAYERS
     ? 'Room full. Choose the glasses seat on a joined device, or disconnect a phone and remove its seat here.'
     : 'Join on the glasses or a spare screen and choose the glasses seat.';

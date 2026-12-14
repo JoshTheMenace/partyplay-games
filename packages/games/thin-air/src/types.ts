@@ -1,4 +1,5 @@
 /** Wire and view types shared by the rules and the screens. No answers live here. */
+import { MAX_ROOM_PLAYERS } from '../../../party-contract/src/index';
 import type { XrTurnPhase } from '../../../party-xr/src/turns';
 import type { Tuning } from './tuning';
 
@@ -14,7 +15,8 @@ export const LEVEL_FACTOR = [.7, 1, 1.5, 2.4] as const;
 export const GUESS_MAX = 32;
 export const LAST_CALL_MS = 10000;
 /** Words the room writes for each other: length, how many one person may have waiting, and the size of the hat. */
-export const HAT = { min: 2, max: 28, mine: 3, size: 60 } as const;
+const WORDS_PER_PHONE = 3;
+export const HAT = { min: 2, max: 28, mine: WORDS_PER_PHONE, size: (MAX_ROOM_PLAYERS - 1) * WORDS_PER_PHONE } as const;
 /** After this long without the turn starting, anyone may pass the glasses on. */
 export const NUDGE_MS = 40000;
 /** Points for the wrong guess the room liked best. */

@@ -11,7 +11,7 @@ import { XR_LAYERS } from '../../../party-xr/src/layers';
 import { packPose } from '../../../party-xr/src/pose';
 import { XrBanner } from '../../../party-xr/src/ui';
 import { Autopilot, MouseHand, type Hands, type Move } from './hands';
-import { CHAIN, D, DISTRICTS, DRIVE, HAND, MEGA, RAY, aimSpot, clockText, type CarWire, type Held, type Settings, type View } from './model';
+import { CHAIN, D, DISTRICTS, DRIVE, HAND, MEGA, RAY, aimSpot, clockText, patHand, type CarWire, type Held, type Settings, type View } from './model';
 import type { World } from './render/world';
 
 type Props = SceneViewProps<Settings, View, null>;
@@ -164,7 +164,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
         out = { ...rest, select: !!pinching, selects, ...(pinching ? { selectHand: pinching } : {}), ...(left || right ? { hands: sides(hand => hand.tip), palms: sides(hand => hand.palm), open: sides(hand => hand.open) } : {}) };
       }
       const view = props().publicView, aim = armed && !synth && view && !view.mark ? aimSpot(out.ray) : null;
-      const side = out.selectHand ?? (out.hands?.left && !out.hands.right ? 'left' : 'right'), finger = out.hands?.[side];
+      const side = patHand(out), finger = out.hands?.[side];
       reticle.visible = !!aim && (!finger || finger[1] > HAND.grabHeight);
       if (reticle.visible && aim && view) {
         reticle.position.set(aim.x, .006, aim.z); reticle.scale.setScalar(HAND.squash * (view.chain >= CHAIN ? MEGA : 1));

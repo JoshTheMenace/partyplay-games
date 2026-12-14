@@ -18,7 +18,7 @@ export type XrPose = {
   select: boolean;
   /** Wrapping count of select presses (0–255), so a short pinch survives input coalescing. */
   selects: number;
-  /** Which tracked hand is pinching, when the select comes from a hand. */
+  /** The tracked hand aiming or pressing. The ray can stay on that hand after release. */
   selectHand?: 'left' | 'right';
   /** Peak head speed over the last quarter second: `turn` in degrees a second, `move` in metres a second. Feeds the flinch meter. */
   jolt: { turn: number; move: number };

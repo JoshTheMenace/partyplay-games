@@ -7,7 +7,7 @@ import { SOUNDS } from './audio';
 import { Curio, ChangePair } from './curio';
 import { COVER, Caption, Heard, Name, Scores, tint } from './hud';
 import { BAY_NAMES, COLLECTIONS, COLS, CREWS, KIND, KINDS, PAY, PER_BAY, SLOTS, THINGS, clockText, kindValue, lookName, meddled, saltOf, slotName, slotOnRay, whyNot, withPick, type Action, type Pick, type Secret, type View } from './model';
-import { revealNow, wearerName } from './show';
+import { nameOf, revealNow, wearerName } from './show';
 import { useScreen } from './store';
 
 type Props = GameViewProps<unknown, Action, View, Secret | null>;
@@ -89,6 +89,7 @@ function Controls({ roomId, roundId, publicView: view, privateView: secret, play
     return sheet(index < view.reveal.items.length ? <Caption view={view} index={index}/> : <>
       <p className="kp-eyebrow">{view.reveal.abandoned ? 'Turn cancelled' : wearing ? 'Detective' : 'Meddler'} · {view.scores[me] ?? 0} total</p>
       <h1 className="so-gain">+{view.reveal.gains[me] ?? 0}</h1>
+      {view.next && <p>{view.next === playerId ? 'You wear the glasses next!' : `Next up · ${nameOf(view, view.next)}`}</p>}
       {!view.reveal.abandoned && (wearing ? <p>{view.tally.found} caught · {view.tally.wrong} misses</p> : receipt && <>
         <p>Trick +{receipt.survival} · Dare +{receipt.dare}<br/>Bait +{receipt.bait} · Prediction +{receipt.forecast}</p>
         <p>Up to {PAY.cap} points per turn</p>

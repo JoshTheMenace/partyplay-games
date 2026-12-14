@@ -5,7 +5,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { captureStill, claimHeadset, click, hostGame, joinSeat, launch, openPage, readyPhone } from '../../../party-xr/tools/room.mjs';
 import { PhoneDriver, giant, pinch, sleep, tvState } from './drive.mjs';
-import { zapNeed } from '../src/model.ts';
+import { unpackPose } from '../../../party-xr/src/pose.ts';
+import { aimSpot, zapNeed } from '../src/model.ts';
 import { joinDriver, longName } from './seat.ts';
 
 const { values: args } = parseArgs({ options: { port: { type: 'string', default: '4441' }, mode: { type: 'string', default: 'solo' }, out: { type: 'string' }, build: { type: 'string' }, 'extra-charge': { type: 'boolean', default: false } } });
@@ -120,7 +121,7 @@ try {
   pages.push(['tv', tv], ['glasses', glasses]);
   const code = await hostGame(tv, base, 'tiny-town-tantrum'); note('room created', { code });
   await click(tv, 'Settings'); await click(tv, 'Game rules');
-  await tv.getByLabel('Time per turn').selectOption(mode === 'phones' ? '90' : mode === 'full' ? '60' : '45');
+  await tv.getByLabel('Time per turn').selectOption(mode === 'phones' ? '90' : mode === 'full' ? '120' : '45');
   await tv.getByLabel('Pass the glasses').selectOption(mode === 'solo' ? 'sprint' : 'tour');
   const expert = tv.getByRole('switch', { name: 'Expert drivers' });
   assert.equal(await expert.getAttribute('aria-checked'), 'false');
@@ -188,10 +189,27 @@ try {
     else await pinch(glasses, 'start');
     await phase('live');
     // No tracking data. Activate a remote pat using the head ray and a single select.
-    await sleep(690);
-    await glasses.evaluate(() => { const api = window.__partyXrStandIn; api.aim(null); api.look(0, -.77); api.tap(); });
-    const aimed = await until(async () => (await view(tv)).events.some(event => event.k === 'warning'), 'accepted remote pat', 15000);
-    note('remote pat accepted', { aimed });
+    // The TV can be live while the glasses are still holding Start. Get a fresh, open-hand
+    // sample on the board before pinching. No fixed delay or repeated taps to mask a missed press.
+    const from = await glasses.evaluate(() => {
+      const api = window.__partyXrStandIn; api.aim(null); api.look(0, -.77);
+      return window.__partyXrHeadset.frames;
+    });
+    await glasses.waitForFunction(frame => {
+      const h = window.__partyXrHeadset;
+      return window.__tttView?.phase === 'live' && h.frames >= frame + 2 && h.pose?.worn && !h.pose.select
+        && h.input.rayFrom === 'gaze' && h.pose.ray.d[1] < -.5;
+    }, from, { timeout: 15000 });
+    const baseline = await until(async () => {
+      const state = await view(tv), pose = state.pose && unpackPose(state.pose);
+      if (state.phase === 'live' && !state.limp && pose?.worn && !pose.select && !pose.hands && aimSpot(pose.ray)) return pose;
+    }, 'open hand and gaze over town', 15000);
+    await glasses.evaluate(() => window.__partyXrStandIn.tap());
+    const warning = await until(async () => {
+      const state = await view(tv), pose = state.pose && unpackPose(state.pose);
+      if (pose?.selects === ((baseline.selects + 1) & 255)) return state.events.find(event => event.k === 'warning');
+    }, 'accepted remote pat', 15000);
+    note('remote pat accepted', { warning });
     if (drivers.length) {
       await drivers[0].page.locator('.ttt-controls').waitFor();
       await size(drivers[0].page, null, `${label}-b-phone-spawn`, 'live');
@@ -252,9 +270,17 @@ try {
     assert(await cue.isVisible(), 'Final standings must be visible before inspection');
     assert.equal(await standings.locator('li').count(), count || 1);
   }));
-  await Promise.all([inspect(tv, 'f-tv-finale', 'finale'), shot(glasses, 'f-glasses-finale'),
+  // The standings use DOM layout. Capture both widths while the other screens finish copying their frames.
+  async function checkFinaleTv() {
+    await inspect(tv, 'f-tv-finale', 'finale');
+    if (mode !== 'full') return;
+    await tv.setViewportSize(displays[1]);
+    assert.equal(await tv.evaluate(() => innerWidth), displays[1].width);
+    await inspect(tv, 'f-tv-hd', 'finale');
+    await tv.setViewportSize(displays[0]);
+  }
+  await Promise.all([checkFinaleTv(), shot(glasses, 'f-glasses-finale'),
     phones.length && inspect(phones[0].page, 'f-phone-finale', 'finale')]);
-  if (mode === 'full') { await size(tv, displays[1], 'f-tv-hd', 'finale'); await tv.setViewportSize(displays[0]); }
   note('finale', { scores: finale.scores });
   await tv.locator('.kp-round-results').waitFor(); await sleep(440);
   await Promise.all([inspect(tv, 'r-tv-results'), phones.length && inspect(phones[0].page, 'r-phone-results')]);

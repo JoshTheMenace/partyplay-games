@@ -6,7 +6,7 @@ Hide and seek for XR glasses and phones. One person wears the glasses and hunts 
 
 ## Playing as a mouse
 
-The camera follows from above and behind. Turn it by dragging the world. The stick stays relative to the camera, including as you turn it. Map view uses the same stick, with north up.
+The camera starts behind your mouse, looking along the first yellow dots toward a practice pad. Drag the room to turn or tilt your view. Steer toward the yellow arrow on the stick when the trail bends out of sight. The stick stays relative to the camera, including as you turn it. Map view uses the same stick, with north up. Switch back to pick up where you left off, with the same direction and tilt.
 
 During the 45, 60 or 90 second hide, follow the dotted path to two different purple pads and try a disguise in either order. The **Velvet paws** badge earns five seconds of quiet running. It suppresses dust and swinging doors only while running flat out in the hunt. The gaze and Shake still work. You can save the time by tiptoeing, wearing a disguise or waiting. A crumb turns the guide into the shortest walk through the house to a mouse hole. Drop a disguise to see the guide, as some paths go under tables.
 
@@ -42,7 +42,7 @@ Four computer mice hide. To be a mouse yourself, join from a phone (or a third w
 
 The glasses are one seat and are a device, not a person. **1 to 32 people** join on phones (the manifest says 1 to 33 players). Each turn the game names who wears the glasses; everybody else hides at once. Computer mice make the hiders up to the chosen number; they score nothing and are not in the results. One seat alone (the glasses) plays one turn against computer mice.
 
-Why 32: everybody but the wearer hides in one 12.6 m² house, so 32 people is 31 mice, about one to every 0.4 m² of floor, among 54 props and six mouse holes. More than that and there is nowhere left to hide and no telling your own mouse from the crowd. A room that size cannot give everyone the glasses in one game, so **Turns with the glasses** caps how many people seek (8 by default); who gets them is shuffled each game.
+Why 32: everybody but the wearer hides in one 12.6 m² house, so 32 people is 31 mice, about one to every 0.4 m² of floor, among 54 props and six mouse holes. More than that and there is nowhere left to hide and no telling your own mouse from the crowd. A room that size cannot give everyone the glasses in one game, so **Turns with the glasses** caps how many people seek (8 by default); the first game shuffles the queue. Play again in the same room starts with those still waiting. Passing sends you to the back.
 
 ## First run on real glasses: checklist
 
@@ -76,6 +76,8 @@ Write down the numbers that worked: they are the next defaults.
 
 ## Develop
 
+The catalog uses `cover.webp` from the [XR artwork](../../../public/games/XR-ART.md) collection. The [game credits](../../../public/games/teapot-tiptoe/CREDITS.md) explain how the four houses, characters and sound were made.
+
 ```sh
 node --import tsx --test packages/games/teapot-tiptoe/tests/*.test.ts      # the rule tests and one real-socket room test
 npx vite --config packages/games/teapot-tiptoe/dev/vite.config.mjs --port 4425 --host 127.0.0.1
@@ -94,7 +96,7 @@ node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot 
 node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot --phones 3 --party 1 --out output/xr-prototypes/teapot-tiptoe/qa-party      # what a party does to a room
 node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot --phones 2 --sockets 30 --seekers 3 --out output/xr-prototypes/teapot-tiptoe/qa-full   # the full house
 node packages/games/teapot-tiptoe/tools/sound-check.mjs                    # every sound, rendered offline and measured
-node packages/games/teapot-tiptoe/tools/cover.mjs                          # the catalogue cover (needs the vite page above)
+node packages/games/teapot-tiptoe/tools/cover.mjs                          # the earlier cover.png (needs the Vite page above)
 node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs --build teapot --draft      # rehearse the demo's script, no video (--stop-after 15 instead: a short reel through the whole cutting room)
 node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs --build teapot              # output/xr-prototypes/teapot-tiptoe/demo.mp4 and shots/
 ```

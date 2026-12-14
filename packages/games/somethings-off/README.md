@@ -72,7 +72,7 @@ The scenario uses the host settings panel, a stand-in, two phone pages and Mira�
 
 ### Assets and local preview
 
-The game’s hand-built shapes, case textures and sound recipes live in `src/render` and `src/audio.ts`. The phone atlas is a render of these same shapes. Regenerate it when changing a model, palette or index order with `node --import tsx packages/games/somethings-off/tools/curios.mjs`. It needs ffmpeg with WebP support. Cover art is served from `/games/somethings-off/cover.webp`.
+The game’s hand-built shapes, case textures and sound recipes live in `src/render` and `src/audio.ts`. The phone atlas is a render of these same shapes. Regenerate it when changing a model, palette or index order with `node --import tsx packages/games/somethings-off/tools/curios.mjs`. It needs ffmpeg with WebP support. The [catalog illustration](../../../public/games/XR-ART.md) is served from `/games/somethings-off/cover.webp`.
 
 The separate dev fixture uses `dev/vite.config.mjs`. Query `?view=phone&phones=63&to=hunt` for a large-room hand or `?view=headset&auto=0` to practise. `dev/sandbox.tsx` lists the other options. Only real platform rooms validate joins, preparation, snapshots and replay.
 

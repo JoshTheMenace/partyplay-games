@@ -44,7 +44,7 @@ function Music({ viewRole, publicView }: GameAudioProps<PublicView>) {
 
 const STEPS = [
   ['One wears the glasses', 'and pinches a secret card: a word, a saying, or something one of you wrote.'],
-  ['They draw it in mid-air', 'Pinch, hold and move. The TV shows the drawing grow, never the word.'],
+  ['They draw it in mid-air', 'Pinch, hold and move. Keep the artist’s screen private so only they see the word.'],
   ['Everyone else types guesses', 'Turn the drawing on your phone. The faster you guess, the more you score.'],
   ['Then the glasses move on', 'Laugh at the wrong guesses, and end the night in the gallery.'],
 ] as const;
@@ -55,7 +55,7 @@ export const client: GameClientModule<WireInput, Action, Settings, PublicView, P
   sceneSeat: seat => seat.viewRole === 'display' || isHeadsetSeat(seat),
   LobbyView: props => <XrLobbyView {...props} title="Thin Air" prefer="ar" phones="Drag the sketch to turn it. Type your guess before the ink fades." note={null}>
     <ol className="ta-steps">{STEPS.map(([title, text], index) => <li key={title}><i>{index + 1}</i><b>{title}</b><span>{text}</span></li>)}</ol>
-    <p className="ta-lobby-note">One to sixty-three people on phones. On your own? Computer guessers fill the room. First time in the glasses? A short lesson comes before your first card.</p>
+    <p className="ta-lobby-note">On your own? Computer guessers fill the room. First time in the glasses? A short lesson comes before your first card.</p>
   </XrLobbyView>,
   AudioView: Music,
   DeviceSettingsView: () => <div className="ta-device"><h3>Glasses tuning</h3><TuningPanel/></div>,

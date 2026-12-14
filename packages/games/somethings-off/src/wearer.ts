@@ -8,7 +8,7 @@ import { yawOf, type XrPose } from '../../../party-xr/src/pose';
 import { XrBanner, type XrPanel, type XrPanelContent } from '../../../party-xr/src/ui';
 import { XR_TURN_DEFAULTS } from '../../../party-xr/src/turns';
 import { CABINET, COLLECTIONS, COLS, KIND, KINDS, PLACES, SEALS, SLOTS, THINGS, TIME, clockText, lookHeight, slotOnRay, type Action, type Look, type Secret, type Settings, type View } from './model';
-import { cabinet, clueText, nameOf, playing, revealLine, revealNow, scanText, type Mark } from './show';
+import { cabinet, clueText, nameOf, playing, revealLine, revealNow, scanText, sealText, type Mark } from './show';
 
 type Props = SceneViewProps<Settings, View, Secret | null>;
 type Spot = [number, number] | null;
@@ -24,7 +24,7 @@ declare global {
 
 export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrStage, sfx: XrSfx, props: () => Props) {
   const ui = headset.ui, hud = headset.hud.group, looksFor = cabinet(), reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const chip = ui.panel(.86, .32), card = ui.panel(1.64, .85), name = ui.panel(.44, .11, {}, { density: 1650 });
+  const chip = ui.panel(.86, .32), card = ui.panel(1.64, .85), name = ui.panel(.5, .11, {}, { density: 1650 });
   const start = ui.button(1.04, .31, {}, () => sfx.play('press')), banner = new XrBanner(ui.panel(1.3, .28));
   // The shared turn director starts on any press. A second start action here would race the pose packet.
   card.mesh.position.set(0, .215, 0); start.mesh.position.set(0, -.425, 0);
@@ -153,17 +153,17 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
       const frozen = view.frozen > 0;
       if (looks && (study || hunt) && !xr.hover && pose.worn) hover = slotOnRay(pose.ray, looks);
       const known = hover >= 0 && (view.found.some(found => found.a === hover || found.b === hover) || view.accused.includes(hover));
-      const marked = view.seals.some(([shelf]) => shelf === Math.floor(hover / COLS));
-      const disabled = study ? marked || view.seals.length >= SEALS : frozen || known || view.tally.found === view.saboteurs;
+      const marked = view.seals.find(([shelf]) => shelf === Math.floor(hover / COLS));
+      const disabled = study ? !!marked || view.seals.length >= SEALS : frozen || known || view.tally.found === view.saboteurs;
       if (hover >= 0) marks.push({ slot: hover, color: frozen ? '#ff5748' : disabled ? '#fff6e5' : hunt ? '#ffd24a' : '#6ef5db', pulse: !disabled });
       if (!xr.hover) ui.point(input.ray, hover >= 0 ? centre(hover).distanceTo(origin.set(...pose.ray.o)) : ready || hunt || study ? 1.45 : null,
         hover < 0 ? 'idle' : disabled ? 'invalid' : study ? 'hover' : 'valid', input.rayFrom === 'hand');
       if (hover >= 0 && looks) {
-        const place = PLACES[hover];
+        const place = PLACES[marked ? marked[0] * COLS + 1 : hover];
         name.mesh.position.set(place.p[0] + Math.sin(place.yaw) * .18, place.p[1] - .043, place.p[2] + Math.cos(place.yaw) * .18);
         name.mesh.rotation.y = place.yaw;
-        const label = frozen ? 'Frozen' : known ? 'Already tried' : marked && study ? 'Marked' : THINGS[looks[hover][0]].name;
-        show(name, marked && place.col === 1 ? null : { title: label, tone: frozen ? 'coral' : hunt ? 'sun' : 'cream' });
+        const label = frozen ? 'Frozen' : known ? 'Already tried' : THINGS[looks[hover][0]].name;
+        show(name, { title: marked ? `${label} · ${sealText(marked[1])}` : label, tone: frozen ? 'coral' : hunt ? 'sun' : 'cream' });
         if (input.pressed && !xr.uiUsed && !disabled && !changed) void transmit({ kind: study ? 'seal' : 'accuse', turn, slot: hover });
       } else name.mesh.visible = false;
 
@@ -209,7 +209,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
           eyebrow: view.reveal!.abandoned ? 'Turn cancelled' : view.reveal!.sweep ? 'Clean sweep' : `${view.tally.found} of ${view.saboteurs} caught`,
           title: `+${view.reveal!.gains[me] ?? 0} points`,
           lines: [`${view.tally.wrong} missed · ${view.scores[me] ?? 0} total`],
-          footer: lastTurn ? 'Final scores coming up' : solo ? 'Next case coming up' : 'Get ready to pass the glasses', tone: 'sun',
+          footer: lastTurn ? 'Final scores coming up' : solo ? 'Next case coming up' : view.next ? `Pass to ${nameOf(view, view.next)}` : 'Pass the glasses on', tone: 'sun',
         };
       } else if (view.phase === 'finale') {
         const scores = view.roster.map((seat, index) => ({ seat, score: view.scores[index] })).filter(row => !row.seat.bot).sort((a, b) => b.score - a.score);
@@ -218,7 +218,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
           footer: solo ? 'Thanks for playing' : 'Full scores on the TV', tone: 'sun' };
       }
       show(card, cardText);
-      show(start, ready ? { title: 'Pinch to start', lines: [`Auto-start in ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}`], tone: 'lime' } : null);
+      show(start, ready ? { title: 'Pinch to start', lines: [view.left ? `Turn passes in ${clockText(view.left)}` : `Starts in ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}`], tone: 'lime' } : null);
       if (hunt && !low && left <= 10 && view.tally.found < view.saboteurs) {
         low = true;
         banner.show({ title: `${left} seconds!`, tone: 'coral' }, nowMs, 1100);

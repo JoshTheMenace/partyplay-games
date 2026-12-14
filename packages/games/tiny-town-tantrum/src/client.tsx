@@ -13,7 +13,7 @@ export const client: GameClientModule<Held, Action, Settings, View, null> = {
   LobbyView: props => <XrLobbyView {...props} title="Tiny Town Tantrum" prefer="ar"
     phones={props.settings.extraCharge ? 'Expert drivers · Drive batteries to the center. Each zap needs 20% more charge, rounded up.' :
       'Drive a battery from a yellow shop to the center ray. Three zaps beat the giant!'}
-    note={<p className="pxr-lobby-note">The giant needs clear space for small hand motions. One device runs the glasses. Everyone else joins on a phone.</p>}/>,
+    note={<p className="pxr-lobby-note">The giant needs clear space for small hand motions. Put your phone down when it’s your turn to wear the glasses.</p>}/>,
   SceneView: props => <Suspense fallback={null}><Town {...props}/></Suspense>,
   // The TV overlay lives inside the mirror frame, so it lines up with the inset.
   DisplayView: () => null,

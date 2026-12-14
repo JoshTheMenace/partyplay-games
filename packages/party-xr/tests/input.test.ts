@@ -79,8 +79,9 @@ test('a left pinch keeps the left ray through release and idle until the other h
     if (native) send('selectend'); else left.hand.set('thumb-tip', -.92);
     const up = read(165);
     assert.ok(up.released && !up.cancelled);
-    assert.equal(up.ray.o[0], -1);
-    assert.equal(read(190).ray.o[0], -1);
+    assert.equal(up.ray.o[0], -1); assert.equal(up.selectHand, 'left'); assert.equal(up.select, false);
+    const idle = read(190);
+    assert.equal(idle.ray.o[0], -1); assert.equal(idle.selectHand, 'left'); assert.equal(idle.selects, 1);
     if (native) send('selectstart', right); else right.hand.set('thumb-tip', 1.01);
     assert.equal(read(200).ray.o[0], 1);
     assert.equal(read(330).selects, 2);
@@ -163,6 +164,26 @@ test('stand-in clicks survive a slow frame, cancellation and blur never leave a 
   }
 });
 
+test('a stand-in starts at the intended angle on a tilted phone and can still look down with two fingers', t => {
+  const scope = new ResourceScope();
+  const canvas = Object.assign(new EventTarget(), { getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 800 }) });
+  Object.assign(globalThis, { window: new EventTarget(), document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+    matchMedia: () => ({ matches: true }), screen: { orientation: { angle: 0 } } });
+  t.after(() => { scope.dispose(); for (const key of ['window', 'document', 'matchMedia', 'screen']) Reflect.deleteProperty(globalThis, key); });
+  const control = new StandInInput(canvas as unknown as HTMLCanvasElement, scope);
+  const tilt = (beta: number) => window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 125, beta, gamma: 0 }));
+  const touch = (pointerId: number, y: number, type = 'pointerdown') => canvas.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType: 'touch', clientX: 200, clientY: y }));
+  const read = () => control.read(.016, 70, .5);
+  control.api.look(0, -.7); tilt(28);
+  assert(Math.abs(read().ray.d[1] - Math.sin(-.7)) < 1e-6);
+  tilt(48); assert(read().ray.d[1] > -.4);
+  control.api.look(0, 0); tilt(48); assert(Math.abs(read().ray.d[1]) < 1e-6);
+  touch(1, 400); touch(2, 400); touch(2, 260, 'pointermove');
+  assert.equal(read().select, false); assert(read().ray.d[1] < -.6);
+  window.dispatchEvent(new Event('orientationchange')); tilt(14);
+  assert(Math.abs(read().ray.d[1] - Math.sin(-.7)) < 1e-6);
+});
+
 test('placement can ignore vertical or out-of-range hits and choose a horizontal surface', async () => {
   const scope = new ResourceScope(), stage = new XrStage(scope);
   const surface = (z: number, x = 0) => ({ getPose: () => ({ transform: { position: { x: 0, y: 0, z }, orientation: { x, z: 0 } } }) });
@@ -212,10 +233,18 @@ test('direct session end delivers the unworn pose before the shell stops accepti
   const xr = { setReferenceSpaceType() {}, setFramebufferScaleFactor() {}, setSession() {}, setReferenceSpace() {} };
   const link = new XrLink({ xr } as never, { prefer: 'ar' }, scope.signal);
   let immersive = false, visible = false, accepted = false;
-  window.addEventListener('party-immersive', event => { immersive = (event as CustomEvent).detail.active; });
+  const released: boolean[] = [];
+  window.addEventListener('party-immersive', event => {
+    const next = (event as CustomEvent).detail;
+    if (next.visible === false) released.push(!visible && accepted);
+    immersive = next.active;
+  });
   link.subscribe(() => { if (visible && !link.state.visible) accepted = immersive; visible = link.state.visible; });
   link.support.ar = true;
   assert.equal(await link.start(), true);
+  session.visibilityState = 'visible-blurred'; session.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(immersive); assert.deepEqual(released, [true]);
+  session.visibilityState = 'visible'; session.dispatchEvent(new Event('visibilitychange')); accepted = false;
   session.dispatchEvent(new Event('end'));
-  assert.ok(accepted); assert.equal(immersive, false);
+  assert.ok(accepted); assert.equal(immersive, false); assert.deepEqual(released, [true, true]);
 });

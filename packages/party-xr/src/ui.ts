@@ -66,20 +66,22 @@ export class XrPanel {
     context.beginPath(); context.roundRect(edge / 2, edge / 2, w - edge, h - edge, Math.min(w, h) * .14);
     if (!additive) { context.fillStyle = this.lit ? 'rgba(28,38,96,.94)' : 'rgba(11,16,48,.9)'; context.fill(); }
     context.lineWidth = this.lit ? edge * 1.6 : edge; context.strokeStyle = tone; context.stroke();
-    // Stack the parts, shrinking the title until everything fits the panel.
-    const inner = w - pad * 2, room = h - pad * 2 - (progress === undefined ? 0 : edge * 2.5);
+    // Budget the small capitals too. A name plus a location or recap can easily span two lines.
+    const label = eyebrow?.toUpperCase(), inner = w - pad * 2, room = h - pad * 2 - (progress === undefined ? 0 : edge * 2.5);
     for (let size = Math.min(h * .34, w * .16), tries = 0; ; size *= .9, tries++) {
       const small = Math.max(18, size * .42), body = Math.max(20, size * .52);
       context.font = `${size}px ${FONT_TITLE}`; const titleLines = title ? wrap(context, title, inner) : [];
       context.font = `800 ${body}px ${FONT_BODY}`; const bodyLines = lines.flatMap(line => wrap(context, line, inner));
       context.font = `700 ${small}px ${FONT_BODY}`; const footLines = footer ? wrap(context, footer, inner) : [];
-      const total = (eyebrow ? small * 1.5 : 0) + titleLines.length * size * 1.08 + bodyLines.length * body * 1.25 + footLines.length * small * 1.3;
+      context.font = `800 ${small}px ${FONT_BODY}`; const labels = label ? wrap(context, label, inner) : [];
+      if (small > 18 && labels.some(line => context.measureText(line).width > inner)) continue;
+      const total = labels.length * small * 1.5 + titleLines.length * size * 1.08 + bodyLines.length * body * 1.25 + footLines.length * small * 1.3;
       context.font = `${size}px ${FONT_TITLE}`;
       if (tries < 14 && (total > room || titleLines.some(line => context.measureText(line).width > inner))) continue;
       let y = pad + Math.max(0, (room - total) / 2);
-      const write = (text: string, font: string, color: string, line: number) => { context.font = font; context.fillStyle = color; if (additive) { context.shadowColor = color; context.shadowBlur = line * .25; } context.fillText(text, w / 2, y + line * .78); context.shadowBlur = 0; y += line; };
+      const write = (text: string, font: string, color: string, line: number) => { context.font = font; context.fillStyle = color; if (additive) { context.shadowColor = color; context.shadowBlur = line * .25; } context.fillText(text, w / 2, y + line * .78, inner); context.shadowBlur = 0; y += line; };
       context.textAlign = 'center';
-      if (eyebrow) write(eyebrow.toUpperCase(), `800 ${small}px ${FONT_BODY}`, tone, small * 1.5);
+      for (const line of labels) write(line, `800 ${small}px ${FONT_BODY}`, tone, small * 1.5);
       for (const line of titleLines) write(line, `${size}px ${FONT_TITLE}`, ink, size * 1.08);
       for (const line of bodyLines) write(line, `800 ${body}px ${FONT_BODY}`, ink, body * 1.25);
       for (const line of footLines) write(line, `700 ${small}px ${FONT_BODY}`, additive ? ink : 'rgba(255,246,229,.72)', small * 1.3);
@@ -128,6 +130,8 @@ export class XrUi {
   blend: XrBlend = 'opaque';
   /** three.js layer for everything this UI creates; `mountXrHeadset` sets the wearer-only layer. */
   layer = 0;
+  /** A game can give the ray to a closer playfield target in front of a button. */
+  blockedByScene?: (ray: XrRay, distance: number) => boolean;
   private panels = new Set<XrPanel>();
   private buttons = new Set<XrButton>();
   private hovered: XrButton | null = null;
@@ -164,6 +168,7 @@ export class XrUi {
       const slack = Math.max(.03, hit.distance * .07), outside = Math.max(0, Math.abs(hit.x) - button.width / 2, Math.abs(hit.y) - button.height / 2), off = Math.hypot(hit.x, hit.y);
       if (outside <= slack && (outside < bestOutside - 1e-6 || Math.abs(outside - bestOutside) <= 1e-6 && (off < bestOff - 1e-6 || Math.abs(off - bestOff) <= 1e-6 && hit.distance < bestDistance))) { best = button; bestDistance = hit.distance; bestOutside = outside; bestOff = off; }
     }
+    if (best && this.blockedByScene?.(ray, bestDistance)) best = null;
     if (best !== this.hovered) { this.hovered?.hover(false); best?.hover(true); this.hovered = best; }
     if (best) this.point(ray, bestDistance, 'hover', fromHand);
     else this.point(ray, aimable && fromHand ? 1.5 : null, 'idle', fromHand);

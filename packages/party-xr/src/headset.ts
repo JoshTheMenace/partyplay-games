@@ -127,6 +127,7 @@ export function mountXrHeadset(canvas: HTMLCanvasElement, options: XrHeadsetOpti
   };
   mountThreeScene(canvas, {
     signal: scope.signal, scene: options.scene, camera, quality,
+    minFrameIntervalMs: () => !state.standIn && state.link.status === 'idle' ? 100 : 0,
     configure(created) { renderer = created; link = new XrLink(created, sessionOptions, scope.signal); link.subscribe(notify); options.configure?.(created); },
     resize(aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); },
     frame(nowMs, dtSeconds) {

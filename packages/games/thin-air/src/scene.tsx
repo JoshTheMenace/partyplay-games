@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { AdditiveBlending, CanvasTexture, Color, Group, HemisphereLight, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, Scene, SphereGeometry, Vector3 } from 'three';
-import type { SceneViewProps } from '../../../party-ui/src/index';
+import { ArcadeButton, type SceneViewProps } from '../../../party-ui/src/index';
 import { ResourceScope } from '../../../party-runtime/src/index';
 import { PoseTrack, XrHeadsetPanel, XrMirrorFrame, XrSfx, XrStage, isStandInSeat, mountXrHeadset, mountXrMirror, neutralStage, setLayer, unpackPose, useSlowed, type XrHeadset } from '../../../party-xr/src/client';
 import { SOUNDS } from './audio';
@@ -12,11 +12,11 @@ import { Sparks } from './fx';
 import { skyline } from './skyline';
 import { TvHud } from './hud';
 import { INK, unpackPoints } from './ink';
-import { lines, LiveLine } from './sketch';
+import { GalleryInk, lines, LiveLine } from './sketch';
 import { Ribbon, inkMaterials, type Line } from './ribbon';
-import { TILE_MS, finaleBeat } from './show';
+import { TILE_MS, finaleBeat, type FinaleBeat } from './show';
 import { TuningPanel } from './tune';
-import { DEFAULT_TUNING } from './tuning';
+import { DEFAULT_TUNING, tuning } from './tuning';
 import { COLORS, type PrivateView, type PublicView, type Settings } from './types';
 import { mountWearer } from './wearer';
 
@@ -32,14 +32,18 @@ const TINTS = COLORS.map(color => new Color(color)), MOTE = new Color('#3f59b8')
 function buildInk(scope: ResourceScope, parent: Group, depthCue: number, local: boolean, pool: boolean) {
   const materials = inkMaterials(scope, depthCue, pool), closed = new Ribbon(scope, materials), open = new Ribbon(scope, materials, INK.strokePoints * 3);
   parent.add(closed.group, open.group);
-  const live = new LiveLine();
+  const live = new LiveLine(), gallery = new GalleryInk(local);
   let rev = -1, shown: Line | null = null;
   return {
     materials, closed, open,
-    /** After something else borrowed the ribbons (the gallery): draw from the view again. */
-    reset() { rev = -1; },
-    sync(view: PublicView) {
-      if (view.rev !== rev) { rev = view.rev; closed.set(lines(view.ink)); }
+    sync(view: PublicView, show: FinaleBeat | null) {
+      if (show) {
+        if (rev !== -1) { rev = -1; open.set([]); shown = null; }
+        const update = gallery.read(view, show);
+        if (update) closed.set(update);
+        return;
+      }
+      if (view.rev !== rev) { rev = view.rev; gallery.reset(); closed.set(lines(view.ink)); }
       // The glasses draw their own open stroke from local points; every other screen assembles it from the relayed tail.
       if (local) return;
       const line = live.read(view.pen);
@@ -75,7 +79,7 @@ function mountTv(scope: ResourceScope, canvas: HTMLCanvasElement, scene: Scene, 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let radius = .3, plateY = .9, heading = 0, seconds = 0, flare = 0, moteAt = 0, trailAt = 0, humAt = 0, tipText = '';
   // What has already been heard, so each event sounds once.
-  let turn = -1, phase = '', seen = 0, lastCall = false, beat = 0, hint = '', laughs = 0, hat = -1, nudged = false, inkCount = 0, tiles = 0, revealed = false, shownItem = -1, shownPoints = -1, awards = 0, hung = -1, replay: Line[] = [], replayPoints = 0, borrowed = false, styled: PublicView['tuning'] | null = null;
+  let turn = -1, phase = '', seen = 0, lastCall = false, beat = 0, hint = '', laughs = 0, hat = -1, nudged = false, inkCount = 0, tiles = 0, revealed = false, awards = 0, hung = -1, styled: PublicView['tuning'] | null = null;
   const mirror = mountXrMirror(canvas, {
     signal: scope.signal, scene, fov: 46, smoothing: .12,
     // The corner view swings round the far side of the drawing, so the avatar never stands between it and the room.
@@ -86,14 +90,7 @@ function mountTv(scope: ResourceScope, canvas: HTMLCanvasElement, scene: Scene, 
       const since = view ? now - view.phaseAt : 0, finale = view?.phase === 'finale', show = view && finale ? finaleBeat(view, since) : null, item = show?.part === 'gallery' ? show.item : -1;
       mirror.show(pose, dt); mirror.inset = !finale;
       if (view && view.tuning !== styled) { styled = view.tuning; ink.materials.style((styled.width ?? DEFAULT_TUNING.width) / 2000 * TV_INK, (styled.glow ?? DEFAULT_TUNING.glow) / 100); }
-      if (view && !finale) { if (borrowed) { borrowed = false; shownItem = -1; ink.reset(); } ink.sync(view); }
-      else if (view && show) {
-        // The gallery borrows the ribbons: each of the evening's best drawings is drawn again, line by line, in the order it was made.
-        if (!borrowed) { borrowed = true; ink.open.set([]); }
-        if (item !== shownItem) { shownItem = item; shownPoints = -1; replay = item >= 0 ? lines(view.gallery[item].ink) : []; replayPoints = replay.reduce((sum, line) => sum + line.pts.length, 0); }
-        const want = Math.ceil(replayPoints * Math.min(1, show.at / (show.each * .5)));
-        if (want !== shownPoints) { shownPoints = want; let left = want; const part: Line[] = []; for (const line of replay) { if (left <= 0) break; part.push(left >= line.pts.length ? line : { c: line.c, pts: line.pts.slice(0, left) }); left -= line.pts.length; } ink.closed.set(part); }
-      }
+      if (view) ink.sync(view, show);
       // Frame all the ink: the middle of both layers' boxes and a sphere around them.
       const a = ink.closed, b = ink.open, points = a.points + b.points, both = a.points && b.points; let want = .3;
       if (points) { target.copy(both ? scratch.copy(a.center).add(b.center).multiplyScalar(.5) : a.points ? a.center : b.center); want = Math.max(.2, both ? a.center.distanceTo(b.center) / 2 + Math.max(a.radius, b.radius) : a.points ? a.radius : b.radius); }
@@ -175,6 +172,12 @@ export default function Sky(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null), latest = useRef(props), track = useRef(new PoseTrack()), [headset, setHeadset] = useState<XrHeadset | null>(null);
   latest.current = props;
   const wearer = props.viewRole === 'controller', view = useSlowed(props.publicView, 100);
+  const standIn = wearer && isStandInSeat(props.players.find(player => player.id === props.playerId) ?? {});
+  const [atPalette, setAtPalette] = useState(false);
+  const look = () => {
+    const { deskDrop, deskDist } = tuning();
+    if (headset) headset.standIn.look(headset.standIn.yaw, atPalette ? 0 : -Math.atan2(deskDrop, deskDist));
+  };
   useEffect(() => { const next = props.publicView; if (next && props.snapshotTime !== null) track.current.push(props.snapshotTime, next.pose ? unpackPose(next.pose) : null, performance.now()); }, [props.publicView, props.snapshotTime]);
   useEffect(() => {
     const scope = new ResourceScope(props.signal), scene = new Scene(), sfx = new XrSfx(SOUNDS), ready = () => latest.current.onReady(), fail = (error: unknown) => latest.current.onError(error);
@@ -191,18 +194,28 @@ export default function Sky(props: Props) {
       let logic: ReturnType<typeof mountWearer> | null = null;
       const mounted = mountXrHeadset(canvas.current!, {
         signal: scope.signal, scene, session: { prefer: 'ar', fallback: true, features: ['hand-tracking'], framebufferScale: .85 },
-        standIn: isStandInSeat(props.players.find(player => player.id === props.playerId) ?? {}), frameOf: stage.group, fov: 56,
+        standIn, frameOf: stage.group, fov: 56,
         // See-through glasses show the real room: no backdrop there.
-        frame(xr) { scene.background = xr.passthrough ? null : backdrop; const next = latest.current.publicView; if (next) ink.sync(next); logic?.frame(xr); },
+        frame(xr) {
+          scene.background = xr.passthrough ? null : backdrop;
+          const { publicView: next, serverNowMs } = latest.current;
+          const show = next?.phase === 'finale' ? finaleBeat(next, serverNowMs() - next.phaseAt) : null;
+          if (next) ink.sync(next, show);
+          logic?.frame(xr, show);
+        },
         onPose: packed => { if (logic) latest.current.setInput(logic.input(packed)); }, onReady: ready, onError: fail,
         onMetrics: metrics => { window.__thinAirMetrics = { calls: metrics.calls, triangles: metrics.triangles }; },
       });
-      mounted.rig.add(stage.group); logic = mountWearer(scope, mounted, stage, ink, sfx, () => latest.current); setHeadset(mounted);
+      mounted.rig.add(stage.group); logic = mountWearer(scope, mounted, stage, ink, sfx, () => latest.current, standIn ? setAtPalette : undefined); setHeadset(mounted);
     }
     return () => { setHeadset(null); scope.dispose(); };
-  }, [props.roundId, props.signal]);
+  }, [props.roundId, props.signal, standIn]);
   const name = view?.roster.find(seat => seat.id === view.wearer)?.name, finale = view?.phase === 'finale';
   return <><canvas ref={canvas} aria-label={wearer ? 'Your drawing space' : 'The drawing, mirrored from the glasses'}/>{wearer
-    ? <XrHeadsetPanel headset={headset} title="Thin Air" controls="Aim and hold to draw. Right-drag or use the arrow keys to look down for colours, Undo and Done. Look up to draw again."><details className="ta-tune-fold"><summary>Tune the glasses</summary><TuningPanel/></details></XrHeadsetPanel>
+    ? <XrHeadsetPanel headset={headset} title="Thin Air" controls="Drag to draw. Open Palette for colours, Undo and Done. Look around with a right drag, two fingers or the arrow keys.">
+      {standIn && (view?.lesson || view?.phase === 'live')
+        ? <ArcadeButton size="sm" tone="sky" className="ta-look" onClick={look}>{atPalette ? 'Look up' : 'Palette'}</ArcadeButton>
+        : <details className="ta-tune-fold"><summary>Tune the glasses</summary><TuningPanel/></details>}
+    </XrHeadsetPanel>
     : <XrMirrorFrame label={finale ? 'The evening’s best' : view?.phase === 'live' && name ? `${name} is drawing` : 'Thin Air'} inset={!finale} insetLabel="From the side" live={!!view?.pose}>{view && <TvHud view={view} nowMs={props.serverNowMs()}/>}</XrMirrorFrame>}</>;
 }

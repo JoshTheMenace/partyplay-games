@@ -190,7 +190,7 @@ export type Reveal = { liars: string[]; accused: string | null; caught: boolean;
 export type View = {
   /** Snapshot cache revision: bumps when `roster` changes. */
   rev: number; roster: Seat[];
-  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null;
+  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null; next: string | null;
   /** The contraption of this turn that is up (0-based) and how many there are. */
   round: number; rounds: number;
   /** The part of a live turn, milliseconds into it, and what is left and the whole of its clock. */
@@ -217,7 +217,8 @@ export type View = {
   pose: number[] | null; scores: number[]; reveal?: Reveal; away: string[];
 };
 /** Adviser-only. A bluff is a plausible false clue supplied in the same format as an honest clue. */
-export type Secret = { liar: boolean; clues: Clue[]; answer?: number[]; partners?: string[]; bluff?: Clue[]; votes?: number[]; voters?: number; nudge: number; stamped: boolean; prediction: number; earned: number };
+export type Payout = { flags: number; stamp: number; machine: number };
+export type Secret = { payout?: Payout; liar: boolean; clues: Clue[]; answer?: number[]; partners?: string[]; bluff?: Clue[]; votes?: number[]; voters?: number; nudge: number; stamped: boolean; prediction: number; earned: number };
 export type Settings = { pace: 20 | 30 | 45; rounds: 2 | 3 | 4; rotation: keyof typeof TURN_LIMIT; xr: 'vr' | 'ar' };
 export type Action = { kind: 'start' | 'skip' | 'again'; turn: number }
   | { kind: 'nudge'; turn: number; round: number; option: number; step?: number; stamp?: boolean }

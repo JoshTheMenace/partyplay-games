@@ -26,6 +26,8 @@ npm start -- --https          # http on 4317 for the TV and phones, https on 431
 
 In the glasses, keep your feet still. Follow the arrow to a glowing wisp, point and pinch thumb to index finger to blink there. Aim and pinch to bonk the straw gremlin, then look at the cog and pinch to pop the fake. **Skip lesson** goes straight to the charms. On a phone, **Tap a glowing ring** places your first boo trap, or goo in Gentle. Dim rings are closed. Tap another vent on the plan if all rings are closed.
 
+Each screen follows its own **Reduce motion** setting. In the glasses this keeps movement on instant blinks. A phone stays at its current grille while its gremlin travels and cuts to the new vent on arrival. The TV keeps a steady overhead map.
+
 ## Settings (the host's Game rules, between rounds)
 
 | Setting | Choices | Default |
@@ -41,7 +43,7 @@ In the glasses, keep your feet still. Follow the arrow to a glowing wisp, point 
 
 ## Roster
 
-**The glasses and up to 63 phones: the platform's ceiling of 64 seats.** There are never more than eight gremlins in the walls. With nine or more phones free they are dealt into eight packs that share a gremlin each: one member holds the paw and plays, for 12 to 20 seconds at a time, and the rest scout, rattle and wind the spring that refills the pack's energy. A rattle starts a 1.5-second wait for the whole pack. So the wearer faces the same house whether eight people or sixty are against them, and nobody's phone is idle. The 63-phone room was played end to end (see [What was tested](#what-was-tested-and-what-was-not)). Why this number and not a smaller one is in [DESIGN.md](DESIGN.md#seats-and-roster).
+**The glasses and up to 63 phones: the platform's ceiling of 64 seats.** There are never more than eight gremlins in the walls. With nine or more phones free they are dealt into eight packs that share a gremlin each: one member holds the paw and plays, for 12 to 20 seconds at a time, and the rest scout, rattle and wind the spring that refills the pack's energy. Hold **Wind** to keep refilling. The next driver sees a countdown before the paw changes hands. Each new deal gives the first shifts to the players with the least time driving so far, including previous evenings in that room. A rattle starts a 1.5-second wait for the whole pack. So the wearer faces the same house whether eight people or sixty are against them, and nobody's phone is idle. The 63-phone room was played end to end (see [What was tested](#what-was-tested-and-what-was-not)). Why this number and not a smaller one is in [DESIGN.md](DESIGN.md#seats-and-roster).
 
 ## First run on real glasses
 
@@ -186,7 +188,7 @@ PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/qa-ro
 PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/qa-room.mjs --mode sweep --phones 3 # a quick evening at any size
 PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/qa-room.mjs --mode max              # 63 phones
 PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/demo.mjs                            # the film
-PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/cover.mjs                           # the catalogue cover
+PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/cover.mjs                           # the earlier cutaway illustration
 ```
 
 `tests/house.test.ts` is the fairness proof: for all three houses, every arrangement that can be dealt has three cogs and the Great Door within reach, every lever from every position either keeps it so or is refused, and a snatched cog always lands where the wearer can walk.
@@ -195,4 +197,4 @@ PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/cover
 
 ## Assets
 
-No model, texture or sound file was made or downloaded: every shape and every cue is built in code. `public/games/wall-gremlins/cover.webp` is a photograph of the game's own cutaway under the platform's display face, with two gremlins drawn for it (`tools/cover.mjs`, `tools/cover.html`). `public/games/wall-gremlins/music/spooky.mp3` and `podium.mp3` are copies of the tracks of the same names in `public/games/hijinks/music/`, already in this repository.
+The room geometry, moving props and effects are procedural. The catalog uses `poster.webp` from the [XR artwork](../../../public/games/XR-ART.md) collection. `tools/cover.mjs` regenerates the earlier cutaway image in `cover.webp`. The two tracks in `public/games/wall-gremlins/music/` also appear in `public/games/hijinks/music/`.

@@ -23,7 +23,9 @@ export const HX = 2.1, HZ = 1.5, WALL = .26, THICK = .04, FENCE = .09, SILL = .1
 export const KINDS = ['teapot', 'books', 'plant', 'pot', 'duck', 'blocks', 'boot', 'can', 'lamp', 'rolls', 'goblet', 'helmet', 'candle', 'keg', 'crown', 'robot', 'ball', 'drum', 'teddy', 'rocket'] as const;
 export const KIND_NAMES = ['teapot', 'stack of books', 'plant', 'cooking pot', 'rubber duck', 'toy blocks', 'boot', 'watering can', 'lamp', 'stack of loo rolls', 'goblet', 'helmet', 'candle', 'keg', 'crown', 'toy robot', 'beach ball', 'toy drum', 'teddy bear', 'toy rocket'] as const;
 /** Sight is tested at the floor and at the top of the thing. `sheet`: the top of the dust sheet, where the warm-up targets stand. */
-export const TALL = { mouse: .055, prop: .09, dust: .02, sheet: WALL + .08 };
+export const TALL = { mouse: .055, prop: .09, dust: .02, sheet: WALL + .08, bunny: .165 };
+/** During the hide, keep the buttons' pinch margins above the raised dust bunnies as the house changes size. */
+export const signHeight = (cm: number, scale: number, hide: boolean, expanded: boolean) => cm / 100 + (hide ? (TALL.sheet + TALL.bunny) * scale : 0) + (expanded ? .32 : 0);
 /** Metres a second. A stick pushed past `dust` of the way leaves a trail; a gentler one tiptoes. A ghost drifts a little faster than a mouse runs. */
 export const SPEED = { run: .36, slide: .12, carry: .9, gold: .8, dust: .72, ghost: .44 };
 export const RULES = {

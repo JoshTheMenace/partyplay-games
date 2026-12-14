@@ -97,6 +97,8 @@ export class PartySession {
   /** True while an immersive XR session presents. Its 2D document may report hidden although the headset is in use, so held input keeps flowing. */
   immersive = false;
   setInput = (payload: unknown) => { if (this.canInput() && (!document.hidden || this.immersive)) this.held.set(payload, performance.now()); };
+  /** A headset may suspend its page immediately after it reports taking the glasses off. */
+  flushInput() { this.held.flush(performance.now(), true); }
   releaseInput = () => this.held.release();
   private sendPending(action: Pending) {
     // Retire only below every unresolved action, including retries from before reconnect.

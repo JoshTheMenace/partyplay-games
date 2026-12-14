@@ -17,22 +17,20 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { claimHeadset, click, hostGame, joinSeat, launch, openPage, readyPhone, sleep } from './room.mjs';
+import { captureStill, claimHeadset, click, hostGame, joinSeat, launch, openPage, readyPhone, sleep } from './room.mjs';
 
-const IWER_URL = 'https://cdn.jsdelivr.net/npm/iwer@2.9.2/build/iwer.min.js';
+import { IWER_URL, xrInit } from './iwer.mjs';
 const { values: args } = parseArgs({ options: { port: { type: 'string' }, 'https-port': { type: 'string' }, game: { type: 'string' }, 'via-picker': { type: 'string' }, out: { type: 'string' }, device: { type: 'string', default: 'metaQuest3' }, probe: { type: 'string' } } });
 if (!args.port || !args.game) throw new Error('Usage: node packages/party-xr/tools/emulated-xr.mjs --port <port> --game <id> [--via-picker "<Title>"] [--https-port <port>] [--out <dir>]');
 const out = args.out ?? `output/xr-prototypes/emulated/${args.game}`, base = `http://127.0.0.1:${args.port}`, headsetBase = args['https-port'] ? `https://127.0.0.1:${args['https-port']}` : base;
 mkdirSync(out, { recursive: true });
-const runtime = await (await fetch(IWER_URL)).text();
-if (!runtime.includes('XRDevice')) throw new Error(`Could not load the emulator runtime from ${IWER_URL}.`);
-const init = `${runtime}\n;(() => { const device = new IWER.XRDevice(IWER.${args.device}, { stereoEnabled: true }); device.installRuntime({ forceInstall: true }); device.position.set(0, 1.6, 0); device.primaryInputMode = 'hand'; window.__xrDevice = device; })();`;
+const init = await xrInit(args.device);
 
 const report = { runtime: IWER_URL, device: args.device, game: args.game, headsetOrigin: headsetBase, checks: [], errors: {} };
 const check = (name, pass, detail) => { report.checks.push({ name, pass: !!pass, ...(detail === undefined ? {} : { detail }) }); console.log(pass ? 'ok  ' : 'FAIL', name, detail === undefined ? '' : JSON.stringify(detail)); };
 const browser = await launch();
 try {
-  const tv = await openPage(browser), glasses = await openPage(browser, { viewport: { width: 1280, height: 720 }, https: true, init }), phone = await openPage(browser, { viewport: { width: 390, height: 844 }, mobile: true });
+  const tv = await openPage(browser, { viewport: { width: 1024, height: 576 } }), glasses = await openPage(browser, { viewport: { width: 960, height: 540 }, https: true, init }), phone = await openPage(browser, { viewport: { width: 390, height: 844 }, mobile: true });
   // `input` is what the device reported, in its own tracking space (a game may have moved the wearer's rig in the world).
   const headset = () => glasses.evaluate(() => { const peek = window.__partyXrHeadset; return peek ? { state: peek.state, input: peek.local, pose: peek.pose, frames: peek.frames } : null; });
   const mirror = () => tv.evaluate(() => window.__partyXrMirror?.pose ?? null);
@@ -45,20 +43,20 @@ try {
   check('the headset page is a secure context with navigator.xr', await glasses.evaluate(() => isSecureContext && !!navigator.xr), { origin: headsetBase });
   const offered = await glasses.getByRole('button', { name: 'These are the glasses', exact: true }).waitFor({ timeout: 15000 }).then(() => true, () => false);
   check('lobby offers "These are the glasses" on a device with immersive support', offered);
-  await glasses.screenshot({ path: `${out}/01-lobby-glasses.png` });
+  await captureStill(glasses, `${out}/01-lobby-glasses.png`);
   await claimHeadset(glasses, { standIn: false }); await readyPhone(phone);
-  await tv.getByText('Everyone is ready').waitFor(); await tv.screenshot({ path: `${out}/02-lobby-tv.png` });
+  await tv.getByText('Everyone is ready').waitFor(); await captureStill(tv, `${out}/02-lobby-tv.png`);
   await click(tv, 'Start game');
   const idle = await until('headset mounted', headset, value => !!value.state.enters && value.frames > 2, 90000);
   check('before Enter: the 2D page previews, offers a session and is not worn', idle.state.link.status === 'idle' && !idle.state.standIn && idle.pose?.worn === false, { enters: idle.state.enters, support: idle.state.support });
-  await glasses.screenshot({ path: `${out}/03-before-enter.png` });
+  await captureStill(glasses, `${out}/03-before-enter.png`);
 
   // A refused permission is a message, not an exception; a second tap works.
   await glasses.evaluate(() => { const real = navigator.xr.requestSession.bind(navigator.xr); navigator.xr.requestSession = () => { navigator.xr.requestSession = real; return Promise.reject(new DOMException('Denied for the test', 'NotAllowedError')); }; });
   await glasses.getByRole('button', { name: /^Enter (VR|AR)$/ }).click();
   const refused = await until('refusal shown', headset, value => !!value.state.link.error);
   check('a refused permission leaves the page idle with a message', refused.state.link.status === 'idle', refused.state.link.error);
-  await glasses.screenshot({ path: `${out}/04-refused.png` });
+  await captureStill(glasses, `${out}/04-refused.png`);
 
   await glasses.getByRole('button', { name: /^Enter (VR|AR)$/ }).click();
   const started = await until('session presenting', headset, value => value.state.link.status === 'presenting' && value.input?.mode !== 'standin');
@@ -70,7 +68,7 @@ try {
   check('the emulated device draws two eyes', eyes.stereo === true, eyes);
   // Optional: a game's own reading of the headset page while two eyes are being drawn (say, its draw calls), kept in the report.
   if (args.probe) { report.probe = await glasses.evaluate(new Function(`return (${args.probe});`)); console.log('probe', JSON.stringify(report.probe)); }
-  await sleep(500); await glasses.screenshot({ path: `${out}/05-in-session-stereo.png` });
+  await sleep(500); await captureStill(glasses, `${out}/05-in-session-stereo.png`);
 
   if (args.game === 'teapot-tiptoe') {
     // Stay level for longer than the default dwell, then deliberately pick a floor spot.
@@ -79,22 +77,30 @@ try {
     await lookDown();
     const placed = await until('house placed by a steady look down', headset, value => value.pose.worn);
     check('looking down places the house without a pinch', placed.input.selects === a.input.selects);
-    await glasses.screenshot({ path: `${out}/05b-house-placed.png` });
+    await captureStill(glasses, `${out}/05b-house-placed.png`);
   }
   await device('device.position.set(values[0], values[1], values[2]); device.quaternion.set(0, Math.sin(values[3] / 2), 0, Math.cos(values[3] / 2));', .3, 1.45, -.2, .6);
   const moved = await until('head pose follows the device', headset, value => Math.abs(value.input.head.p[0] - .3) < .02 && Math.abs(value.input.head.p[1] - 1.45) < .02);
   check('head pose from the XR frame reaches the game', true, { head: moved.input.head, worn: moved.pose.worn, mode: moved.pose.mode });
   const mirrored = await until('TV mirror shows the same pose', async () => ({ sent: (await headset()).pose, shown: await mirror() }), value => !!value.shown && value.shown.worn && value.shown.head.p.every((n, i) => Math.abs(n - value.sent.head.p[i]) < .03), 40000);
   check('the TV mirrors the head pose through the room server', true, { sent: mirrored.sent.head.p, shown: mirrored.shown.head.p });
-  await tv.screenshot({ path: `${out}/06-tv-mirror.png` });
+  await captureStill(tv, `${out}/06-tv-mirror.png`);
 
-  if (args.game === 'tiny-town-tantrum') {
-    // Only the active giant sends hand actions through to the TV.
-    await click(phone, 'Start my turn');
+  // A slow software device can spend an entire turn on the tracking checks. Menu pinches never count as pats.
+  const town = args.game === 'tiny-town-tantrum';
+  async function liveGiant() {
+    const status = () => glasses.evaluate(() => { const v = window.__tttView; return v && { phase: v.phase, left: v.remainingMs, turn: v.turn }; });
+    const ready = await until('giant ready for a gameplay pinch', status, v => v.phase === 'ready' || v.phase === 'live' && v.left > 20000, 50000);
+    if (ready.phase === 'ready') await click(phone, 'Start my turn');
     await phone.locator('.ttt-phone[data-phase="live"]').waitFor();
-    await until('giant sees the live turn', () => glasses.evaluate(() => window.__tttView?.phase), phase => phase === 'live');
-    check('the giant starts the live turn from the phone', true);
+    await until('giant sees the live turn', status, v => v.phase === 'live');
+    await until('hands open in town', headset, value => !!value.input.hands.right && !value.input.select);
+    // Only the live, armed pose carries hand joints. A final ready-screen pose can still be on the TV.
+    const before = await until('open right hand reaches the TV', mirror, value => value?.worn && !!value.hands?.right && !value.select);
+    check('the giant is ready for hand actions', true, { turn: ready.turn, priorCount: before.selects });
+    return before.selects;
   }
+  if (town) await liveGiant();
   // Hands only: a pinch is the select, the ray comes from the hand, fingertips arrive.
   const hands = await until('hand tracked', headset, value => !!value.input.hands.right && value.input.rayFrom === 'hand');
   check('tracked hand: fingertip joints and a hand ray', true, { tip: hands.input.hands.right.tip, rayFrom: hands.input.rayFrom });
@@ -108,7 +114,8 @@ try {
   const left = await until('left pinch selects', headset, value => value.input.select && value.input.selects !== pinched.input.selects);
   check('the other hand takes over without a second press', left.input.selectHand === 'left' && left.input.selects === (pinched.input.selects + 1) % 256);
   await device("device.hands.left.updatePinchValue(0);");
-  await until('left pinch released', headset, value => !value.input.select);
+  const up = await until('left pinch released', headset, value => !value.input.select);
+  check('the open left hand keeps the ray without another press', up.input.selectHand === 'left' && up.input.selects === left.input.selects);
   await device("device.primaryInputMode = 'controller';");
   const stick = await until('controller present', headset, value => !value.input.hands.right && !value.input.hands.left);
   const count = stick.input.selects; await device("device.controllers.right.updateButtonValue('trigger', 1);");
@@ -124,22 +131,26 @@ try {
   await device("device.updateVisibilityState('visible');"); await until('visible again', headset, value => value.pose.worn === true); check('glasses back on: worn again', true);
 
   await until('hands restored', headset, value => !!value.input.hands.right && !value.input.select);
+  const prior = town ? await liveGiant() : 0;
   await device("device.hands.right.updatePinchValue(1);");
   const last = await until('hold during direct end', headset, value => value.input.select);
+  // The town publishes only active gameplay presses. Verify that final press before checking its release.
+  const mirrorCount = town ? (prior + 1) % 256 : last.input.selects;
+  if (town) await until('last pat held on TV', mirror, v => v?.worn && v.select && v.selects === mirrorCount);
   await device('return device.activeSession.end();');
   const ended = await until('session ended', headset, value => value.state.link.status === 'idle' && value.pose.worn === false);
   check('session end returns to the 2D page, idle and not worn', !!ended.state.enters);
   const released = await until('mirror releases on direct end', mirror, value => value && !value.worn && !value.select);
-  check('ending mid-pinch stops the old press and keeps the count', !ended.pose.select && released.selects === last.input.selects);
+  check('ending mid-pinch stops the old press and keeps the count', !ended.pose.select && ended.pose.selects === last.input.selects && released.selects === mirrorCount, { raw: last.input.selects, after: ended.pose.selects, expected: mirrorCount, mirrored: released.selects });
   await device("device.hands.right.updatePinchValue(0);");
-  await glasses.screenshot({ path: `${out}/07-after-exit.png` });
+  await captureStill(glasses, `${out}/07-after-exit.png`);
   await glasses.getByRole('button', { name: /^Enter (VR|AR)$/ }).click();
   if (args.game === 'teapot-tiptoe') await lookDown();
   await until('re-entered', headset, value => value.state.link.status === 'presenting' && value.pose.worn === true); check('re-entry on the same page works', true);
   await sleep(400);
   const resumed = await headset();
   check('re-entering with open hands produces no extra pinch', !resumed.pose.select && resumed.pose.selects === last.input.selects);
-  await glasses.screenshot({ path: `${out}/08-re-entered.png` }); await tv.screenshot({ path: `${out}/09-tv-after-re-entry.png` });
+  await captureStill(glasses, `${out}/08-re-entered.png`); await captureStill(tv, `${out}/09-tv-after-re-entry.png`);
   report.errors = { tv: tv.errors, glasses: glasses.errors, phone: phone.errors };
   check('no page errors', !tv.errors.length && !glasses.errors.length && !phone.errors.length, report.errors);
 } catch (error) { check('run completed', false, String(error?.message ?? error).slice(0, 900)); }

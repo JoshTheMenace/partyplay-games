@@ -119,7 +119,7 @@ try {
   try {
     // The lobby, then the game.
     await roll(shown, ['Sam’s phone, in the lobby', 'Maya’s phone, in the lobby']);
-    await caption('Join on the glasses, then invite up to 32 people to play on their phones.'); await hold(4.4); snap('lobby'); await cut();
+    await caption('One headset. Up to 32 phones.'); await hold(2.6); snap('lobby'); await cut();
     await tap(tv, 'Start game'); await until(() => view()?.phase === 'handoff' && tv.evaluate(() => !!document.querySelector('.tt-tv')), 120);
     let { wearer, hiding } = await cast(); actors.push(...phones);
     // Every screen has its view before the camera rolls (a phone says "Preparing your view" for a moment as a game starts).
@@ -127,7 +127,7 @@ try {
 
     // Turn 1. Put the house down, then handle it: slide, sizes.
     await roll(hiding); log(`turn 1 in ${h.name}: ${wearer} seeks; ${hiding.map(phone => phone.name).join(' and ')} hide`);
-    await caption(`Turn 1, ${h.name}. ${wearer} pinches to place the house on the floor.`);
+    await caption(`First stop, ${h.name}. ${wearer} looks down and pinches to place the house.`);
     seeker.gaze = [.3, 0, -1.05]; await hold(1.2); seeker.gaze = [0, 0, -1.25]; await hold(1.2); await seeker.pinch(); await until(() => seeker.seen?.placed, 8); await attend(0, .2, 1.6); snap('placed');
     await caption('Pinch and drag to slide the house. Tap Size on the sign to scale it.');
     // The head keeps still while the hand pulls: a gaze fixed on the house would follow it, and the pull back would have nothing left to undo.
@@ -145,7 +145,7 @@ try {
     const runner = errand.phone, prop = hiding.find(phone => phone !== runner), gadget = [...h.gadgets].sort((a, b) => run({ x: errand.home[0], z: errand.home[1] }, spotOf(a)) - run({ x: errand.home[0], z: errand.home[1] }, spotOf(b)))[0];
     const nook = nookFor(prop, [errand.crumb, errand.home, spotOf(gadget)]), room = h.rooms[roomAt(h, ...nook)]?.name.toLowerCase() ?? 'house';
     log(`plan: ${prop.name} to the ${room} ${JSON.stringify(nook.map(n => +n.toFixed(2)))}; ${runner.name} crumb ${JSON.stringify(errand.crumb)} home ${JSON.stringify(errand.home.map(n => +n.toFixed(2)))} then the ${gadget.name}`);
-    await caption('Each phone follows its own mouse from above and behind. Drag the picture to swing the camera.');
+    await caption('Drag to look around your mouse. The arrow on the stick turns with the camera.');
     const pad = () => {
       const spot = guideTo(h, runner.mouse.x, runner.mouse.z, runner.me.scouted).at(-1);
       if (spot) runner.go(...spot);
@@ -172,11 +172,11 @@ try {
     if (!(prop.me?.kind >= 0)) log('  the disguise did not take:', JSON.stringify(prop.me));
     await until(() => view().hide < 5200 || view().sub !== 'hide', 60);
     await roll(hiding);
-    await caption(`(${Math.round((clock - hideCut) / 1000)} seconds of the hide are cut here.) ${prop.name} now stands in the ${room} disguised as a ${KIND_NAMES[prop.me?.kind] ?? 'prop'}.`);
+    await caption(`${Math.round((clock - hideCut) / 1000)} seconds later, ${prop.name} is hiding in the ${room} as a ${KIND_NAMES[prop.me?.kind] ?? 'prop'}.`);
     await until(() => view().sub === 'hunt', 12);
 
     // The hunt. The far rooms first; then the light crosses the place where a prop is not a prop.
-    await caption('The sheet lifts. The TV shows only what the seeker’s head can see, so it gives nothing away.');
+    await caption('The sheet lifts! The TV follows the seeker without marking the mice.');
     await frame(4);
     const rooms = h.rooms.map(item => [(item.x0 + item.x1) / 2, (item.z0 + item.z1) / 2]).filter(spot => gap(spot, nook) > .5).sort((a, b) => gap(b, errand.crumb) + gap(b, errand.home) - gap(a, errand.crumb) - gap(a, errand.home));
     for (const spot of rooms.slice(0, 2)) await attend(...spot, 1.6);
@@ -196,7 +196,7 @@ try {
       snap('shake');
     }
     const caught = await chase(runner, 9);
-    await caption(caught ? `The giant catches ${runner.name} for ${catchPoints(view().cast.length - 1)} points. Caught mice return as ghosts…` : 'The caught come back as ghosts…');
+    await caption(caught ? `The giant catches ${runner.name} for ${catchPoints(view().cast.length - 1)} points. Caught mice return as ghosts.` : 'Caught mice come back as ghosts.');
     await hold(1.2); snap('catch');
     if (caught && view().sub === 'hunt') {
       // The ghost floats to a prop the seeker can see and slides it; the seeker pokes the thing that moved.
@@ -205,7 +205,7 @@ try {
         runner.go(target.x, target.z); await attend(...(rooms[0] ?? [0, 0]), .8);
         const ready = await linger(rooms[0] ?? [0, 0], () => runner.me?.haunt >= 0 && !runner.me.rest && runner.arrived, 8);
         if (ready && await runner.tap('Haunt')) {
-          await caption(`…${runner.name}’s ghost haunts a prop and slides it. The giant falls for it. The ghost earns ${RULES.points.fool} points and the giant loses ${RULES.missMs / 1000} seconds.`);
+          await caption(`${runner.name} haunts a prop and slides it. The giant falls for it! The ghost earns ${RULES.points.fool} points and the giant loses ${RULES.missMs / 1000} seconds.`);
           await frame(4); const slide = grid().filter(([x, z]) => standable(h, x, z, true, .1) && gap([x, z], spotOf(target)) > .2 && gap([x, z], spotOf(target)) < .4)[0]; if (slide) runner.go(...slide);
           await attend(target.x, target.z, 1.5); runner.stop(); await hold(.3); snap('ghost');
           const twitch = readProps(view().props).sort((a, b) => gap(spotOf(a), spotOf(runner.mouse)) - gap(spotOf(b), spotOf(runner.mouse)))[0];
@@ -218,7 +218,7 @@ try {
     const huntCut = clock;
     for (let i = 0; view()?.sub === 'hunt' && view().left > 3200; i++) await attend(...rooms[i % rooms.length], 1.2);
     await roll(hiding);
-    await caption(`(${Math.round((clock - huntCut) / 1000)} seconds later.) Time! Every mouse is shown where it hid. Survivors score ${RULES.points.survive}.`);
+    await caption(`${Math.round((clock - huntCut) / 1000)} seconds later, time’s up! The mice reveal their hiding places. Survivors score ${RULES.points.survive}.`);
     await attend(0, 0); await until(() => view().phase === 'recap', 12); await hold(4.6); snap('recap');
 
     // Turn 2, in the same take: the glasses go round, and on a tour the house changes.
@@ -234,7 +234,7 @@ try {
     await until(() => other.arrived || view().hide < 10000, 45); other.stop(); await hold(.3); await other.tap('Disguise');
     await until(() => view().sub === 'hunt', 60); log(`  ${lurker.name} under the ${thing}: ${JSON.stringify(lurker.me?.table)}`);
     await roll(hiding);
-    await caption(`(Its hide is cut too.) ${lurker.name} is under the ${thing}. Tables, beds and benches rattle when pinched.`);
+    await caption(`After the hide, ${lurker.name} is under the ${thing}. Pinch a table, bed or bench to rattle it.`);
     await attend(...corner, 1.6);
     if (table) { await seeker.poke(table, 50); await hold(.5); snap('rattle'); lurker.go(...flee(lurker)); }
     const second = await chase(lurker, 8);
@@ -249,7 +249,7 @@ try {
       if (turn !== 3) continue;
       await until(() => view().sub === 'hunt', 100); for (const phone of hiding) if (phone.mouse) phone.go(...flee(phone));
       await roll(hiding);
-      await caption(`Turn 3, ${wearer}, in ${h.name}. The host can also put the lights out (the giant gets a torch) or double the crumbs.`);
+      await caption(`${wearer} searches ${h.name}. For a harder hunt, try playing by torchlight.`);
       const tour = h.rooms.map(item => [(item.x0 + item.x1) / 2, (item.z0 + item.z1) / 2]).sort((a, b) => a[0] - b[0]);
       for (const [i, spot] of [tour[0], tour[tour.length >> 1], tour.at(-1)].entries()) { await attend(...spot, 1.9); if (i === 1) snap('third-house'); }
       await cut();
@@ -257,8 +257,8 @@ try {
     // The last recap is nine seconds long: the camera comes back for the end of it.
     if (view()?.phase === 'recap') await hold(7);
     await roll([phones[0], phones[1]], ['Sam’s phone', 'Maya’s phone']);
-    await caption('Everyone has worn the glasses. The final standings appear on every screen. Play again keeps the room.');
-    await attend(0, 0); await until(() => view()?.phase === 'finale', 12); await hold(3.2); snap('finale'); await hold(3.4); await cut();
+    await caption('The final standings name the winner. Choose Play again for another house tour.');
+    await attend(0, 0); await until(() => view()?.phase === 'finale', 12); await hold(2.2); snap('finale'); await hold(2.4); await cut();
   } catch (error) { if (error !== STOP) throw error; await cut(true); }
   log(`done: ${frames} frames, ${(frames / fps).toFixed(1)} s${camera.direct ? `; ${camera.direct} pictures captured directly` : ''}`);
   await camera.stop();

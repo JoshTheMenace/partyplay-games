@@ -53,6 +53,14 @@ const phone = (g: Game, playerId: string) => renderToStaticMarkup(createElement(
 }));
 const tv = (g: Game) => renderToStaticMarkup(createElement(TvHud, { view: g.view(), serverNowMs: () => g.now }));
 
+test('the TV distinguishes waiting, passing and starting', () => {
+  assert.match(tv(game({ phones: 0 })), /Waiting for the glasses/);
+  const g = game({ phones: 2 });
+  assert.match(tv(g), /Turn passes in 1:30/);
+  g.wear(); g.until(() => g.view().phase === 'ready');
+  assert.match(tv(g), /Pinch or wait 0:30/);
+});
+
 test('63 maximum names render in the finale, crew controls remain private through the hunt', () => {
   const g = game({ phones: MAX_PHONES, settings: { length: 'single', hunt: 30 } });
   g.start();

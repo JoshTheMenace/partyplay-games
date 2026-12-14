@@ -2,7 +2,8 @@
  * What flies about: confetti when it works; a blob of custard (or whatever a plant spits), smoke, dust and steam when it
  * does not; and the splat on the wearer's visor. All pooled: nothing is created after the scene is built.
  */
-import { AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, SphereGeometry, Sprite, SpriteMaterial, Vector3 } from 'three';
+import { AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, SphereGeometry, SpriteMaterial, Vector3 } from 'three';
+import { scopedSprite } from '../../../../party-3d/src/index';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { CORAL, CREAM, GRAPE, LIME, PI, SUN, clamp, paintTexture } from './kit';
 
@@ -17,8 +18,8 @@ export function buildFx(scope: ResourceScope, parent: Object3D, reduced: boolean
   for (let i = 0; i < PIECES; i++) confetti.setColorAt(i, tone.set(PARTY[i % PARTY.length]));
   // Puffs: soft round sprites for steam, smoke, dust and splatter.
   const soft = scope.own(paintTexture(64, 64, g => { const glow = g.createRadialGradient(32, 32, 2, 32, 32, 31); glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(.55, 'rgba(255,255,255,.7)'); glow.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = glow; g.fillRect(0, 0, 64, 64); }));
-  const puffs = Array.from({ length: PUFFS }, () => { const sprite = new Sprite(scope.own(new SpriteMaterial({ map: soft, transparent: true, depthWrite: false, fog: false, toneMapped: false }))); sprite.visible = false; sprite.renderOrder = 700; group.add(sprite); return { sprite, v: new Vector3(), age: 1, life: 1, size: .3, grow: 1, fade: 1 }; });
-  const burst = new Sprite(scope.own(new SpriteMaterial({ map: soft, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, fog: false, toneMapped: false }))); burst.visible = false; burst.renderOrder = 720; group.add(burst);
+  const puffs = Array.from({ length: PUFFS }, () => { const sprite = scopedSprite(scope, scope.own(new SpriteMaterial({ map: soft, transparent: true, depthWrite: false, fog: false, toneMapped: false }))); sprite.visible = false; sprite.renderOrder = 700; group.add(sprite); return { sprite, v: new Vector3(), age: 1, life: 1, size: .3, grow: 1, fade: 1 }; });
+  const burst = scopedSprite(scope, scope.own(new SpriteMaterial({ map: soft, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, fog: false, toneMapped: false }))); burst.visible = false; burst.renderOrder = 720; group.add(burst);
   // The blob: something thrown at the wearer.
   const blob = new Mesh(scope.own(new SphereGeometry(.09, 12, 9)), scope.own(new MeshBasicMaterial({ color: SUN, toneMapped: false }))), from = new Vector3(), to = new Vector3(); blob.visible = false; group.add(blob);
   // The splat on the visor: a blotch with drips, tinted, that slides down and fades. Whoever owns the eyes parents it to them.

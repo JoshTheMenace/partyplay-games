@@ -45,11 +45,13 @@ Points settle at the turn reveal. Phone scores use each member’s own choices e
 | Liar | 1 per spoiled machine, 2 when the inventor chooses that liar’s wrong flag, 1 for escaping accusation |
 | Any adviser | 1 extra for a successful stamped flag, 2 for predicting the accused card |
 
+A machine’s result sends each adviser the points they earned from flags, the stamp and the machine itself. Both picks count on a two-step machine. The breakdown stays private and resets for the next machine.
+
 A failed first pick ends the machine. Time running out counts as a spoiled machine but earns no wrong-flag bonus. A missed accusation pays no predictions. An abandoned turn pays nobody.
 
 ## Pacing and comfort
 
-The short option is **Quick**, **Two**, **20 seconds**. Party gives two to four turns. Tour gives up to two turns each, capped at eight. Quick gives one. These caps keep a 63-phone room moving. At capacity there are seven crews of eight or nine advisers and one wearer. All 63 scores appear on the TV. Each phone also shows its owner’s rank. A rematch inside the same round resets scores, preserves turn history, then favours those who wore the glasses least.
+The short option is **Quick**, **Two**, **20 seconds**. Party gives two to four turns. Tour gives up to two turns each, capped at eight. Quick gives one. These caps keep a 63-phone room moving. At capacity there are seven crews of eight or nine advisers and one wearer. All 63 scores appear on the TV. Each phone also shows its owner’s rank. Rematches and lobby replays reset scores and keep the room’s wearing order. Taking a turn or passing moves that person to the back.
 
 No walking, jumping, ducking or real grabbing is required. The bench faces the wearer at eye height after handoff, re-entry and pause recovery. The TV can cut to the action and drop the scientist through the floor. The wearer’s camera stays under head tracking. Flying blobs shrink away before reaching the wearer and the visor mark is brief and off-centre. Reduced motion removes splats, flashes and TV shake. In see-through AR the workshop walls disappear. Additive optics get bright names, flags and speech.
 

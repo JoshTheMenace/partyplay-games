@@ -50,7 +50,7 @@ const explain = (error: unknown) => {
     : `XR could not start${error instanceof Error && error.message ? `: ${error.message}` : '.'}`;
 };
 /** Tells the shell an immersive session is presenting: its 2D document may report hidden, and held input must keep flowing. */
-const announce = (active: boolean) => window.dispatchEvent(new CustomEvent('party-immersive', { detail: { active } }));
+const announce = (active: boolean, visible = active) => window.dispatchEvent(new CustomEvent('party-immersive', { detail: { active, visible } }));
 
 export class XrLink {
   state: XrLinkState = { status: 'idle', mode: null, blend: 'opaque', visible: false, features: [], error: null };
@@ -101,7 +101,12 @@ export class XrLink {
         this.set({ status: 'idle', mode: null, blend: 'opaque', visible: false, features: [] });
         announce(false);
       });
-      live.addEventListener('visibilitychange', () => { if (this.session === live) this.set({ visible: live.visibilityState === 'visible' }); });
+      live.addEventListener('visibilitychange', () => {
+        if (this.session !== live) return;
+        this.set({ visible: live.visibilityState === 'visible' });
+        // Subscribers have now queued the released pose. Sleep can suspend even a 16 ms input timer.
+        announce(true, this.state.visible);
+      });
       announce(true);
       this.set({ status: 'presenting', mode, blend: (live.environmentBlendMode as XrLinkState['blend'] | undefined) ?? 'opaque', visible: live.visibilityState === 'visible', features: [...(live.enabledFeatures ?? [])] });
       return true;

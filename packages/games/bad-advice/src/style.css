@@ -131,7 +131,13 @@
 .ba-chips b { position: absolute; left: .32em; top: .23em; font: 400 1.12em/1 var(--font-display); }
 .ba-chips em { position: absolute; right: .1em; top: .2em; border-radius: .55em; background: var(--ba-depth); color: var(--kp-sun); padding: .1em .24em; font-style: normal; font-size: .75em; }
 .ba-chips .ba-badge { font-size: 1.6em; }
-.ba-chips span:last-of-type { font-size: .88em; }
+.ba-chips .ba-badge + span { font-size: .88em; }
+.ba-hold { position: absolute; bottom: .02em; left: 12%; width: 76%; height: .27em; border-radius: 1em; background: #051321; }
+.ba-hold i { display: block; height: 100%; background: var(--ba-sea); border-radius: inherit; }
+.ba-payout { justify-self: stretch; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .38em; }
+.ba-payout > div { background: var(--ba-depth); border-radius: .6em; padding: .5em .1em; color: #b6d2d7; }
+.ba-payout b { display: block; font: 400 1.5em/1.1 var(--font-display); }
+.ba-payout [data-paid='true'] { color: var(--ba-sea); box-shadow: inset 0 0 0 .11em var(--ba-sea); }
 .ba-submit { display: flex; gap: .55em; }
 .ba-submit .kp-btn { flex: 1; padding-inline: .35em; }
 .ba-submit .kp-btn + .kp-btn { flex: 0 0 37%; }
@@ -163,6 +169,8 @@
   .ba-phone { width: min(100%, 56rem); }
   .ba-instrument, .ba-ballot { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: .8em; }
   .ba-sheet .ba-bodge { display: none; }
+  .ba-payout b { display: inline; margin-left: .35em; font-size: 1em; }
+  .ba-payout > div { padding: .25em .1em; }
   .ba-sheet p { max-width: 48ch; }
   .ba-sheet { padding: 0; }
   .ba-predict button { font-size: .92em; }

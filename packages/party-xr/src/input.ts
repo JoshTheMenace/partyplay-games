@@ -34,7 +34,7 @@ export type XrInput = {
   cancelled?: boolean;
   /** Wrapping press count, as sent in the pose. */
   selects: number;
-  /** The tracked hand doing the select, if it is a hand. */
+  /** The hand aiming or pressing. Use select to test whether it is held. */
   selectHand: 'left' | 'right' | null;
   hands: { left?: XrHand; right?: XrHand };
 };
@@ -148,7 +148,12 @@ export class XrSessionInput {
         if (pose) { pointer = source; aim = pose; priority = rank; }
       }
     }
-    if (pointer && aim) this.tracked.add(pointer);
+    if (pointer && aim) {
+      this.tracked.add(pointer);
+      // A quick pinch can be released before its first network update. Keep the ray and its hand together.
+      const side = pointer.handedness;
+      if (!select && pointer.hand && (side === 'left' || side === 'right') && hands[side]) selectHand = side;
+    }
     // A native select can outlive hand tracking. A source that never supplied poses still works with gaze.
     if (active && active.targetRayMode !== 'gaze' && !aim && !(selectHand && hands[selectHand]) && this.tracked.has(active)) {
       this.cancel(); select = false; selectHand = pointer = null;

@@ -209,7 +209,7 @@ type XrInput = {
 
 - **Select** is the session's `selectstart` / `selectend`: a pinch with tracked hands, a trigger if a controller ever appears, a click or tap on the stand-in. `pressed` is true for one frame. If a browser tracks hand joints but never fires `select` for them, a thumb-to-index pinch measured from the joints is used instead (it switches itself off at the first real event).
 - **Placement on return**. `frame.resumed` is true on the first worn frame after entering, a visibility or reference-space reset, or prolonged loss of tracking. Use it to place a board relative to the wearer’s new pose. Brief tracking losses release a grip but keep the board in place.
-- **The ray** follows the pinching hand. Between pinches it stays on that hand while tracked, otherwise it uses the next valid ray, preferring the right hand, then head gaze. Design for a ray that wobbles: `XrUi` grows every button by about four degrees; do the same for your own targets (snap to the nearest valid one).
+- **The ray** follows the pinching hand. `selectHand` identifies that hand even after release. Use `select` to tell whether the pinch is held. Between pinches it stays on that hand while tracked, otherwise it uses the next valid ray, preferring the right hand, then head gaze. Design for a ray that wobbles: `XrUi` grows every button by about four degrees; do the same for your own targets (snap to the nearest valid one).
 - **Hands** exist only with hand tracking. `tip` is the index fingertip; `pinch` is the midpoint of thumb and index, which is where air-drawn ink should come from; `pinching` is measured from the joints; `palm` is the palm centre and `open` says the fingers are extended (a swat, a wave). The stand-in synthesizes a right hand 45 cm along its pointer ray, pinching while the button is held, so hand games work with a mouse.
 - **`blend`**: on `additive` (see-through optics) black is invisible and dark content disappears. Keep AR content bright and saturated; the UI kit already drops dark fills there. `opaque` and `alpha-blend` can show anything.
 
@@ -280,6 +280,8 @@ const mirror = mountXrMirror(canvas, {
 ```
 
 `mountXrMirror` draws a first-person view from the mirrored head (smoothed a little, because raw head motion is tiring to watch) and, in a corner, an outside view with an avatar of the wearer: head with glasses, shoulders, fingertips, pointing beam. `view: { place(camera, head, yaw) {…} }` replaces the first-person main view with a camera you place each frame (a steady view of an air drawing, a wide shot of a dodge); the avatar still follows the pose and is drawn in that view too. `outside: { place(camera, head, yaw) {…}, clearFog: true }` positions that camera yourself (a top-down view over maze walls) and can draw it without the scene's fog; `outside: false` or `mirror.inset = false` removes it. `mirror.parts` names the avatar's pieces (`head`, `body`, `hands`, `beam`): a game with no pointing hides the beam with `mirror.parts.beam.visible = false`. `XrMirrorFrame` is the DOM over the canvas: a visor frame, a label, the inset's border, and your HUD as children. One trap: the shell styles every `<canvas>` inside the scene surface as `width: 100%; height: 100%`, so a 2D canvas in your HUD (a mini-map) needs a selector with two classes to keep its own size. Expect the TV to run 150 to 250 ms behind the wearer.
+
+The mirror follows small movements smoothly. The TV cuts directly to the new pose after a mode change, a change in worn status, or a head movement over 1.5 metres in one snapshot. This keeps the camera out of walls during a blink. The rule applies only to the mirror. Server-side pose history keeps its own timing.
 
 **The pose** the TV receives:
 
@@ -444,6 +446,15 @@ PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node packages/party-xr/tools/emulat
 ```
 
 It gives the headset page of a real room an emulated XR device (Meta's IWER, fetched from a CDN when the script runs, never a dependency or part of a build) and checks the session path end to end: support detection, the lobby's one-tap offer, a refused permission, Enter, stereo frames, head pose into the game and on to the TV, a hand pinch as select with the hand's ray and fingertips, a controller trigger, hidden and visible, session end, re-entry. It writes `report.json` and screenshots under `output/xr-prototypes/emulated/<game>/`. It proves the code path against the WebXR API. It proves nothing about a real device.
+
+For a gameplay check with one tracked hand, serve the same isolated build and run the matching game scenario. The default is the right hand. Run again with `--hand left` and a different output directory to test just the left hand. This uses the browser's real XR session path and the room server. The scenarios in `packages/games/<id>/tools/qa-hand.mjs` move the emulated hand and read game state. For example, Thin Air completes the lesson, draws in stereo, and has the other phone enter the answer.
+
+```sh
+PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node --import tsx packages/party-xr/tools/one-hand.mjs \
+  --port 4410 --https-port 4411 --game thin-air --out output/xr-prototypes/hand/thin-air
+```
+
+Both XR checks can use a local copy of the IWER 2.9.2 browser bundle via `IWER_BUNDLE=/path/to/iwer.min.js`. Real-device comfort, occlusion, reach, optics and thermal performance still need a physical pass.
 
 QA scripts can read `window.__partyXrHeadset` (`state`, `input` in world space, `local` in tracking space, `pose`, `frames`) on the headset page and `window.__partyXrMirror` (`pose`, `frames`) on the TV.
 

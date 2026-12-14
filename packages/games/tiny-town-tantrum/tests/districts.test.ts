@@ -208,6 +208,18 @@ test('bounded tours change district, keep a fair wearer queue across rematches a
   assert.equal(giants.size, 32);
 });
 
+test('host replay keeps the next giant in line and a pass skips an absent driver', () => {
+  const { players } = game({ phones: 32 }), settings = rules.validateSettings({ format: 'sprint' }), giants = new Set<string>();
+  for (let i = 0; i < 32; i++) {
+    const s = rules.create({ roomId: 'town-tour', roundId: String(i), players, seed: i + 1, nowMs: 0 }, settings);
+    const [giant] = s.turns.order; giants.add(giant); rules.applyAction(s, giant, { kind: 'skip', turn: 1 }, 0); rules.dispose(s);
+  }
+  assert.equal(giants.size, 32);
+  const g = game({ phones: 4 }), [first, gone, third] = g.state.turns.order;
+  rules.onPresenceChange(g.state, gone, false, g.now); g.act(first, { kind: 'skip', turn: 1 });
+  assert.equal(g.view().wearer, third);
+});
+
 test('solo sprint reaches a scored finale and the headset can request a new tour', () => {
   const g = game({ phones: 0, settings: { format: 'sprint' } }); g.start();
   g.pinchAt(.38, -.19); g.advance(PINCH_DELAY + STEP); assert(g.sim.tally.flattened >= 1);

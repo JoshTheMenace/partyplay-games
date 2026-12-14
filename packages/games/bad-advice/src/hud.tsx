@@ -5,6 +5,7 @@
  */
 import type { CSSProperties, ReactNode } from 'react';
 import type { ResultsViewProps } from '../../../party-ui/src/index';
+import { XR_TURN_DEFAULTS } from '../../../party-xr/src/turns';
 import { COLORS, PAINT, SYMBOLS, TIME, clockText, liarsFor, worth, type Option, type View } from './model';
 import { headline, kindOf, nameOf, recordOf, revealNow, seatOf, solo, stageOf, standingOf, standings, wearerName } from './show';
 
@@ -49,13 +50,13 @@ export function TvHud({ view, color, serverNowMs }: { view: View; color?: string
     <h1>{alone ? 'Glasses on!' : `${who}, glasses on!`}</h1>
     <p>{robots ? 'Listen to the three robots.' : crews ? 'Your crew votes for one flag per step.' : 'Shout your clue and send a flag from your phone.'} <b>{liars === 1 ? 'One adviser lies.' : `Two ${suspects} lie.`}</b></p>
     <p>Point and pinch for one second. Save a scan for a tricky choice. Catch a liar at the end.</p>
-    <strong>{view.phase === 'ready' ? 'Pinch to start' : 'Waiting for the glasses…'}</strong>
+    <strong>{view.left ? `Turn passes in ${clockText(view.left)}s` : view.phase === 'ready' ? `Pinch or wait ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}s` : 'Waiting for the glasses…'}</strong>
   </div>;
   else if (view.phase === 'paused') card = <div className="ba-card ba-card-small"><h1>Paused</h1><p>Put the glasses back on to continue.</p></div>;
   else if (told?.beat === 'sums' || view.phase === 'finale' || view.phase === 'done') {
     const turn = told?.beat === 'sums', people = standings(view), best = people[0]?.score ?? 0, winners = people.filter(row => row.score === best), reveal = view.reveal;
     card = <div className={`ba-card ${turn ? 'ba-sums' : 'ba-finale'}`} data-count={scoreColumns(people.length)} data-many={people.length > 33}>
-      <p className="kp-eyebrow">{turn ? `Turn ${view.index + 1} of ${view.turns} · ${view.tally.filter(Boolean).length}/${view.rounds} machines solved` : 'Final scores'}</p>
+      <p className="kp-eyebrow">{turn ? `Turn ${view.index + 1} of ${view.turns} · ${view.tally.filter(Boolean).length}/${view.rounds} machines solved${view.next ? ` · Next up · ${nameOf(view, view.next)}` : ''}` : 'Final scores'}</p>
       <h1>{turn && reveal ? reveal.abandoned ? 'Turn abandoned' : reveal.caught ? `${who} caught ${nameOf(view, reveal.accused)}!` : `${reveal.liars.map(id => nameOf(view, id)).join(' & ')} got away!`
         : people.length === 1 ? `${best} points!` : winners.length === 1 ? `${winners[0].name} wins!` : `${winners.length} inventors share the win!`}</h1>
       <Gains view={turn ? view : { ...view, reveal: undefined }}/>

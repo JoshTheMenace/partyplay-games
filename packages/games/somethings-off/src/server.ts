@@ -1,7 +1,8 @@
 /** One shared XR round holds the whole visit. A change lives on the server and the meddlers' phones
  * until the detective catches it or the reveal starts. Even an opaque headset can switch back to AR. */
 import type { GameRules } from '../../../party-contract/src/index';
-import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrTurnOrder, xrWearer, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
+import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrNextWearer, xrTurnOrder, xrWearer, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
+import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
 import { bait, choose, newMind, type BotMind } from './bot';
 import { MAX_PHONES } from './manifest';
 import { COLLECTIONS, COLS, CREWS, KINDS, PAY, PLAIN, PLACES, RATTLES, SEALS, SLOTS, STARE_DEG, THINGS, TIME, darkMs, detectivePay, gazeOff, kindValue, meddled, revealMs, saltOf, sameLook, slotOnRay, whyNot, type Action, type Found, type Happening, type Look, type Pick, type Receipt, type Reveal, type Seat, type Secret, type SecretChange, type Settings, type Stage, type View } from './model';
@@ -10,8 +11,8 @@ type Person = Seat & { connected: boolean; score: number };
 type Change = SecretChange & { stared: number };
 type Ballot = { crew: number; pick: Pick | null; forecast: number | null; left: number; nextAt: number; dared: boolean; bait: number };
 type Match = {
-  headsetId: string; roster: Person[]; rotation: string[]; collections: number[];
-  settings: Settings; config: XrTurnConfig; turns: XrTurns; pose: XrPose | null;
+  headsetId: string; roster: Person[]; rotation: XrRotation; collections: number[];
+  settings: Settings; config: XrTurnConfig; turns: XrTurns; pose: XrPose | null; carried: boolean; headsetAwayAt: number | null;
   tickAt: number; random: number; seq: number; rev: number; complete: boolean;
 };
 type Turn = {
@@ -30,6 +31,8 @@ function shuffle<T>(state: Match, values: T[]) {
   }
   return values;
 }
+const rotations = createXrRotationStore();
+const present = (state: Match, id: string) => id === state.headsetId || !!state.roster.find(person => person.id === id)?.connected;
 /** Small rooms all get a go. A rematch starts at the front of the remaining queue. */
 function order(rotation: string[], length: Settings['length']) {
   if (length === 'single') return rotation.slice(0, 1);
@@ -47,9 +50,22 @@ const find = (state: State, slot: number) => state.changes.find(change => change
 const samePick = (a: Pick, b: Pick) => a.a === b.a && a.b === b.b && a.kind === b.kind;
 const copy = (looks: readonly Look[]) => looks.map(look => [...look] as Look);
 
+// A phone can sleep while its owner reads the instructions in the glasses. A headset
+// still worn from the previous turn alone is no sign the next person picked it up.
+function passAt(state: Match) {
+  const { turns, headsetAwayAt } = state;
+  if (turns.phase !== 'handoff' && turns.phase !== 'ready') return 0;
+  if (state.rotation.order.length === 1) return headsetAwayAt === null ? 0 : Math.max(turns.phaseAt, headsetAwayAt) + 90000;
+  const waiting = turns.phase === 'handoff' && !state.pose?.worn;
+  if (!waiting && !state.carried) return 0;
+  if (!present(state, xrWearer(turns)!)) return turns.phaseAt + 12000;
+  return waiting ? turns.phaseAt + 90000 : 0;
+}
+
 function deal(state: Match): Turn {
   const wearer = xrWearer(state.turns)!;
-  state.rotation = [...state.rotation.filter(id => id !== wearer), wearer];
+  state.carried = !!state.pose?.worn;
+  if (present(state, wearer)) offerXrTurn(state.rotation, wearer);
   state.rev++;
   const collection = state.collections[(state.turns.turn - 1) % state.collections.length], stock = COLLECTIONS[collection].stock.split(' ');
   const themed = PLAIN.filter(item => stock.includes(THINGS[item].id)), rest = shuffle(state, PLAIN.filter(item => !themed.includes(item)));
@@ -261,12 +277,12 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
   create(ctx, settings) {
     const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' || people.length < 2 ? computerPlayers(computerFill(Math.max(0, people.length - 1), 3)) : [];
     const seat = (person: { id: string; name: string; color: string }, bot: boolean): Person => ({ id: person.id, name: person.name, color: person.color, bot, connected: true, score: 0 });
-    const participants = people.length ? people : [headset], rotation = xrTurnOrder(participants.map(player => player.id), ctx.seed);
+    const participants = people.length ? people : [headset], rotation = rotations.start(ctx, xrTurnOrder(participants.map(player => player.id), ctx.seed));
     const match: Match = {
       headsetId: headset.id, roster: [...participants.map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))], settings,
       config: { ...XR_TURN_DEFAULTS, turnMs: 180000, recapMs: revealMs(3), finaleMs: 12000, abandonMs: 45000 },
-      turns: createXrTurns(order(rotation, settings.length), ctx.nowMs), rotation, collections: [],
-      pose: null, tickAt: ctx.nowMs, random: ctx.seed >>> 0 || 1, rev: 0, seq: 0, complete: false,
+      turns: createXrTurns(order(rotation.order, settings.length), ctx.nowMs), rotation, collections: [],
+      pose: null, carried: false, headsetAwayAt: null, tickAt: ctx.nowMs, random: ctx.seed >>> 0 || 1, rev: 0, seq: 0, complete: false,
     };
     match.collections = settings.collection < 0 ? shuffle(match, COLLECTIONS.map((_, i) => i)) : [settings.collection];
     return Object.assign(match, deal(match));
@@ -283,7 +299,7 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
         study(state); return;
       case 'skip': {
         if (playerId !== xrWearer(turns) && nowMs - turns.phaseAt < 12000) throw new Error('Give them a moment. Anyone can skip after 12 seconds.');
-        const next = skipXrTurn(turns, nowMs);
+        const next = skipXrTurn(turns, nowMs, id => present(state, id));
         if (!next) throw new Error('Too late to skip. The turn has started.');
         if (next === 'next') Object.assign(state, deal(state));
         else state.rev++;
@@ -292,8 +308,8 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
       case 'again': {
         if (turns.phase !== 'finale') throw new Error('The visit is not over yet.');
         for (const item of state.roster) item.score = 0;
-        const here = state.rotation.filter(id => state.roster.some(person => person.id === id && person.connected));
-        restartXrTurns(turns, order(here.length ? here : state.rotation, state.settings.length), nowMs);
+        const here = state.rotation.order.filter(id => present(state, id));
+        restartXrTurns(turns, order(here.length ? here : state.rotation.order, state.settings.length), nowMs);
         Object.assign(state, deal(state)); return;
       }
       case 'pick':
@@ -349,9 +365,11 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     const ms = Math.max(0, nowMs - state.tickAt);
     state.tickAt = nowMs;
     const { turns, config } = state, pose = state.pose = inputs.get(state.headsetId) ?? null;
-    const here = (id: string) => id === state.headsetId || !!state.roster.find(person => person.id === id)?.connected;
-    if ((turns.phase === 'handoff' || turns.phase === 'ready') && nowMs - turns.phaseAt >= (!here(xrWearer(turns)!) ? 12000 : 90000)) {
-      if (skipXrTurn(turns, nowMs) === 'next') Object.assign(state, deal(state));
+    const here = (id: string) => present(state, id);
+    if (!pose?.worn) state.carried = false;
+    const pass = passAt(state);
+    if (pass && nowMs >= pass) {
+      if (skipXrTurn(turns, nowMs, here) === 'next') Object.assign(state, deal(state));
       return;
     }
     for (const event of stepXrTurns(turns, nowMs, pose && { worn: pose.worn, selects: pose.selects }, config, here)) {
@@ -363,16 +381,22 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     }
     if (turns.phase === 'live' && pose?.worn) advance(state, Math.min(ms, nowMs - turns.phaseAt + dtSeconds * 1000), nowMs);
   },
-  onPresenceChange(state, playerId, connected) { const person = state.roster.find(item => item.id === playerId); if (person) person.connected = connected; },
-  publicView(state) {
+  onPresenceChange(state, playerId, connected, nowMs) {
+    if (playerId === state.headsetId) state.headsetAwayAt = connected ? null : nowMs;
+    const person = state.roster.find(item => item.id === playerId); if (person) person.connected = connected;
+  },
+  publicView(state, { nowMs }) {
+    // Before play, a positive clock means the turn will pass to the next player.
+    const pass = passAt(state);
     const { turns, pose, stage, collection } = state, playing = live(state), over = turns.phase === 'recap';
     const shown = over || playing && stage === 'hunt' ? state.now : playing && stage === 'study' ? state.base : null;
     const hidden = stage === 'hunt' ? state.changes.flatMap(c => c.found ? [] : c.b === undefined ? [c.a] : [c.a, c.b]) : [];
     const scan = state.scanned && stage === 'hunt' ? [0, 1, 2].map(n => hidden.filter(slot => PLACES[slot][COLLECTIONS[collection].scan] === n).length) : null;
+    const next = turns.phase === 'recap' && turns.order.length > 1 ? xrNextWearer(turns, id => present(state, id)) : null;
     return {
       rev: state.rev, roster: state.roster.map(({ id, name, color, bot }) => ({ id, name, color, bot })), headsetId: state.headsetId,
-      turn: turns.turn, index: turns.index, turns: turns.order.length, phase: turns.phase, phaseAt: turns.phaseAt, wearer: xrWearer(turns), collection,
-      stage: playing ? stage : null, left: Math.max(0, Math.round(state.left)), total: stage === 'study' ? TIME.study : stage === 'dark' ? darkMs(state.changes.length) : state.settings.hunt * 1000,
+      turn: turns.turn, index: turns.index, turns: turns.order.length, phase: turns.phase, phaseAt: turns.phaseAt, wearer: xrWearer(turns), next: next === state.headsetId ? null : next, collection,
+      stage: playing ? stage : null, left: pass ? Math.max(1, Math.ceil(pass - nowMs)) : Math.max(0, Math.round(state.left)), total: stage === 'study' ? TIME.study : stage === 'dark' ? darkMs(state.changes.length) : state.settings.hunt * 1000,
       scene: shown && copy(shown), pose: pose && packPose(pose), grouped: !!state.crewSlots[0]?.length,
       saboteurs: state.crewSlots.length, locked: state.changes.length, heard: state.changes.filter(c => c.applied).map(c => c.kind),
       seals: state.seals.map(row => [row, stage === 'hunt' ? hidden.filter(slot => Math.floor(slot / COLS) === row).length : -1]), scan,

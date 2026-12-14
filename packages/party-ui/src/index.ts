@@ -20,7 +20,7 @@ export type SceneViewProps<Settings, PublicView, PrivateView = unknown> = {
 };
 /** Optional nonvisual audio owner, retained from lobby through results. Never receives private state. */
 export type GameAudioProps<PublicView> = { phase: RoomPhase; roundId: string | null; publicView: PublicView | null; connected: boolean; viewRole: 'display' | 'controller'; isHost: boolean; serverNowMs(): number };
-export type LobbyViewProps<Settings> = { roomId: string; lobbyId: string; players: RosterPlayer[]; playerId: string | null; isHost: boolean; settings: Settings; connected: boolean; maxPlayers?: number; cover?: string; error?: string | null; onChoice(choice: unknown): void; onReady(ready: boolean): void };
+export type LobbyViewProps<Settings> = { roomId: string; lobbyId: string; players: RosterPlayer[]; playerId: string | null; isHost: boolean; settings: Settings; connected: boolean; maxPlayers?: number; cover?: string; xrJoin?: { secureUrl?: string; localHost: boolean }; error?: string | null; onChoice(choice: unknown): void; onReady(ready: boolean): void };
 export type GameClientModule<Input, Action, Settings, PublicView, PrivateView> = {
   immersivePhone?: boolean;
   LobbyView?: ComponentType<LobbyViewProps<Settings>>;

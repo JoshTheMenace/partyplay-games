@@ -2,7 +2,8 @@
  * Who is in the workshop: the wearer as everyone else sees them, the computer advisers and what they say, the flags the
  * advisers plant over things, and the name cards of the accusation. Drawn from what the screen was sent, nothing more.
  */
-import { CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, SphereGeometry, Sprite, SpriteMaterial, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, SphereGeometry, SpriteMaterial, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { scopedSprite } from '../../../../party-3d/src/index';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { yawOf, type XrPose } from '../../../../party-xr/src/pose';
 import { CARD, PERCH, cardPlace } from '../model';
@@ -156,7 +157,7 @@ export function buildBots(scope: ResourceScope, parent: Object3D) {
 export type Tag = { at: Vector3; text: string; color: string; style: 'flag' | 'mark' | 'cross' };
 /** Small signs over things: an adviser's nudge flag, or a mark only this screen shows. */
 export function buildTags(scope: ResourceScope, parent: Object3D, size: number) {
-  const tags = Array.from({ length: 8 }, () => { const art = new Painted(scope, 320, 104), sprite = new Sprite(scope.own(new SpriteMaterial({ map: art.texture, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }))); sprite.renderOrder = 820; sprite.visible = false; parent.add(sprite); scope.defer(() => sprite.removeFromParent()); return { art, sprite, shown: 0, key: '' }; });
+  const tags = Array.from({ length: 8 }, () => { const art = new Painted(scope, 320, 104), sprite = scopedSprite(scope, scope.own(new SpriteMaterial({ map: art.texture, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }))); sprite.renderOrder = 820; sprite.visible = false; parent.add(sprite); scope.defer(() => sprite.removeFromParent()); return { art, sprite, shown: 0, key: '' }; });
   return {
     sprites: tags.map(tag => tag.sprite),
     update(list: readonly Tag[], dt: number, scale = 1, additive = false) {

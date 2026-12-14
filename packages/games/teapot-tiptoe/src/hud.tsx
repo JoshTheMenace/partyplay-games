@@ -7,6 +7,7 @@ export const clock = (ms: number) => { const seconds = Math.ceil(ms / 1000); ret
 export const RULE_NAMES = ['Classic', 'Lights out', 'Crumb feast'] as const;
 export const RULE_BLURBS = ['Hide, tiptoe, freeze when watched.', 'The seeker sees only what the torch lights.', 'Twice the crumbs, twice as fast.'] as const;
 export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+export const sizeHint = (bothHands: boolean) => bothHands ? 'PINCH WITH BOTH HANDS\nTO TURN AND STRETCH IT' : 'TRY TURN OR SIZE\nABOVE THE HOUSE';
 const short = (name: string) => name.replace('stack of ', '');
 /** A line for the newest thing that happened, in words the seeker may read too. */
 export function news(view: View, item: Fx): string {
@@ -24,7 +25,7 @@ export function news(view: View, item: Fx): string {
     case 'home': return item.tier === 2 ? `The golden crumb went down the ${room} hole!` : `A crumb went down the ${room} hole.`;
     case 'hunt': return 'The hunt is on!';
     case 'pop': return (RULES.drill as readonly number[]).includes(item.tier ?? 0) ? 'Pop! That earns another Shake.' : 'Pop!';
-    case 'quake': return !item.tier ? 'The house is shaking! Freeze!' : item.tier > 1 ? `Shake! ${item.tier - 1} caught on the move.` : 'Shake! Nobody was moving.';
+    case 'quake': return !item.tier ? 'The house is shaking! Freeze!' : item.tier > 1 ? `Shake! ${item.tier - 1} ${item.tier === 2 ? 'mouse' : 'mice'} yelped.` : 'Shake! Nobody was moving.';
     case 'gold': return `A golden crumb in the ${(h.rooms[item.kind ?? 0]?.name ?? 'house').toLowerCase()}!`;
     case 'skip': return 'The glasses are passed on.';
     default: return '';
@@ -39,10 +40,15 @@ export function toast(view: View, item: Fx): string {
 /** What every screen says about the turn: a headline and a line under it. */
 export function headline(view: View): [string, string] {
   const people = players(view), name = (id: string | null) => people.find(person => person.id === id)?.name, wearer = name(view.wearer) ?? 'Seeker', hiders = people.filter(person => person.role === 'hide'), caught = hiders.filter(person => person.caught).length, house = HOUSES[view.house].name, next = name(view.next);
+  if (view.phase === 'finale' || view.phase === 'done') {
+    const humans = people.filter(person => !person.bot), best = Math.max(0, ...humans.map(person => person.score)), leaders = humans.filter(person => person.score === best);
+    const points = `${best} ${best === 1 ? 'point' : 'points'}`;
+    if (humans.length === 1) return [caught === hiders.length ? 'Every mouse caught!' : `Caught ${caught} of ${hiders.length} mice`, `You scored ${points}.`];
+    return ['Final standings', leaders.length === 1 ? `${leaders[0].name} wins with ${points}.` : `${leaders.length} players tie at ${points}.`];
+  }
   return view.phase === 'handoff' ? [`${wearer}, you’re up!`, `Sit down, put on the glasses and put ${house} on the floor.`]
     : view.phase === 'ready' ? [`Pinch Start, ${wearer}!`, `The mice get ${view.hides} seconds to hide in ${house}.`]
     : view.phase === 'paused' ? ['Paused', 'The glasses came off. The clock waits.']
-    : view.phase === 'finale' || view.phase === 'done' ? ['Final standings', view.of > 1 ? `${view.of} turns with the glasses.` : 'One turn with the glasses.']
     : view.sub === 'over' ? [caught === hiders.length ? `${wearer} caught them all!` : `${wearer} caught ${caught} of ${hiders.length}`, `${caught === hiders.length ? `With ${clock(view.left)} to spare.` : 'The rest were hiding here.'}${next ? ` ${next} is next.` : ''}`]
     : view.sub === 'hide' ? [`No peeking! ${Math.ceil(view.hide / 1000)}`, view.popped ? `The mice are hiding. ${wearer} has popped ${view.popped} dust ${view.popped === 1 ? 'bunny' : 'bunnies'}.` : `The mice are hiding. ${wearer} warms up on dust bunnies.`] : ['', ''];
 }
@@ -78,7 +84,8 @@ export function TvHud({ view, nowMs: now }: { view: View; nowMs: number }): Reac
  */
 export function Standings({ view, me, limit = 99 }: { view: View; me?: string | null; limit?: number }) {
   const recap = view.sub === 'over' && view.phase === 'recap', all = players(view).filter(person => recap && person.role !== 'idle' || !person.bot).sort((a, b) => +a.bot - +b.bot || b.score - a.score), people = all.filter(person => !person.bot);
-  const rows = all.length > limit ? all.filter((person, i) => i < limit - 1 || person.id === me).slice(0, limit) : all, mine = people.find(person => person.id === me);
+  const mine = people.find(person => person.id === me), rows = all.slice(0, limit);
+  if (mine && !rows.includes(mine)) rows[limit - 1] = mine;
   return <>
     {mine && people.length > 6 && <p className="tt-mine">You are <b>{ordinal(rankOf(people, mine))}</b> of {people.length} with <b className="kp-numeral">{mine.score}</b>{recap && mine.role !== 'idle' && <em> (+{mine.turn} this turn)</em>}</p>}
     <ol className="tt-standings" data-long={rows.length > 8 || undefined}>{rows.map(person => <li key={person.id} data-me={person.id === me || undefined} data-bot={person.bot || undefined}>

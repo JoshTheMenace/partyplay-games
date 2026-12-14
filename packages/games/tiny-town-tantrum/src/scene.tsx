@@ -83,6 +83,10 @@ function mountPhone({ scope, canvas, scene, kit, sfx, tracks, props, ready, fail
   let yaw = 0, close = 0, tilt = 0, turn = -1, aspect = 1, height = 600;
   mountThreeScene(canvas, {
     signal: scope.signal, scene, camera, quality, onMetrics,
+    minFrameIntervalMs() {
+      const { publicView: view, playerId } = props();
+      return view?.phase === 'live' && view.drivers.includes(playerId ?? '') ? 0 : 80;
+    },
     resize(next) { height = canvas.clientHeight; aspect = next; camera.aspect = next; camera.fov = next < 1 ? 66 : 52; camera.updateProjectionMatrix(); },
     frame(nowMs, dt) {
       const { publicView: view, serverNowMs, playerId } = props(), seconds = nowMs / 1000; if (!view) return;

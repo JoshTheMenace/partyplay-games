@@ -19,9 +19,9 @@ let rooms = 0;
 /** A room on a fake clock: the headset seat `hs` and `people` phones. Each table is its own room unless it names one. */
 class Table {
   now = 1000; state: State; inputs = new Map<string, Input>();
-  constructor(people = 3, settings: Record<string, unknown> = {}, seed = 7, roomId = `room-${++rooms}`) {
+  constructor(people = 3, settings: Record<string, unknown> = {}, seed = 7, roomId = `room-${++rooms}`, roundId = 'round') {
     const players = seats(people), valid = rules.validateSettings(settings); rules.validateStart!(players, valid);
-    this.state = rules.create({ roomId, roundId: 'round', players, seed, nowMs: this.now }, valid);
+    this.state = rules.create({ roomId, roundId, players, seed, nowMs: this.now }, valid);
   }
   hold(pen: Pen | null = null, worn = true) { this.inputs.set('hs', rules.parseInput({ pose: packPose({ ...restPose('standin'), worn }), tip: '', pen })); }
   run(ms: number, step = 100) { for (let t = 0; t < ms; t += step) { this.now += step; rules.tick(this.state, this.inputs, step / 1000, this.now); } }
@@ -327,20 +327,55 @@ test('an all-sitting rematch preserves the finale until an artist opts in, even 
   t.stroke(1, squiggle(70));
   t.act(t.guessers()[0], { kind: 'guess', text: word });
   t.finishTurn();
-  for (const id of t.state.cycle) t.act(id, { kind: 'sit', on: true });
-  const before = t.pub, cursor = t.state.cursor;
+  const roster = [...t.state.rotation.order]; // Each handoff moves a name to the back.
+  for (const id of roster) t.act(id, { kind: 'sit', on: true });
+  const before = t.pub, queue = [...t.state.rotation.order];
   assert.equal(before.phase, 'finale');
   assert(before.needsArtist && before.gallery.length && before.scores.some(score => score > 0));
   for (const id of ['hs', 'p1']) assert.match(t.why(id, { kind: 'again' }), /opt in/);
   assert.deepEqual(t.pub, before);
-  assert.equal(t.state.cursor, cursor);
-  const artist = t.state.cycle[(cursor + before.turns) % t.state.cycle.length];
+  assert.deepEqual(t.state.rotation.order, queue);
+  const artist = queue[before.turns];
   t.act(artist, { kind: 'sit', on: false });
   assert(!t.pub.needsArtist);
   t.act('p1', { kind: 'again' });
   assert.equal(t.pub.phase, 'handoff');
   assert.equal(t.pub.wearer, artist);
   assert(t.pub.scores.every(score => score === 0) && !t.pub.gallery.length);
+});
+
+test('a full room keeps the artist queue through quick lobby replays', () => {
+  const phones = MAX_ROOM_PLAYERS - 1, seen: string[] = [];
+  for (let round = 1; seen.length < phones; round++) {
+    const t = new Table(phones, { length: 'quick' }, round, 'quick-queue', String(round));
+    while (t.pub.wearer) { seen.push(t.pub.wearer); t.act(t.pub.wearer, { kind: 'skip' }); }
+  }
+  assert.equal(new Set(seen.slice(0, phones)).size, phones);
+  assert.deepEqual(seen.slice(phones), seen.slice(0, seen.length - phones));
+});
+
+test('sitting out survives lobby replay until a phone volunteers', () => {
+  const first = new Table(4, {}, 1, 'sit-out', 'a');
+  const roster = [...first.state.rotation.order];
+  for (const id of roster) first.act(id, { kind: 'sit', on: true });
+  const used = first.state.used.size, next = new Table(4, {}, 2, 'sit-out', 'b');
+  assert.equal(next.pub.phase, 'finale');
+  assert(next.pub.needsArtist && next.seat('p2').sit);
+  assert.equal(next.state.used.size, used);
+  next.act('p2', { kind: 'sit', on: false });
+  next.act('p1', { kind: 'again' });
+  assert.equal(next.pub.wearer, 'p2');
+  assert(next.state.turns.order.every(id => id === 'p2'));
+});
+
+test('all 63 phones can keep three words apiece in the hat', () => {
+  const phones = MAX_ROOM_PLAYERS - 1, t = new Table(phones);
+  for (let i = 1; i <= phones; i++) {
+    for (let j = 1; j <= 3; j++) t.act('p' + i, { kind: 'hat', text: `flying hat ${i} number ${j}` });
+    assert.equal(t.seat('p' + i).hat.length, 3);
+  }
+  assert.equal(t.pub.hat, 3 * phones);
+  assert.match(t.why('p1', { kind: 'hat', text: 'one more hat' }), /3 words waiting/);
 });
 
 test('a new round in the same room does not deal the same words again', () => {

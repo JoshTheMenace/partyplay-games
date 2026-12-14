@@ -91,7 +91,7 @@ export type Gremlin = {
   /** A person's id, a computer's, or `pack-n` when several phones share it. */
   id: string; name: string; color: string; bot: boolean;
   /** How many phones share it, and who holds the paw until when (its own id when it is one phone or a computer). */
-  size: number; paw: string; pawUntil: number;
+  size: number; paw: string; nextPaw?: string; pawUntil: number;
   /** Tenths of an energy point. */
   energy: number;
   /** Mischief this turn and over the evening. */
@@ -130,7 +130,7 @@ export function finaleTitle(view: View) {
 }
 /** A line of the evening's honours: who, for what. */
 export type Award = { title: string; name: string; color: string; detail: string };
-/** The wearer's first half minute: one thing to do at a time. 0 blink to a wisp, 1 bonk the gremlin, 2 pop the fake cog, 3 pick a charm. */
+/** The wearer's lesson: one thing to do at a time. 0 blink to a wisp, 1 bonk the gremlin, 2 pop the fake cog, 3 pick a charm. */
 export type Lesson = { step: 0 | 1 | 2 | 3; vent: number; node: number; trap: number; doneAt: number };
 /** Calibrating the flinch meter on the person wearing the glasses now. */
 export type Calibration = { step: 'look' | 'wait' | 'boo' | 'done'; n: number; until: number; result: { look: number; jumps: number[] } | null };
@@ -138,7 +138,7 @@ export type View = {
   /** Counts changes to the fields the snapshot cache holds back: `people`, `standings`, `awards`, `tuning`. */
   rev: number;
   headsetId: string; pose: number[] | null;
-  turn: { id: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null; wearerName: string; remainingMs: number; totalMs: number; index: number; count: number; house: number; gentle: boolean; /** Their first turn in the glasses: a longer clock and slower gremlins. */ rookie: boolean; charm: Charm | null };
+  turn: { id: number; phase: XrTurnPhase; phaseAt: number; autoStartAt: number | null; wearer: string | null; wearerName: string; remainingMs: number; totalMs: number; index: number; count: number; house: number; gentle: boolean; /** Their first turn in the glasses: a longer clock and slower gremlins. */ rookie: boolean; charm: Charm | null };
   /** Everybody on a phone, and the gremlin each of them plays this turn (-1: none, they wear the glasses or joined late). */
   people: { id: string; name: string; color: string; pack: number }[];
   gremlins: Gremlin[];
@@ -162,7 +162,7 @@ export type View = {
   lesson: Lesson | null; cal: Calibration | null;
   events: GameEvent[];
   /** The finished turn, during its recap. */
-  recap: { wearerName: string; escaped: boolean; ms: number; cogs: number; score: number; best: { by: string; score: number; scare: ScareKind } | null; top: { name: string; color: string; points: number } | null } | null;
+  recap: { next?: string; wearerName: string; escaped: boolean; ms: number; cogs: number; score: number; best: { by: string; score: number; scare: ScareKind } | null; top: { name: string; color: string; points: number } | null } | null;
   /** Everyone's evening so far; the finale reads it. */
   standings: Standing[]; awards: Award[];
   /** The TV must not show what the wearer must not know: they can see it through their glasses. */
@@ -182,6 +182,11 @@ export type Action =
 /** Held input: the headset's packed pose, or a phone steering its bug (−1…1 each way). */
 export type Held = number[] | { sx: number; sy: number } | null;
 
+export function passLine(view: View, playerId?: string | null) {
+  const next = view.people.find(person => person.id === view.recap?.next);
+  return !next ? 'Final scores next.' : next.id === playerId ? 'You’re next. Take the glasses.' : `Pass the glasses to ${next.name}.`;
+}
+export const startHint = (turn: View['turn'], now: number) => turn.autoStartAt === null ? 'Take your time' : `Starts in ${Math.max(1, Math.ceil((turn.autoStartAt - now) / 1000))}s`;
 export const clock = (ms: number) => { const seconds = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
 /** A gremlin is at its vent (not in the ducts) at `nowMs`. */
 export const atVent = (gremlin: Pick<Gremlin, 'arriveAt'>, nowMs: number) => nowMs >= gremlin.arriveAt;

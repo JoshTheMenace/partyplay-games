@@ -1,5 +1,5 @@
 /**
- * The houses: three floor plans on the same 4.2 m by 3 m footprint, each compiled into the walls, doorways and boxes the
+ * The houses: four floor plans on the same 4.2 m by 3 m footprint, each compiled into the walls, doorways and boxes the
  * rules test sight and movement against. Pure, shared by the server, every screen and the tests. Bright, saturated tones:
  * dark colours vanish on see-through glasses.
  */
@@ -263,6 +263,17 @@ export function floorOf(h: House): Floor {
   });
   FLOORS.set(h, floor = { open, reach, props, crumbs, starts }); return floor;
 }
+/** Look along the first stretch of yellow dots. Stop before a bend that would put a wall in front of the mouse. */
+export function guideHeading(h: House, x: number, z: number, path: [number, number][]) {
+  const aim = path.slice(0, 8).reverse().find(([a, b]) => {
+    const steps = Math.ceil(Math.hypot(a - x, b - z) / (CELL / 2));
+    // Allow a few millimetres for rounding the angle to degrees on the wire.
+    for (let i = 1; i <= steps; i++) if (!standable(h, x + (a - x) * i / steps, z + (b - z) * i / steps, false, MOUSE + .003)) return false;
+    return true;
+  }) ?? path[0];
+  return aim ? Math.atan2(aim[0] - x, aim[1] - z) : 0;
+}
+export const openingHeading = (h: House, x: number, z: number) => guideHeading(h, x, z, guideTo(h, x, z, 0));
 /** A phone draws the shortest walk through open doors to a practice pad, or home with a crumb.
  * Flood from all goals together, once per house and objective. Each subsequent step is a lookup. */
 const guides = new Map<House, Map<number, Int16Array>>();

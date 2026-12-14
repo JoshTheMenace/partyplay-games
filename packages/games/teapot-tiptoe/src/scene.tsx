@@ -1,16 +1,16 @@
 /** One scene for both roles: the glasses' seat mounts the wearer's view, the TV mounts the mirror. Lazy, so phones load it only for their own 3D view. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Color, Group, Scene, Vector3 } from 'three';
+import { Color, Group, Ray, Scene, Vector3 } from 'three';
 import type { SceneViewProps } from '../../../party-ui/src/index';
 import { ResourceScope } from '../../../party-runtime/src/index';
 import { PoseTrack, XrHeadsetPanel, XrMirrorFrame, XrSfx, XrStage, gazeRay, inputInFrame, isStandInSeat, mountXrHeadset, mountXrMirror, unpackPose, useSlowed, type Vec3, type XrButton, type XrHeadset } from '../../../party-xr/src/client';
 import { packPose } from '../../../party-xr/src/pose';
 import { HOUSES } from './houses';
 import { DUSK, nightStage } from './night';
-import { HX, HZ, RULES, SCALE, SCALES, TALL, TUNE_KEYS, TUNE_SPEC, aimAt, framePlace, gazeOf, isTuneKey, onHouse, placement, pull, shortTurn, readCrumbs, readDust, readMice, readProps, readTune, scalePose, snapTune, tuned, twoHands, type Grip, type Head, type Hold, type Own, type Settings, type Suspect, type Tune, type TuneKey, type View } from './model';
+import { HX, HZ, RULES, SCALE, SCALES, TALL, TUNE_KEYS, TUNE_SPEC, aimAt, framePlace, gazeOf, isTuneKey, onHouse, placement, pull, shortTurn, readCrumbs, readDust, readMice, readProps, readTune, scalePose, signHeight, snapTune, tuned, twoHands, type Grip, type Head, type Hold, type Own, type Settings, type Suspect, type Tune, type TuneKey, type View } from './model';
 import { buildHouse, type Draw } from './house';
 import { CUES, OWN, RECIPES, bed, cue } from './audio';
-import { TvHud, clock, headline, news, toast } from './hud';
+import { TvHud, clock, headline, news, sizeHint, toast } from './hud';
 import { TunePanel } from './tune';
 
 type Button = 'start' | 'move' | 'turn' | 'size' | 'shake' | 'tune' | 'prev' | 'less' | 'more' | 'next' | 'reset' | 'done';
@@ -28,7 +28,7 @@ declare global { interface Window { __teapotTiptoe?: {
 const TUNE_STORE = 'teapot.tune';
 const keptTune = (): Partial<Tune> => { try { const raw: unknown = JSON.parse(localStorage.getItem(TUNE_STORE) ?? '{}'); return raw && typeof raw === 'object' ? raw as Partial<Tune> : {}; } catch { return {}; } };
 /** What the dust sheet tells the wearer to try next, in the order a first turn needs it: poke, slide, turn and stretch. Each is learnt by doing it. */
-const HINTS = { pop: 'POINT AT THE DUST BUNNY\nPINCH TO POP IT', slide: 'PINCH THE SHEET AND PULL\nTHE HOUSE SLIDES', size: 'PINCH WITH BOTH HANDS\nTO TURN AND STRETCH IT' };
+const HINTS = { pop: 'POINT AT THE DUST BUNNY\nPINCH TO POP IT', slide: 'PINCH THE SHEET AND PULL\nTHE HOUSE SLIDES', size: 'size' };
 const shakes = (view: View) => { const next = (RULES.drill as readonly number[]).find(count => count > view.popped); return next ? `POP ${next - view.popped} MORE\nFOR ANOTHER SHAKE` : `${view.shakes} SHAKES READY\nKEEP POPPING`; };
 
 /** What the seeker's view lists, ready to draw. At the recap every mouse is shown as a mouse, the caught ones as the ghosts they became. */
@@ -120,13 +120,14 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
           if (current && current.turn !== turnWas) { turnWas = current.turn; slid = sized = false; tuning = -1; }
           if (hunt) tuning = -1;
           // A hint nobody manages for a while steps aside for the next: hand tracking may simply not see two hands here.
-          const hint = !current ? '' : hide && current.hide <= 7000 ? `PINCH A SUSPECT\nREAL PROPS COST ${RULES.missMs / 1000}S` : !current.popped ? HINTS.pop : !slid ? HINTS.slide : !sized ? HINTS.size : shakes(current);
-          if (hint !== hintWas || !hide) { hintWas = hint; hintAt = frame.nowMs; } else if (frame.nowMs - hintAt > 12000) { if (hint === HINTS.slide) slid = true; else if (hint === HINTS.size) sized = true; }
+          const stepHint = !current ? '' : hide && current.hide <= 7000 ? `PINCH A SUSPECT\nREAL PROPS COST ${RULES.missMs / 1000}S` : !current.popped ? HINTS.pop : !slid ? HINTS.slide : !sized ? HINTS.size : shakes(current);
+          if (stepHint !== hintWas || !hide) { hintWas = stepHint; hintAt = frame.nowMs; } else if (frame.nowMs - hintAt > 12000) { if (stepHint === HINTS.slide) slid = true; else if (stepHint === HINTS.size) sized = true; }
+          const hint = stepHint === HINTS.size ? sizeHint(frame.presenting && !!input.hands.left && !!input.hands.right) : stepHint;
           house.light({ additive: frame.blend === 'additive', glow: tune.glow / 100, dark: current?.rule === 1 && hunt, ring: tune.ring / 100 });
           const draw = paint(current, mine?.head ?? null, !stage.placed, frame.nowMs, dt, tune, hint, tune.echo, tune.dwell ? dwellFor / tune.dwell : 0);
           // What a pinch would poke: a prop or a mouse in sight, a table, bed or bench to rattle, or, under the dust sheet, the warm-up's dust bunny.
           const suspects: Suspect[] = hunt ? [...draw.props.map(prop => ({ id: prop.id, x: prop.x, z: prop.z, tall: TALL.prop })), ...draw.mice.map(mouse => ({ id: mouse.id, x: mouse.x, z: mouse.z, tall: TALL.mouse })), ...h.rattles]
-            : hide && current.drill.length ? [{ id: current.drill[0], x: current.drill[1] / 1000, z: current.drill[2] / 1000, tall: .165, y: TALL.sheet }] : [];
+            : hide && current.drill.length ? [{ id: current.drill[0], x: current.drill[1] / 1000, z: current.drill[2] / 1000, tall: TALL.bunny, y: TALL.sheet }] : [];
           // Smooth continuous hover. A press can come from the other hand, so judge both edges on their own rays.
           if (mine) { const k = aim.fresh && frame.presenting && !input.pressed && !input.released && tune.steady ? 1 - Math.exp(-dt * 1000 / tune.steady) : 1; for (const i of [0, 1, 2] as const) { aim.o[i] += (mine.ray.o[i] - aim.o[i]) * k; aim.d[i] += (mine.ray.d[i] - aim.d[i]) * k; } const long = Math.hypot(...aim.d) || 1; aim.d = [aim.d[0] / long, aim.d[1] / long, aim.d[2] / long]; }
           aim.fresh = !!mine;
@@ -149,7 +150,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
             if (input.pressed && !frame.uiUsed) { if (aimed) { armed = aimed.id; armedAt = frame.nowMs; } else if (floor) { grabbed = onHouse(want, ...floor); from = [want.x, want.z]; } }
             if (grabbed && input.select && floor) { pull(want, grabbed, ...floor); if (Math.hypot(want.x - from[0], want.z - from[1]) > .2) slid = true; }
             // A poke lands when the pinch lets go still on the suspect it began on; sliding off it calls it off. A tracked hand's pinch must also last a moment, or a twitch pokes things.
-            if (input.released && armed !== null && armed === aimedId) { if (frame.presenting && frame.nowMs - armedAt < tune.hold) say('Hold the pinch a moment longer.', now); else send('poke', armed); }
+            if (input.released && armed !== null && armed === aimedId) { if (frame.presenting && frame.nowMs - armedAt < tune.hold) say('Hold the pinch longer.', now); else send('poke', armed); }
             if (!input.select) armed = grabbed = null;
           }
           // Ease to where the hands put it, and stand the house on the stage: an unscaled frame the pose is sent in, with the house scaled inside it.
@@ -168,7 +169,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
           const at = inStage(input.head.p), away = Math.atan2(-at.x, -at.z), settle = 1 - Math.exp(-dt / .25); angle += shortTurn(away - angle) * (1 - Math.exp(-dt / .35));
           const edge = Math.max(...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([sx, sz]) => { const x = sx * HX * hold.scale, z = sz * HZ * hold.scale; return (fx + x * Math.cos(turned) + z * Math.sin(turned)) * Math.sin(angle) + (fz - x * Math.sin(turned) + z * Math.cos(turned)) * Math.cos(angle); }));
           out += ((stage.placed ? Math.max(.8, edge + .15) : 0) - out) * (stage.placed && out ? settle : 1);
-          rise += ((stage.placed ? tune.sign / 100 + (buttons.start.mesh.visible || buttons.move.mesh.visible || open ? .32 : 0) : .3) - rise) * settle;
+          rise += ((stage.placed ? signHeight(tune.sign, hold.scale, hide, buttons.start.mesh.visible || buttons.move.mesh.visible || open) : .3) - rise) * settle;
           sign.position.set(Math.sin(angle) * out, rise, Math.cos(angle) * out); sign.scale.setScalar(stage.placed ? 1 : .6); sign.lookAt(spot.set(...input.head.p));
           const hiding = current ? current.tally.filter((flags, i) => i % 4 === 2 && (flags & 7) === 1).length : 0, latestFx = current?.fx.filter(item => now - item.at < 2400 && news(current, item)).at(-1);
           const [title, line] = current ? headline(current) : ['Teapot Tiptoe', ''], key = TUNE_KEYS[Math.max(0, tuning)], spec = TUNE_SPEC[key], unit = spec.unit && ` ${spec.unit}`;
@@ -193,6 +194,17 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
       // The clock rides the sign with Turn, Size and Shake (or Tune) under it, and Start and Move under those between turns. Wide, tall targets: a pinch wobbles.
       // Tune swaps all of it for the tuning table: one number at a time, with which way to turn it.
       const ui = mounted.ui, status = ui.panel(.8, .3, { title: 'Teapot Tiptoe' }), tuner = ui.panel(.8, .46, {}), step = (by: number) => () => { const key = TUNE_KEYS[tuning]; if (key) retune(key, tune[key] + by * TUNE_SPEC[key].step); };
+      // On a high table a low hand can point through a bunny at the sign behind it.
+      // Let a direct hit (one degree of wobble) reach the bunny, even inside a button's generous margin.
+      const pointer = new Ray();
+      ui.blockedByScene = (ray, distance) => {
+        const view = latest.current.publicView;
+        if (tuning >= 0 || view?.sub !== 'hide' || !view.drill.length) return false;
+        const center = house.group.localToWorld(spot.set(view.drill[1] / 1000, TALL.sheet + TALL.bunny / 2, view.drill[2] / 1000));
+        pointer.origin.set(...ray.o); pointer.direction.set(...ray.d);
+        const depth = pointer.origin.distanceTo(center);
+        return depth < distance && pointer.distanceSqToPoint(center) < (.045 * hold.scale + .017 * depth) ** 2;
+      };
       const lookDown = ui.panel(.93, .26, { title: 'Look down to place', lines: ['Choose a spot on a table or the floor.'], tone: 'sky' });
       lookDown.mesh.visible = false;
       mounted.hud.group.add(lookDown.mesh);

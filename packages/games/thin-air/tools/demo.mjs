@@ -75,8 +75,8 @@ export default {
     /** The wearer turns their head, the way nobody in glasses ever stands still: the TV's view of them follows. */
     const glance = async yaw => { const [from, pitch] = await headset.evaluate(() => [window.__partyXrStandIn.yaw, window.__partyXrStandIn.pitch]); for (let n = 1; n <= 24; n++) { const t = n / 24; await ctx.standIn('look', from + (yaw - from) * t * t * (3 - 2 * t), pitch); await tick(); } };
 
-    caption('One device is the XR glasses. Everyone else joins on a phone, and the TV shows the room what the wearer draws.');
-    await seconds(5.4); still('lobby', -40);
+    caption('One artist draws in the air. The room guesses.');
+    await seconds(2.7); still('lobby', -Math.round(fps));
     // Not filmed: the round loading, and Bo and Sam passing the glasses on, so that the one who draws is the one whose phone is away.
     film(false); const cutAt = await tv.evaluate(() => performance.now());
     await ctx.tap(tv, 'Start game');
@@ -88,28 +88,28 @@ export default {
     await glasses(now => now.locked && now.unlock, 30); await seconds(.6);
     skipped = { atFrame: recorded, ms: Math.round(await tv.evaluate(() => performance.now()) - cutAt) }; film(true);
 
-    caption('Ada’s turn. She looks around, then pinches “I am Ada”, so the last wearer never sees her cards.');
+    caption('Ada pinches “I am Ada” to open her private cards.');
     await seconds(.8); await glance(.32); await glance(-.26); await glance(0); await seconds(1);
     await pinch(headset, 'unlock', undefined, wait); await glasses(now => now.lesson === 0, 10);
-    caption('First time in the glasses, so she learns by doing: pinch, hold and move draws a line in the air.');
+    caption('Try a practice stroke. Pinch and move your hand to draw, then let go to lift the pen.');
     await seconds(2.2);
     await draw(headset, [[1, [[-.3, 0, .5], [-.1, .16, .5], [.1, -.02, .5], [.3, .14, .5]]]], { wait, step: stepMs, color: false, speed: .55 }); await glasses(now => now.lesson !== 0, 10); await seconds(1);
-    caption('Look down for the palette: a colour, Undo, then Done. The TV ticks each step off, so the room learns too.');
+    caption('Look down for the palette. Pick a colour, undo a stroke, then pinch Done.');
     still('lesson', 40); await nod(headset, DOWN, wait); await seconds(1.1);
     await pinch(headset, 'colors', 2, wait); await glasses(now => now.lesson !== 1, 10); await seconds(1); await pinch(headset, 'undo', undefined, wait); await glasses(now => now.lesson !== 2, 10); await seconds(1); await pinch(headset, 'done', undefined, wait);
     const dealt = await glasses(now => now.choices, 10); await nod(headset, 0, wait);
     if (!dealt.choices.includes(WORD)) throw new Error(`No “${WORD}” in this deal: ${dealt.choices.join(', ')}.`);
     note('deal', { text: dealt.choices.join(' · ') });
 
-    caption('Her cards come one at a time: medium, tricky, fiendish. Only the glasses are ever sent the words.');
+    caption('Ada can pick a medium, tricky or fiendish word. Only she can see the choices.');
     for (let flips = 0; flips < 3; flips++) { const now = await targets(headset); if (now.choices[now.shown] === WORD) break; await seconds(flips ? 1.6 : 4.4); await pinch(headset, 'other', undefined, wait); }
     await seconds(2.4);
-    caption('While she chooses, Sam writes a word for the hat. Sooner or later somebody will have to draw it.');
+    caption('Sam puts a suggestion in the hat. It might come up on someone else’s turn.');
     await say(sam, 'bo\'s parallel parking', undefined, '#ta-hat'); await seconds(5.2); still('card', -30); await pinch(headset, 'card', undefined, wait);
     await phase(now => now.phase === 'live', 10); const from = recorded;
 
     // The drawing: the canopy first, so the room guesses everything it is not, then the lines and the figure that give it away.
-    caption('She takes the tricky one and draws it in the air, in 3D. No video is sent: the TV redraws her ink and sways around it to show the depth.');
+    caption('Ada picks the tricky word. As she draws, the TV moves around the sketch to show its depth.');
     const aspect = await headset.evaluate(() => innerWidth / innerHeight), strokes = SOLIDS[WORD].map(([color, points]) => [color, points.map(point => ahead(point, { fov: 56, aspect }))]);
     let tint = 2;
     const pen = async (begin, end) => { for (const [color, points] of strokes.slice(begin, end)) { if (color !== tint) { await pinch(headset, 'colors', tint = color, wait); await seconds(.25); } await draw(headset, [[color, points]], { wait, step: stepMs, speed: .68, color: false }); } };
@@ -117,38 +117,49 @@ export default {
     await pen(0, 2); await say(sam, 'an umbrella');
     await pen(2, 4); still('drawing', -15);
     caption('Sam turns the drawing on his phone to see it from the side. Nobody else’s view moves.');
-    const paper = await ctx.rect(sam.page, { selector: '.ta-paper canvas' });
-    if (!paper) throw Error('The live sketch is missing.');
-    await sam.page.mouse.move(paper.x, paper.y); await sam.page.mouse.down();
-    for (let i = 1; i <= fps; i++) { await sam.page.mouse.move(paper.x + paper.width * .28 * i / fps, paper.y); await tick(); }
-    await sam.page.mouse.up(); await seconds(1); still('turn-the-sketch');
+    const orbit = async (page, amount) => {
+      const paper = await ctx.rect(page, { selector: '.ta-paper canvas' });
+      if (!paper) throw Error('The sketch is missing.');
+      await page.mouse.move(paper.x, paper.y); await page.mouse.down();
+      for (let i = 1; i <= fps; i++) { await page.mouse.move(paper.x + paper.width * amount * i / fps, paper.y); await tick(); }
+      await page.mouse.up();
+    };
+    await orbit(sam.page, .28); await seconds(1); still('turn-the-sketch');
     await ctx.tap(sam.page, { selector: '.ta-reset' }); await seconds(1);
     caption('Sam and Bo race to type their guesses. Wrong answers appear on the TV and in front of the artist.');
     await say(bo, 'a lampshade'); await pen(4, 6); await say(sam, 'jellyfish');
     await pen(6, 8); still('guesses', 20);
-    caption('A near miss is told it is close, without giving the word away.');
+    caption('Close! The game nudges Bo without giving away the word.');
     await say(bo, 'skydiving'); await pen(8, 10); await seconds(.8);
     await say(bo, WORD, () => caption('Bo gets it! Faster guesses are worth more, and the artist scores for everyone who gets there.'));
     await until(() => !typing.length, 10); await seconds(4.6);
     let now = await view();
     if (now.phase === 'live' && !now.lastCall) {
-      caption('Ada looks down and pinches Done: a last ten seconds for everybody still guessing.');
+      caption('Ada pinches Done. Anyone still guessing gets ten more seconds.');
       await seconds(.6); await pinch(headset, 'done', undefined, wait); await seconds(2.4); await say(sam, WORD);
     }
     now = await phase(value => value.phase === 'recap', 20); await nod(headset, 0, wait);
     note('reveal', { text: `${now.got.length} of ${now.of} got it` });
 
-    caption('The reveal: the word, who got it and what it was worth, while the drawing takes a turn.');
+    caption('The sketch turns around. Now everyone can see the word and who guessed it.');
     await seconds(4.8); still('reveal', -20);
-    caption('Then every phone votes for the wrong guess that made it laugh.');
+    caption('Vote for the wrong guess that made you laugh.');
     for (const [phone, pick] of [[sam, '“a lampshade”'], [bo, '“an umbrella”']]) { await seconds(.9); if (await ctx.rect(phone.page, pick)) await ctx.tap(phone.page, pick); }
+    await glance(-.2); await glance(0);
     await phase(value => value.phase === 'finale', 15); quiet.push([from, recorded]);
 
     caption('Replay the best sketches. Drag to turn any drawing and save it from your favourite angle.');
-    await until(() => has(tv, '.ta-caption'), 10); await seconds(5.2); still('gallery', -30);
-    await until(() => has(tv, '.ta-awards'), 10); caption('…then awards for the people in the room…');
-    await until(() => has(tv, '.ta-finale'), 20); caption('…and the final scores. Play again deals a new evening.');
-    await seconds(5.5); still('scores', -40);
+    await until(() => has(tv, '.ta-caption'), 10); await seconds(.9);
+    await ctx.tap(sam.page, { selector: '.ta-play' }); await seconds(1.7);
+    await ctx.tap(sam.page, { selector: '.ta-play' }); await orbit(sam.page, -.2); await seconds(.4); still('gallery');
+    await ctx.tap(sam.page, { selector: '.ta-play' });
+    await until(() => has(tv, '.ta-awards'), 10); caption('Each award celebrates a different part of the game.');
+    await seconds(.7);
+    const [postcard] = await Promise.all([sam.page.waitForEvent('download', { timeout: 30000 }), ctx.tap(sam.page, 'Save art')]);
+    await postcard.saveAs(`${OUT}/parachute.png`); note('saved', { text: 'Sam saves the drawing from this angle.' });
+    await ctx.tap(bo.page, { selector: '.ta-play' });
+    await until(() => has(tv, '.ta-finale'), 20); caption('Final scores! Pick Play again for a fresh set of words.');
+    await seconds(4.5); still('scores', -Math.round(fps));
     save();
     console.log(`  ${captions.length} captions, ${stills.length} stills, ${(recorded / fps).toFixed(1)} s`);
   },

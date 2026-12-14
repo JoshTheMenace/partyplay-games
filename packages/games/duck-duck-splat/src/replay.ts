@@ -1,5 +1,5 @@
-import { mixPose, unpackPose } from '../../../party-xr/src/pose';
-import { KINDS, type Clip, type Shot, type View } from './model';
+import { mixPose, quatFromYawPitch, restPose, unpackPose, type Vec3, type XrPose } from '../../../party-xr/src/pose';
+import { KINDS, SHOW, showAt, type Clip, type Shot, type View } from './model';
 import { splat } from './visor';
 
 /** A clip as a view the world can draw at instant `t` of it: the wearer as they were, what was in the air, and the chefs who threw it. */
@@ -12,6 +12,32 @@ export function clipFrame(view: View, clip: Clip, t: number, slot: number) {
     pose, cream: struck.slice(-6), replay: { tape: clip.shots, coming: clip.shots.filter(shot => shot.t0 > t && shot.t0 < t + 1500), until: (t - clip.live) / 100 },
     view: { ...view, base: { ...view.base, wearer: clip.wearer, kitchen: clip.kitchen, line: clip.line, throwers: clip.line, next: [] }, turn: -1 - slot - clip.turn * 8, phase: 'live', stage: clip.replay.kind === 'cake' ? 'cake' : 'frenzy', stand: clip.stand, th: [], kt: [], shots: clip.shots.filter(shot => shot.t0 <= t && !done(shot)), results, cream: [], fire: 0, marks: clip.marks, volleyAt: 0, shiftAt: 0, gadget: [gadget, gadget < 0 ? 0 : t + 1e6, -1, 0], stuck: [0, 0], cake: [0, 1, 0], lesson: null, calib: null } satisfies View,
   };
+}
+
+/** The same moment on every screen, even for somebody rejoining halfway through a clip. */
+export function showMoment(view: View, serverNowMs: number) {
+  if (view.phase === 'done') return { part: 'scores' } as const;
+  if (view.phase !== 'finale') return null;
+  const show = view.base.show, beat = showAt(show, Math.max(0, serverNowMs - view.phaseAt));
+  if (beat.part === 'award') return { ...beat, award: show!.awards[beat.index] };
+  if (beat.part !== 'clip') return beat;
+  const clip = show!.clips[beat.index], speed = (clip.t1 - clip.t0) / (SHOW.clipMs - 500);
+  return { ...beat, clip, speed, time: Math.min(clip.t1, clip.t0 + beat.ms * speed) };
+}
+
+/** An award's winner on the spot: turned to the camera, bouncing, both arms up. */
+function cheering(ms: number): XrPose {
+  const jump = Math.sin(ms / 106), bob = jump * .05;
+  const hand = (side: number): Vec3 => {
+    const wave = Math.sin(ms / 131 + side);
+    return [.06 + side * .18, 1.73 + bob + wave * .14, side * (.43 - wave * .06)];
+  };
+  return { ...restPose('standin'), head: { p: [0, 1.57 + bob, 0], q: quatFromYawPitch(-1.4 + jump * .09, jump * .06) }, hands: { left: hand(-1), right: hand(1) }, open: { left: true, right: true } };
+}
+export function awardFrame(view: View, serverNowMs: number, who: number) {
+  const other = (index: number) => index !== who;
+  const base = { ...view.base, wearer: who, line: view.base.line.filter(other), throwers: view.base.throwers.filter(other) };
+  return { view: { ...view, base, marks: [] }, pose: cheering(serverNowMs) };
 }
 
 /** A local replay can never hold up the room or replace a new turn. */

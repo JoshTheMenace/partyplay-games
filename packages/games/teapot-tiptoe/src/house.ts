@@ -3,10 +3,11 @@
  * build.ts; this file draws it. Budget: a house is three draw calls (floor, walls, furniture) and is built the first time it
  * is shown; props, mice, ghosts, crumbs, dust, doors and confetti are instanced; one spotlight is the gaze. Contact shadows are baked or instanced.
  */
-import { BoxGeometry, type BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry, RingGeometry, SphereGeometry, SpotLight, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
+import { BoxGeometry, type BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry, RingGeometry, SphereGeometry, SpotLight, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
+import { scopedSprite } from '../../../party-3d/src/index';
 import type { ResourceScope } from '../../../party-runtime/src/resources';
 import { forward } from '../../../party-xr/src/pose';
-import { CORAL, CREAM, GRAPE, INK, LIME, PROPS, SKY, SUN, bunny, details, doorLeaf, floorTexture, furniture, lighter, merge, mouse, paint, slab, walls } from './build';
+import { CORAL, CREAM, GRAPE, INK, LIME, PROPS, SKY, SUN, bunny, details, doorLeaf, floorTexture, furniture, lighter, merge, mouse, paint, plinth, slab, walls } from './build';
 import { HOUSES } from './houses';
 import { CRUMB, DOOR, GAZE, GOLD, HX, HZ, RULES, TALL, WALL, gazeSpot, type Fx, type Gaze, type Head, type MouseView, type PropView, type Suspect } from './model';
 
@@ -26,21 +27,25 @@ export type HouseView = ReturnType<typeof buildHouse>;
 export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toasts?: boolean } = {}) {
   const group = new Group(), body = new Group(), life = new Group(), cut = { at: { value: new Vector3(0, 0, -1) }, r: { value: 0 } };
   // The cut runs through the mouse for tables and walls. Keep enough depth for its own disguise.
-  const lit = (more = {}, clearance = .048) => {
+  const lit = (more = {}, clearance = .048, level = 0) => {
     const material = scope.own(new MeshLambertMaterial({ vertexColors: true, ...more }));
     if (options.cut) material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { cutAt: cut.at, cutR: cut.r, clearance: { value: clearance } });
+      Object.assign(shader.uniforms, { cutAt: cut.at, cutR: cut.r, clearance: { value: clearance }, level: { value: level } });
       shader.fragmentShader = shader.fragmentShader.replace('void main() {', `
         uniform vec3 cutAt;
-        uniform float cutR, clearance;
+        uniform float cutR, clearance, level;
         void main() {
+          // Clip walls vertically to keep the wallpaper, windows and skirting together.
+          float height = cameraPosition.y - dot(vViewPosition, viewMatrix[1].xyz);
+          float depth = vViewPosition.z + level * viewMatrix[1].z * (height - .042);
           float fade = fract(dot(floor(gl_FragCoord.xy), vec2(.5, .25)));
-          if (vViewPosition.z < cutAt.z + clearance && distance(gl_FragCoord.xy, cutAt.xy) < cutR * (.84 + .16 * fade)) discard;
+          float fringe = clearance > 0.0 ? .032 * fade : 0.0;
+          if (depth < cutAt.z + clearance + fringe && distance(gl_FragCoord.xy, cutAt.xy) < cutR * (1.0 - .16 * fade)) discard;
       `);
     };
     return material;
   };
-  const solid = lit(), open = lit({ side: DoubleSide }), china = options.cut ? lit({ side: DoubleSide }, -.111) : open;
+  const solid = lit({}, .048, 1), open = lit({ side: DoubleSide }, .12, .5), china = options.cut ? lit({ side: DoubleSide }, -.111) : open;
   const tinted = scope.own(new MeshLambertMaterial({ vertexColors: true })), ghostly = scope.own(new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .62, depthWrite: false }));
   // Each house is built the first time it is shown and kept: a tour comes back to it.
   const plane = scope.own(new PlaneGeometry(HX * 2, HZ * 2).rotateX(-Math.PI / 2)), built = new Map<number, { all: Group; floor: Mesh }>();
@@ -70,9 +75,9 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
   const dust = pool(scope.own(paint(new SphereGeometry(.02, 7, 5), '#efe3cc')), 192), confetti = pool(scope.own(paint(new BoxGeometry(.012, .012, .003), '#ffffff')), 96), rings = pool(ringShape, 64, flat('#ffffff', { opacity: .9 }));
   // Marks a phone alone is shown: a pad where a gadget is set off, and the holes while its mouse carries a crumb.
   const pads = pool(scope.own(new RingGeometry(.45, 1, 5).rotateX(-Math.PI / 2)), 24, flat('#ffffff', { opacity: .85 }));
-  const path = pool(scope.own(new RingGeometry(0, 1, 10).rotateX(-Math.PI / 2)), 20, flat('#fff77a'));
+  const path = pool(scope.own(new SphereGeometry(1, 8, 6)), 20, flat('#fff77a'));
   // A door in every doorway, hinged on one jamb and standing open; a mouse that runs through sets it swinging.
-  const doors = pool(merge(scope, doorLeaf()), Math.max(...HOUSES.map(house => house.doors.length)), solid), pools = [...props, mice, faces, ghosts, shadows, crumbs, golds, dust, rings, pads, path, doors];
+  const doors = pool(merge(scope, doorLeaf()), Math.max(...HOUSES.map(house => house.doors.length)), options.cut ? open : solid), pools = [...props, mice, faces, ghosts, shadows, crumbs, golds, dust, rings, pads, path, doors];
   // The dust sheet over the house while the mice hide: the countdown and what to do with these seconds, written on top of it where the wearer is
   // looking anyway. The writing is a label of its own, turned by quarter turns to read the right way up from wherever the wearer sits.
   const canvasOf = (width: number, height: number) => { const canvas = Object.assign(document.createElement('canvas'), { width, height }), texture = scope.own(new CanvasTexture(canvas)); texture.colorSpace = SRGBColorSpace; return { c: canvas.getContext('2d')!, texture }; };
@@ -118,13 +123,13 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
     const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), c = canvas.getContext('2d')!;
     c.fillStyle = fill; c.beginPath(); c.arc(32, 32, 30, 0, Math.PI * 2); c.fill(); c.fillStyle = fill === SUN ? INK : CREAM; c.font = '900 46px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 32, 35);
     const texture = scope.own(new CanvasTexture(canvas)); texture.colorSpace = SRGBColorSpace; const material = scope.own(new SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, toneMapped: false }));
-    return Array.from({ length: 6 }, () => { const sprite = new Sprite(material); sprite.renderOrder = 21; sprite.visible = false; return sprite; });
+    return Array.from({ length: 6 }, () => { const sprite = scopedSprite(scope, material); sprite.renderOrder = 21; sprite.visible = false; return sprite; });
   };
   const bangs = badge('!', CORAL), notes = badge('♪', SUN).slice(0, 4).map(sprite => ({ sprite, born: -1e9 }));
   // A few words where something just happened, for the screens that look through the seeker's eyes: the wearer reads them without looking away.
   const toasts = Array.from({ length: options.toasts ? 4 : 0 }, () => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 448, height: 96 }), texture = scope.own(new CanvasTexture(canvas)); texture.colorSpace = SRGBColorSpace;
-    const sprite = new Sprite(scope.own(new SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, toneMapped: false }))); sprite.renderOrder = 22; sprite.visible = false; return { canvas, texture, sprite, born: -1e9 };
+    const sprite = scopedSprite(scope, scope.own(new SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, toneMapped: false }))); sprite.renderOrder = 22; sprite.visible = false; return { canvas, texture, sprite, born: -1e9 };
   });
   for (let i = 0; i < TICKS; i++) { const turn = Math.PI - i / TICKS * Math.PI * 2, tick = new Object3D(); tick.position.set(Math.sin(turn) * 1.24, .004, Math.cos(turn) * 1.24); tick.rotation.y = turn; tick.updateMatrix(); arc.setMatrixAt(i, tick.matrix); }
   for (const mesh of [aimRing, aimHalo, grab, eye, torchRing]) { mesh.renderOrder = 20; mesh.visible = false; }
@@ -163,7 +168,12 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
     /** Which house stands here (an index into HOUSES). A new one starts clean: nothing glides in from where the last house's things stood. */
     show(index: number) {
       if (index === shown || !HOUSES[index]) return; shown = index; h = HOUSES[index]; swings = h.doors.map(() => -1e9); smooth.clear(); bits.length = 0; localSlot = -1;
-      if (!built.has(index)) { const all = new Group(), floor = new Mesh(plane, scope.own(new MeshLambertMaterial({ map: floorTexture(scope, h) }))); all.add(floor, new Mesh(merge(scope, walls(h)), solid), new Mesh(merge(scope, furniture(h)), open)); body.add(all); built.set(index, { all, floor }); }
+      if (!built.has(index)) {
+        const all = new Group(), floor = new Mesh(plane, scope.own(new MeshLambertMaterial({ map: floorTexture(scope, h) })));
+        all.add(floor, new Mesh(merge(scope, walls(h, !options.cut)), solid), new Mesh(merge(scope, furniture(h)), open));
+        if (options.cut) all.add(new Mesh(merge(scope, plinth(h)), tinted));
+        body.add(all); built.set(index, { all, floor });
+      }
       for (const [key, made] of built) { made.all.visible = key === index; made.floor.visible = !placing; }
     },
     /** How the house is lit. See-through glasses add light to the real room, so the wash stays up there; `glow` is the wearer's own brightness; lights out (`dark`) leaves a dim house and the torch. A phone keeps its lights on and is shown the torch's reach (`torch`). */
@@ -222,6 +232,11 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
           put(faces, at.x, hop, at.z, turn, MOUSE, undefined, height, tilt);
         }
         if (item.carry && !item.caught) put(item.carry === 2 ? golds : crumbs, at.x, .116 + hop, at.z, nowMs / 300, item.carry === 2 ? 1.6 : 1.2);
+        if (d.rings && mine) {
+          // A dark edge and white keyline keep your own ring distinct on a busy floor.
+          put(rings, at.x, .006, at.z, 0, .089, INK, 1);
+          put(rings, at.x, .006, at.z, 0, .082, CREAM, 1);
+        }
         if (d.rings && (mine || !item.caught)) put(rings, at.x, .006, at.z, 0, mine ? .075 : .052, color, 1);
         if (item.exposed && !item.caught && bang < bangs.length) { const sprite = bangs[bang++]; sprite.visible = true; sprite.position.set(at.x, .2, at.z); sprite.scale.setScalar(.085 + Math.sin(nowMs / 60) * .012); }
       }
@@ -236,9 +251,12 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
       for (const puff of d.dust) put(dust, puff.x, .014 + puff.age * .012, puff.z, puff.x * 40, (.7 + puff.age * .35) * Math.max(.15, 1 - puff.age / 4.6));
       if (d.done !== undefined) h.gadgets.forEach((gadget, i) => { if (!(d.done! >> i & 1)) put(pads, gadget.x, .005, gadget.z, nowMs / 900, .05 + Math.sin(nowMs / 300 + i) * .006, GRAPE, 1); });
       if (d.carrying) for (const hole of h.holes) put(pads, hole.x + hole.nx * .07, .005, hole.z + hole.nz * .07, -nowMs / 500, .07 + Math.sin(nowMs / 150) * .012, CRUMB, 1);
-      // A trail of light on the phone only. Leave enough of a gap to read the mouse's own ring.
-      if (d.path) for (let i = 2; i < Math.min(42, d.path.length); i += 2) {
-        const [x, z] = d.path[i]; put(path, x, .009, z, 0, .012 + .005 * Math.cos(i * .6 - nowMs / 155));
+      // A trail of light on the phone only. Lift the last bead clear of the mouse on short walks.
+      if (d.path?.length) for (let i = Math.min(2, d.path.length - 1); i < Math.min(42, d.path.length); i += 2) {
+        const [x, z] = d.path[i];
+        const near = (p: { x: number; z: number }) => (p.x - x) ** 2 + (p.z - z) ** 2 < .1 ** 2;
+        const blocked = i <= 2 && (d.props.some(near) || d.mice.some(mouse => mouse.slot !== d.me && near(mouse)));
+        put(path, x, blocked ? .135 : d.path.length <= 4 ? .055 : .041, z, 0, .015 + .002 * Math.cos(i * .6 - nowMs / 155));
       }
       h.doors.forEach((door, i) => {
         const since = (nowMs - swings[i]) / 1000, swing = since < 2.4 ? Math.exp(-since / .6) * Math.sin(since * 9) * .9 : 0, hinge = door.c - DOOR / 2 + .01;

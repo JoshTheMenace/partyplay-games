@@ -8,7 +8,7 @@ import { ArcadeButton, Eyebrow, Panel, StatusNotice, usePhoneOrientation, type L
 import type { XrHeadset, XrHeadsetState } from './headset';
 import { XR_INSET } from './layers';
 import { isStandInSeat, splitXrSeats } from './seats';
-import { xrSupport, type XrSupport } from './session';
+import { xrModeFor, xrSupport, type XrSupport } from './session';
 import './xr.css';
 
 /**
@@ -79,14 +79,14 @@ export type XrLobbyProps<Settings> = LobbyViewProps<Settings> & {
  * can open an immersive session and is not phone-shaped offers itself as the glasses with one tap; any device can be a
  * stand-in headset. People on phones just tap Ready.
  */
-export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId, isHost, connected, maxPlayers, cover, error, onChoice, onReady, children, note }: XrLobbyProps<Settings>) {
-  const me = players.find(player => player.id === playerId), { headset, people } = splitXrSeats(players), mine = !!me && headset?.id === me.id;
-  const [support, setSupport] = useState<XrSupport | null>(null), [secureUrl, setSecureUrl] = useState<string | null>(null);
+export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId, isHost, connected, maxPlayers, cover, xrJoin, error, onChoice, onReady, children, note }: XrLobbyProps<Settings>) {
+  const me = players.find(player => player.id === playerId), { headset, people } = splitXrSeats(players.filter(player => !player.standby)), mine = !!me && headset?.id === me.id;
+  const [support, setSupport] = useState<XrSupport | null>(null);
+  const { secureUrl, localHost } = xrJoin ?? {};
   const claiming = useRef(false), { phone } = usePhoneOrientation();
   useEffect(() => {
     let live = true;
     if (playerId) void xrSupport().then(value => { if (live) setSupport(value); });
-    else void fetch('/api/addresses').then(response => response.json()).then(data => { if (live) setSecureUrl(data.secureUrls?.[0] ?? null); }).catch(() => {});
     return () => { live = false; };
   }, [playerId]);
   const claim = (standIn: boolean) => { claiming.current = true; onChoice({ xr: 'headset', standIn }); };
@@ -97,21 +97,25 @@ export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId
     claiming.current = false;
     if (!me.ready) onReady(true);
   }, [connected, headset, mine, me, onReady]);
-  const immersive = !!support && (support.vr || support.ar), suggest = !!me && !headset && immersive && !phone && !me.ready;
+  const query = new URLSearchParams(location.search), code = query.get('join') ?? '';
+  const standInInvite = !!code && query.get('standIn') === '1';
+  const immersive = support && xrModeFor(support, { prefer });
+  const suggest = !!me && !headset && !me.ready && (standInInvite || !!immersive && !phone);
   const roomFull = players.length >= MAX_ROOM_PLAYERS;
-  const readyPhones = people.filter(p => p.ready).length, full = !me?.ready && !!maxPlayers && readyPhones >= maxPlayers - 1;
-  const code = new URLSearchParams(location.search).get('join') ?? '';
+  const phoneLimit = (maxPlayers ?? MAX_ROOM_PLAYERS) - 1;
+  const readyPhones = people.filter(p => p.ready).length, full = !me?.ready && readyPhones >= phoneLimit;
   if (!me) return <Panel className="pxr-lobby pxr-lobby-display">
     <div className="pxr-lobby-seats">
-      <div data-filled={!!headset?.ready}><Eyebrow>The glasses</Eyebrow><strong>{headset?.name ?? 'Join on one device'}</strong><span>{headset ? `${isStandInSeat(headset) ? 'Stand-in' : 'XR glasses'} · ${!headset.connected ? 'disconnected' : headset.ready ? 'ready' : 'waiting for Ready'}` : 'Choose “This device is the glasses”.'}</span></div>
-      <div data-filled={readyPhones > 0}><Eyebrow>On phones</Eyebrow><strong>{people.length > 3 ? `${readyPhones} of ${people.length} ready` : people.map(player => player.name).join(', ') || 'Friends or bots'}</strong><span>{readyPhones === 1 ? 'One player takes the glasses. Add a second phone for a friend to play too.' : phones}</span></div>
+      <div data-filled={!!headset?.ready}><Eyebrow>The glasses</Eyebrow><strong>{headset?.name ?? (roomFull ? 'Use a joined device' : 'Join on one device')}</strong><span>{headset ? `${isStandInSeat(headset) ? 'Stand-in' : 'XR glasses'} · ${!headset.connected ? 'disconnected' : headset.ready ? 'ready' : 'waiting for Ready'}` : 'Choose “This device is the glasses”.'}</span></div>
+      <div data-filled={readyPhones > 0}><Eyebrow>On phones</Eyebrow><strong>{people.length > 3 ? `${readyPhones} of ${Math.min(phoneLimit, people.length)} ready` : people.map(player => player.name).join(', ') || 'Friends or bots'}</strong><span>{readyPhones === 1 ? 'One player takes the glasses. Add a second phone for a friend to play too.' : 'Playing together? Everyone joins by phone, including the first wearer.'}</span></div>
     </div>
     {!headset && !roomFull && <div className="pxr-steps">
       {secureUrl ? <p>Open <code>{secureUrl}</code> on the glasses and join with this room’s code.</p>
+        : localHost ? <p>For real glasses, finish this room, stop hosting and open <b>Start PartyPlay XR.command</b>.</p>
         : <p>Real glasses need a secure connection. Start the server with <code>--https</code> on your local network.</p>}
-      <p>Playing without glasses? Join on a spare screen and choose <b>Stand-in headset</b>. Aim with a mouse or a finger.</p>
+      <p>Playing without glasses? {isHost ? <>Select <b>Open stand-in setup</b> or join on a spare screen. </> : null}Choose <b>Stand-in headset</b> and aim with a mouse or a finger.</p>
     </div>}
-    {isHost && (note === undefined ? <p className="pxr-lobby-note">The TV follows the wearer’s view in {prefer.toUpperCase()}. No camera feed is shared.</p> : note)}
+    {isHost && (note === undefined ? <p className="pxr-lobby-note">The TV shows the game. Your camera feed stays private.</p> : note)}
     {children}
   </Panel>;
   return <Panel className="pxr-lobby pxr-lobby-seat" data-code={code}>
@@ -120,17 +124,17 @@ export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId
     {mine ? <>
       <Eyebrow>{isStandInSeat(me) ? 'Stand-in headset' : 'This device is the glasses'}</Eyebrow>
       <h1>{me.ready ? 'Glasses ready.' : 'Almost there.'}</h1>
-      <p>{isStandInSeat(me) ? `This screen plays the wearer’s seat without XR. When ${title} starts, aim with the mouse or a finger and click or tap to pinch.` : `When ${title} starts, this page shows an Enter ${prefer.toUpperCase()} button. Put the glasses on and pinch it.`}</p>
+      <p>{isStandInSeat(me) ? `${standInInvite ? 'Keep both windows visible and start on the TV.' : 'This is the wearer’s screen.'} When ${title} starts, aim with the mouse or a finger and click or tap to pinch.` : `When ${title} starts, put the glasses on and pinch ${immersive ? 'Enter ' + immersive.toUpperCase() : 'Enter AR or Enter VR'}.`}</p>
       <div className="kp-row"><ArcadeButton size="lg" tone={me.ready ? 'ghost' : 'lime'} disabled={!connected} onClick={() => onReady(!me.ready)}>{me.ready ? 'Not ready' : 'Ready'}</ArcadeButton>{!me.ready && <ArcadeButton size="lg" tone="ghost" disabled={!connected} onClick={() => onChoice({ xr: 'phone' })}>Use as a phone instead</ArcadeButton>}</div>
     </> : <>
       <Eyebrow>{title}</Eyebrow>
-      <h1>{me.ready ? `You’re in, ${me.name}.` : `Ready, ${me.name}?`}</h1>
-      <p>{suggest ? 'This device supports XR. Are you wearing the glasses?' : phones}</p>
+      <h1>{me.ready ? `You’re in, ${me.name}.` : me.standby ? 'This device is watching.' : `Ready, ${me.name}?`}</h1>
+      <p>{suggest ? standInInvite ? 'Choose the stand-in here. Keep both windows visible and start on the TV.' : 'This device supports XR. Are you wearing the glasses?' : me.standby && !full ? 'Tap Ready to play on this phone.' : phones}</p>
       {full ? <p role="status">{!headset && roomFull ? 'All seats are taken. Choose the glasses on a joined device, or close this page and ask the host to remove your seat.' : headset ? 'Phone seats are full. You can watch this round.' : 'Phone seats are full. You can watch or join as the glasses.'}</p>
-        : me.ready && <p className="pxr-wait" role="status">{!headset ? 'Waiting for someone to join as the glasses.' : !headset.ready ? 'Waiting for the glasses to get ready.' : readyPhones === 1 ? 'You’ll wear the glasses. A second player joins on another phone.' : 'Watch the TV for the start.'}</p>}
-      {!me.ready && !headset && suggest && <ArcadeButton size="xl" tone="lime" disabled={!connected} onClick={() => claim(false)}>These are the glasses</ArcadeButton>}
+        : me.ready && <p className="pxr-wait" role="status">{!headset ? roomFull ? 'Waiting for a joined device to choose the glasses seat.' : 'Waiting for someone to join as the glasses.' : !headset.ready ? 'Waiting for the glasses to get ready.' : readyPhones === 1 ? 'You’ll wear the glasses. A second player joins on another phone.' : 'Watch the TV for the start.'}</p>}
+      {suggest && <ArcadeButton size="xl" tone="lime" disabled={!connected} onClick={() => claim(standInInvite)}>{standInInvite ? 'Stand-in headset (no XR)' : 'These are the glasses'}</ArcadeButton>}
       <div className="kp-row"><ArcadeButton size={suggest && !headset ? 'lg' : 'xl'} tone={me.ready ? 'ghost' : suggest && !headset ? 'ghost' : 'lime'} disabled={!connected || full} onClick={() => onReady(!me.ready)}>{me.ready ? 'Not ready' : full ? 'Phone seats full' : 'I’m on a phone · Ready'}</ArcadeButton></div>
-      {!me.ready && !headset && <details className="pxr-more" open={full && roomFull || undefined}><summary>This device is the glasses</summary><div className="kp-row">
+      {!me.ready && !headset && !standInInvite && <details className="pxr-more" open={full && roomFull || undefined}><summary>This device is the glasses</summary><div className="kp-row">
         {immersive && !suggest && <ArcadeButton tone="sky" disabled={!connected} onClick={() => claim(false)}>XR glasses</ArcadeButton>}
         <ArcadeButton tone="grape" disabled={!connected} onClick={() => claim(true)}>Stand-in headset (no XR)</ArcadeButton>
       </div><p className="kp-muted">{immersive ? 'Stand-in plays the wearer’s seat on this screen, for a try-out with no glasses.' : support?.secure === false ? 'This page is not https, so XR is unavailable here. A stand-in plays the wearer’s seat on this screen.' : 'This browser has no immersive XR. A stand-in plays the wearer’s seat on this screen.'}</p></details>}

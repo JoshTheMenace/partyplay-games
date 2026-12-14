@@ -16,6 +16,14 @@ const phone = (g: Game, playerId: string) => renderToStaticMarkup(createElement(
   setInput() {}, assetsReady() {}, sendAction: async () => ({ accepted: true }),
 }));
 const tv = (g: Game) => renderToStaticMarkup(createElement(TvHud, { view: g.view(), serverNowMs: () => g.now }));
+
+test('the TV distinguishes waiting, passing and starting', () => {
+  assert.match(tv(game({ phones: 0 })), /Waiting for the glasses/);
+  const g = game({ phones: 2 });
+  assert.match(tv(g), /Turn passes in 60s/);
+  g.wear(); g.until(() => g.view().phase === 'ready');
+  assert.match(tv(g), /Pinch or wait 30s/);
+});
 const results = (g: Game, playerId: string | null) => renderToStaticMarkup(createElement(Results, {
   outcome: rules.outcome(g.state), publicView: g.view(), playerId, isHost: playerId === null,
 }));
@@ -46,11 +54,38 @@ test('all seats render private advice, the two-step bench, seven prediction choi
   assert.match(phone(g, b), /Locked/); assert.match(phone(g, a), /No prediction/);
   assert.doesNotMatch(phone(g, a), /data-card=/); assert.match(phone(g, a), /Predictions closed/);
   g.accuse(g.state.cards[1]); g.until(() => tv(g).includes('ba-sums'));
+  const recap = g.view();
+  for (const id of [g.wearer, a, b]) {
+    const gain = recap.reveal!.gains[recap.roster.findIndex(seat => seat.id === id)];
+    assert.ok(phone(g, id).includes(`<h1>You earned +${gain}</h1>`));
+  }
   assert.equal(tv(g).match(/data-me=/g)?.length, MAX_PHONES);
   assert.match(tv(g), /data-many="true"/); assert.match(tv(g), /data-columns="3"/);
   g.until(() => g.state.turns.phase === 'finale');
   for (const seat of g.state.roster) assert(tv(g).includes(seat.name));
   assert.match(phone(g, b), /Play again/); assert.match(phone(g, a), new RegExp(`Rank .* of ${MAX_PHONES}`));
+});
+
+test('a live flag stays visible and the private payout adds up across picks without giving away another player’s role', () => {
+  const g = game({ phones: 6, settings: { rounds: 2 } });
+  const a = g.helpers[0], b = g.liars[0];
+  g.start(); g.toAdvice();
+  g.act(b, { kind: 'nudge', turn: g.turn, round: 0, option: g.wrong(), stamp: true });
+  assert.doesNotMatch(phone(g, b), /No flags/); assert.equal(g.secret(b)?.payout, undefined);
+  g.flunk();
+  assert.deepEqual(g.secret(b)?.payout, { flags: 2, stamp: 1, machine: 1 });
+  assert.deepEqual(g.secret(a)?.payout, { flags: 0, stamp: 0, machine: 0 });
+  assert.match(phone(g, b), /Points this machine/); assert.doesNotMatch(tv(g), /Points this machine/);
+  assert.equal(g.secret(b)?.earned, 4); assert.equal(g.secret(g.wearer), null);
+  g.toAdvice(); assert.equal(g.secret(b)?.payout, undefined);
+  const [first, next] = g.rig.answer;
+  g.nudge(a, first); g.hold(g.thing(first));
+  g.act(a, { kind: 'nudge', turn: g.turn, round: 1, step: 1, option: next, stamp: true });
+  g.hold(g.thing(next));
+  assert.deepEqual(g.secret(a)?.payout, { flags: 2, stamp: 1, machine: 1 });
+  assert.deepEqual(g.secret(b)?.payout, { flags: 0, stamp: 0, machine: 0 });
+  assert.equal(g.secret(a)?.earned, 4); assert.equal(g.secret(b)?.earned, 4);
+  assert.equal('payout' in g.view(), false);
 });
 
 test('platform results preserve all long names and ties, with private placement on phones', () => {

@@ -30,3 +30,6 @@ export function finaleBeat(view: Pick<PublicView, 'gallery' | 'awards'>, sinceMs
   if (t < awardMs) return { part: 'awards' as const, item: Math.min(awards, Math.floor(t / FINALE.award) + 1), at: t, each };
   return { part: 'scores' as const, item: 0, at: t - awardMs, each };
 }
+export type FinaleBeat = ReturnType<typeof finaleBeat>;
+/** Draw the strokes in the first half, then hold the complete sketch. */
+export const galleryProgress = (beat: FinaleBeat) => beat.part === 'gallery' ? Math.min(1, beat.at * 2 / beat.each) : 1;

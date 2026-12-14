@@ -1,8 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quatFromYawPitch } from '../../../party-xr/src/pose';
-import { punchHands } from '../src/punch';
+import { HeldInputChannel } from '../../../party-client/src/held-input';
+import { packPose, quatFromYawPitch, restPose, unpackPose } from '../../../party-xr/src/pose';
+import { playPinches, punchHands } from '../src/punch';
+import { rules } from '../src/server';
 import { PLAIN, STILL, Table } from './harness';
+
+test('a Done pinch stays in the menu even when the network only sends the next frame off the button', () => {
+  const t = new Table(4), pinch = playPinches(), sent: number[][] = [];
+  t.until(() => t.state.turns.phase === 'ready');
+  const channel = new HeldInputChannel((_, value) => {
+    const input = rules.parseInput(value); assert(input.k === 'h'); t.inputs.set('hs', input);
+    const pose = unpackPose(input.p); sent.push([input.t - t.now, pose.selects, Number(pose.select)]);
+  });
+  const sample = (ms: number, selects: number, pressed: boolean, select: boolean, busy: boolean) => {
+    const raw = { ...restPose('ar'), worn: true, selects, select }, play = pinch(raw, pressed, busy);
+    assert.deepEqual([raw.selects, raw.select], [selects, select], 'leave the headset sample alone');
+    channel.set({ k: 'h', t: t.now + ms, p: packPose(play), ...(busy ? { b: 1 } : {}) }, t.now + ms);
+  };
+  const tick = (ms: number) => rules.tick(t.state, t.inputs, 1 / 60, t.now + ms);
+  sample(0, 0, false, false, true); tick(0);
+  sample(11, 1, true, true, true); sample(22, 1, false, true, false); sample(33, 1, false, true, false); tick(34);
+  assert.deepEqual(sent, [[0, 0, 0], [33, 0, 0]]); assert.equal(t.state.turns.phase, 'ready');
+  sample(44, 1, false, false, false); sample(55, 2, true, true, false); sample(66, 2, false, false, false); tick(67);
+  assert.deepEqual(sent.at(-1), [66, 1, 0], 'a short play tap counts after release'); assert.equal(t.state.turns.phase, 'live');
+  sample(99, 3, true, true, false); sample(132, 3, false, true, false); sample(165, 3, false, false, false);
+  assert.deepEqual(sent.slice(-3), [[99, 2, 1], [132, 2, 1], [165, 2, 0]], 'spraying follows the raw hold and counts just one press');
+});
 
 test('a stand-in punches forward from a lean with two level hands, then returns to pointer input', () => {
   const head = { p: STILL, q: quatFromYawPitch(0, 0) };

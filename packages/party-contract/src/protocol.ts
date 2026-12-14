@@ -1,6 +1,6 @@
 import type { GameManifest, Outcome } from './index';
 export type RoomPhase = 'picker' | 'lobby' | 'preparing' | 'playing' | 'results';
-export type RosterPlayer = { id: string; name: string; color: string; connected: boolean; ready: boolean; lobbyChoice?: unknown };
+export type RosterPlayer = { id: string; name: string; color: string; connected: boolean; ready: boolean; standby?: true; lobbyChoice?: unknown };
 export type RoomView = {
   id: string; code: string; revision: number; phase: RoomPhase; hostId: string; hostConnected: boolean;
   players: RosterPlayer[]; gameId: string | null; settings: unknown; roundId: string | null;

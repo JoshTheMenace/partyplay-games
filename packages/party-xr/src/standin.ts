@@ -39,7 +39,11 @@ export class StandInInput {
   private sensor: Quat | null = null;
   readonly api: StandInApi;
   constructor(private canvas: HTMLCanvasElement, scope: ResourceScope) {
-    this.api = { look: (yaw, pitch) => { this.yaw = yaw; this.pitch = clamp(pitch, -1.48, 1.48); }, lean: (x, y, z) => { this.position = [x, y, z]; }, aim: (x, y = 0) => { this.pointer = x === null ? null : { x, y }; }, press: () => { this.select = true; }, release: () => { this.select = false; }, tap: () => { this.tapped = true; } } as StandInApi;
+    // Anchor tilt to the device's first reading. A phone lying flat need not look straight at the floor,
+    // and a manual look or game camera cut defines the new centre without fighting the sensor.
+    let origin: Quaternion | null = null;
+    const recenter = () => { origin = null; this.sensor = null; };
+    this.api = { look: (yaw, pitch) => { recenter(); this.yaw = yaw; this.pitch = clamp(pitch, -1.48, 1.48); }, lean: (x, y, z) => { this.position = [x, y, z]; }, aim: (x, y = 0) => { this.pointer = x === null ? null : { x, y }; }, press: () => { this.select = true; }, release: () => { this.select = false; }, tap: () => { this.tapped = true; } } as StandInApi;
     Object.defineProperties(this.api, { yaw: { get: () => this.yaw }, pitch: { get: () => this.pitch }, position: { get: () => this.position } });
     const spot = (event: PointerEvent) => { const box = canvas.getBoundingClientRect(); return { x: (event.clientX - box.left) / box.width * 2 - 1, y: 1 - (event.clientY - box.top) / box.height * 2 }; };
     const drag = (event: PointerEvent) => { if (!this.look) return; this.yaw += (event.clientX - this.look.x) * .005; this.pitch = clamp(this.pitch + (event.clientY - this.look.y) * .005, -1.48, 1.48); this.look.x = event.clientX; this.look.y = event.clientY; };
@@ -83,7 +87,7 @@ export class StandInInput {
     };
     scope.listen(window, 'keydown', key(true)); scope.listen(window, 'keyup', key(false));
     const reset = () => { this.keys.clear(); this.cancelled = this.was; this.select = this.tapped = false; this.look = null; this.touches.clear(); settle(); };
-    scope.listen(window, 'blur', reset); scope.listen(window, 'orientationchange', reset);
+    scope.listen(window, 'blur', reset); scope.listen(window, 'orientationchange', () => { reset(); recenter(); });
     scope.listen(document, 'visibilitychange', () => { if (document.hidden) reset(); });
     // Tilt to look on a handheld. Browsers deliver this only on https; without it, two fingers look.
     const euler = new Euler(), tilt = new Quaternion(), flat = new Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), turn = new Quaternion(), up = new Vector3(0, 0, 1);
@@ -93,6 +97,8 @@ export class StandInInput {
       const rad = Math.PI / 180, screenAngle = (screen.orientation?.angle ?? 0) * rad;
       euler.set(event.beta * rad, event.alpha * rad, -event.gamma * rad, 'YXZ');
       tilt.setFromEuler(euler).multiply(flat).multiply(turn.setFromAxisAngle(up, -screenAngle));
+      origin ??= tilt.clone().invert();
+      tilt.premultiply(origin);
       this.sensor = [tilt.x, tilt.y, tilt.z, tilt.w];
     });
     window.__partyXrStandIn = this.api;
@@ -105,7 +111,7 @@ export class StandInInput {
     const step = rotate(quatFromYawPitch(this.yaw, 0), [(held('KeyD') - held('KeyA')) * STEP_RATE * dt, 0, (held('KeyS') - held('KeyW')) * STEP_RATE * dt]);
     this.position = [clamp(this.position[0] + step[0], -3, 3), clamp(this.position[1] + (held('KeyR') - held('KeyF')) * STEP_RATE * dt, .3, 2.2), clamp(this.position[2] + step[2], -3, 3)];
     // With a sensor, drags and arrows turn the whole view around the measured tilt.
-    const q = this.sensor ? multiplyQuat(quatFromYawPitch(this.yaw, 0), this.sensor) : quatFromYawPitch(this.yaw, this.pitch), head = { p: this.position, q };
+    const aim = quatFromYawPitch(this.yaw, this.pitch), q = this.sensor ? multiplyQuat(aim, this.sensor) : aim, head = { p: this.position, q };
     const tan = Math.tan(fovDeg * Math.PI / 360), d = this.pointer ? rotate(q, normalize([this.pointer.x * tan * aspect, this.pointer.y * tan, -1])) : rotate(q, [0, 0, -1]);
     const select = this.select || this.tapped; this.tapped = false;
     if (select && !this.was) this.selects = this.selects + 1 & 255;

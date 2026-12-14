@@ -40,7 +40,7 @@ export async function openRig({ build: run, port, saveRoot, publicOrigin }) {
     base: `http://127.0.0.1:${port}`, browser, pages,
     get frozen() { return frozen; },
     /** A page opened after the freeze (somebody arriving late) starts on the stepped clock, at its time: its own clock is started a little behind and brought up to it, since a clock cannot be paused in its past. */
-    async open(width, height, mobile = false) { const page = await openPage(browser, { viewport: { width, height }, mobile, init: INIT, quality: 'balanced' }); await page.clock.install(frozen ? { time: now - 60000 } : undefined); if (frozen) await page.clock.pauseAt(now); pages.push(page); return page; },
+    async open(width, height, mobile = false) { const page = await openPage(browser, { viewport: { width, height }, mobile, init: INIT, quality: process.env.XR_QUALITY ?? 'balanced' }); await page.clock.install(frozen ? { time: now - 60000 } : undefined); if (frozen) await page.clock.pauseAt(now); pages.push(page); return page; },
     async cdp(page) { if (!sessions.has(page)) sessions.set(page, await page.context().newCDPSession(page)); return sessions.get(page); },
     /** Every clock stops at the same instant, a moment from now (a longer moment if a busy machine let a page run past it: a clock cannot be paused in its past). */
     freeze() { return freezeRoom(pages, instant => { now = instant; frozen = true; }); },

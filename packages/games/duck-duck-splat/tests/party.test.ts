@@ -269,6 +269,10 @@ test('a gentle turn: nothing to duck, slower food, slower reloads, no specials, 
   assert.deepEqual([...dealt].sort(), ['baguette', 'balloon', 'pie', 'tomato'], 'no pizza'); t.until(() => !t.state.flights.some(flight => flight.by >= 0), 5000);
   t.state.th[by].stars = STARS; t.load(); assert.equal(t.th(by, 'flags') & FLAG.special, 0); const one = t.throw(by, .7, 2.1)!; assert.equal(t.state.flights.filter(flight => flight.s === one.id).length, 0);
   assert.deepEqual(unpackCards(t.kt(by, 'cards')).filter(kind => AMMO[kind].shape === 'disc'), [], 'and nobody can order one');
+  const all = new Table(3, { ...quick, gentle: true });
+  assert(all.view().base.gentleForAll);
+  assert.match(all.tryAct('hs', { type: 'gentle' })!, /everyone/);
+  assert(all.view().base.gentle);
   // Standing wearers are measured between 1.15 and 1.9 m; only a gentle turn accepts a seated eye height.
   const low = new Table(3, quick); low.head = () => ({ p: [0, 1.02, 0] }); low.toLive(); assert.equal(low.view().stand, ARENA.standMin); assert(ARENA.sitMin < 1 && ARENA.standMax <= 1.9);
   // Anybody can choose it for their own turn, before it starts, and it is theirs alone.
@@ -292,9 +296,10 @@ test('a big room: only so many wear the glasses in one evening, the rest are cre
   assert(signs.has(1) && signs.has(-1), 'measured both ways: good wearers come out ahead and the rest of the room is credited; ordinary ones come out behind and are');
   // Same again: the next four in the queue, scores from nothing, the show cleared; a third time the last four.
   t.act('p0', { type: 'again' }); const second = [...t.state.turns.order]; assert.equal(second.length, 4); assert(second.every(person => !first.includes(person))); assert(t.state.scores.every(score => score === 0)); assert.equal(t.view().base.show, null); assert.equal(t.view().phase, 'handoff');
-  t.state.turns.phase = 'finale'; t.act('p0', { type: 'again' }); const third = [...t.state.turns.order]; assert.equal(new Set([...first, ...second, ...third]).size, 12);
+  for (const person of second) t.act(person, { type: 'skip' });
+  t.act('p0', { type: 'again' }); const third = [...t.state.turns.order]; assert.equal(new Set([...first, ...second, ...third]).size, 12);
   assert.match(new Table(3).tryAct('p0', { type: 'again' })!, /Wait for the final scores/);
-  // When everybody wore them there is nothing to credit, and Same again draws a new order.
+  // When everybody wore them there is nothing to credit, and the queue cycles.
   const all = evening(3, .5, 4, 'quick'); assert.equal(all.table.view().base.show!.house, 0); all.table.act('p1', { type: 'again' }); assert.equal(all.table.state.turns.order.length, 3);
 });
 test('the end of the evening is a show: the best splats again, then the awards, then the scores', () => {
@@ -358,13 +363,51 @@ test('somebody refuses their turn, or cannot get a pinch to work: they pass, or 
   // Skipped people are not charged for it: the evening ends after the last turn, with whoever played ranked.
   t.until(() => t.state.turns.phase === 'recap'); t.until(() => t.state.turns.phase === 'handoff'); t.act(wearerId(t), { type: 'skip' }); assert.equal(t.state.turns.phase, 'finale'); assert.equal(rules.outcome(t.state).rows.length, 4);
 });
+test('Same again can fill every slot past absent phones, preserving their places when they return', () => {
+  const t = new Table(12, { ...quick, wearers: 4 });
+  const pass = () => { for (const id of t.state.turns.order) t.act(id, { type: 'skip' }); };
+  pass();
+  const absent = t.state.rotation.order.slice(0, 4), waiting = t.state.rotation.order.slice(4, 8);
+  for (const id of absent) rules.onPresenceChange(t.state, id, false, t.now);
+  t.act(waiting[0], { type: 'again' }); assert.deepEqual(t.state.turns.order, waiting);
+  pass(); for (const id of absent) rules.onPresenceChange(t.state, id, true, t.now);
+  t.act(waiting[0], { type: 'again' }); assert.deepEqual(t.state.turns.order, absent);
+});
+
+test('host replay keeps the queue after passes in a full room', () => {
+  const players = [{ id: 'hs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset' } }, ...new Table(32).state.roster];
+  const offered = new Set<string>();
+  for (let i = 0; i < 4; i++) {
+    const s = rules.create({ roomId: 'duck-tour', roundId: String(i), players, seed: i + 1, nowMs: 0 }, rules.validateSettings({}));
+    for (const id of s.turns.order) { offered.add(id); rules.applyAction(s, id, { type: 'skip', turn: s.turns.turn }, 0); }
+    rules.dispose(s);
+  }
+  assert.equal(offered.size, 32);
+});
+
+test('the countdown pauses during setup and solo practice waits for a deliberate start', () => {
+  const solo = new Table(1, quick);
+  solo.until(() => solo.view().phase === 'ready'); solo.step(35000);
+  assert.equal(solo.view().phase, 'ready'); assert.equal(solo.view().autoStartAt, undefined);
+  solo.toLive();
+  const t = new Table(3, quick);
+  t.until(() => t.view().phase === 'ready');
+  near(t.view().autoStartAt!, t.now + 30000, 50);
+  t.busy = true; t.step(32000);
+  assert.equal(t.view().autoStartAt, undefined);
+  t.busy = false; t.step(100); near(t.view().autoStartAt!, t.now + 29900, 80);
+  t.step(30000); assert.equal(t.view().phase, 'live');
+});
+
 test('phones that leave, lock or come back: a gone phone is passed over for the glasses and the counter, and a room half asleep can still fill the big one', () => {
   // The next wearer's phone has gone: the glasses go to the one after.
-  const t = new Table(4, quick), order = [...t.state.turns.order]; rules.onPresenceChange!(t.state, order[1], false, 0); t.turn(true); assert.equal(wearerId(t), order[2]); assert.equal(t.view().turn, 2);
+  const t = new Table(4, quick), order = [...t.state.turns.order]; rules.onPresenceChange!(t.state, order[1], false, 0);
+  t.turn(); assert.equal(t.view().base.roster[t.view().nextWearer!].id, order[2]);
+  t.until(() => t.view().phase !== 'recap'); assert.equal(wearerId(t), order[2]); assert.equal(t.view().turn, 2);
   // The same when somebody passes their turn on to a phone that has gone, and when a new evening would open with one.
   const pass = new Table(4, quick), queue = [...pass.state.turns.order]; rules.onPresenceChange!(pass.state, queue[1], false, 0); pass.act(queue[0], { type: 'skip' }); assert.equal(wearerId(pass), queue[2]); assert.equal(pass.view().turn, 2);
-  const again = new Table(6, { ...quick, wearers: 4 }), fifth = again.state.queue[4]; for (let turn = 0; turn < 4; turn++) again.turn(true); assert.equal(again.view().phase, 'finale'); rules.onPresenceChange!(again.state, fifth, false, 0);
-  again.act(again.ids[0], { type: 'again' }); assert.equal(again.state.queue[0], fifth); assert.equal(wearerId(again), again.state.queue[1], 'the evening opens with the first of them who is still here');
+  const again = new Table(6, { ...quick, wearers: 4 }), [fifth, sixth] = again.state.rotation.order.filter(id => !again.state.turns.order.includes(id)); for (let turn = 0; turn < 4; turn++) again.turn(true); assert.equal(again.view().phase, 'finale'); rules.onPresenceChange!(again.state, fifth, false, 0);
+  again.act(again.ids[0], { type: 'again' }); assert.equal(again.state.rotation.order[0], fifth); assert.equal(wearerId(again), sixth, 'the evening opens with the first of them who is still here');
   // In a room with more chefs than places, a phone that has gone is not given a place at the next change; a small room keeps everyone's place.
   const big = new Table(10, quick); big.toLive(); const waiting = big.state.throwers.filter(index => !big.state.line.includes(index)); rules.onPresenceChange!(big.state, id(big, waiting[0]), false, 0);
   big.until(() => big.state.shift === 1); assert(!big.state.line.includes(waiting[0])); assert.equal(big.state.line.length, LINE); rules.onPresenceChange!(big.state, id(big, waiting[0]), true, 0);

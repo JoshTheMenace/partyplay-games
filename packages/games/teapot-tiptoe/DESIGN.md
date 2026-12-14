@@ -94,11 +94,11 @@ The server judges sight from the head pose **in the house's own frame and measur
 
 The glasses are one seat and are a device, not a person. **1 to 32 people** join on phones (`players` 1 to 33). Everybody but the wearer hides at once, so a full house is 31 mice in one 12.6 m² house: about one mouse to 0.4 m² of floor, with 54 props to hide among and six holes to queue at. Past that the houses have nowhere left to hide and a phone's own mouse is hard to pick out, so 32 is where the roster stops; the platform's ceiling is 64.
 
-A big room cannot give everyone the glasses in one game. **Turns with the glasses** caps how many people seek (3, 5, 8, or everyone; 8 by default, about 25 minutes): the first few of a shuffle do, and Play again shuffles again. In a crowd the stock of props and crumbs grows, dust trails thin out, and a catch pays less, so a turn with the glasses pays about the same at every room size (measured: README).
+A big room cannot give everyone the glasses in one game. **Turns with the glasses** caps how many people seek (3, 5, 8, or everyone; 8 by default, about 25 minutes): the first few of a shuffle do. In the same room, Play again continues from the next person in line. A pass counts as an offer. In a crowd the stock of props and crumbs grows, dust trails thin out, and a catch pays less, so a turn with the glasses pays about the same at every room size (measured: README).
 
 ## A real party
 
-- **A phone that sleeps, locks or drops.** After 3 seconds without it, its mouse is minded by the computer (it hides and freezes; it fetches nothing and scores nothing) until the phone is back in its seat. The player's score and mouse are untouched.
+- **A phone that sleeps, locks or drops.** After 3 seconds without it, its mouse is minded by the computer until the phone returns. It drops any crumb, hides and freezes. It cannot pick up food, trigger gadgets, haunt or score while the computer is in charge. The player keeps points already earned.
 - **A phone that reloads** comes back to the same seat and the same mouse.
 - **The glasses come off, or the session ends.** The clock, house and mouse abilities freeze at the first missed sample. The screens show Paused. An interruption over 2.5 seconds requires a steady headset for 600 ms to resume. A session can be ended and entered again mid-evening: the house is put down again and the turn carries on. Ninety seconds unworn in a turn ends that turn.
 - **Somebody refuses their turn.** "Not this time: pass the glasses on" is on the wearer's own phone before the turn starts. If their phone is gone, or 20 seconds have gone by without the turn starting, anybody's phone can skip it ("… is not coming?").

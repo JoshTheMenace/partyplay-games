@@ -8,7 +8,7 @@ import { XrSfx } from '../../../party-xr/src/sfx';
 import { Sketchbook, SketchView } from './sketch-view';
 import { SOUNDS } from './audio';
 import { Clues, Mask } from './hud';
-import { leader, nameOf, ordinal, standings } from './show';
+import { finaleBeat, leader, nameOf, ordinal, standings } from './show';
 import { TuningPanel } from './tune';
 import { GUESS_MAX, HAT, LAUGH_POINTS, TEAMS, TWISTS, type Action, type PhoneView, type PrivateView, type PublicView, type WireInput } from './types';
 
@@ -86,21 +86,38 @@ function Controller(props: Props & { playerId: string; mine: PhoneView }) {
   useEffect(() => { if (gotIt) { sfx.current?.play('right'); buzz(90); } }, [gotIt]);
   useEffect(() => { if (close) sfx.current?.play('close'); }, [close]);
   const name = view.roster.find(seat => seat.id === view.wearer)?.name ?? 'Someone', drawing = view.phase === 'live' || view.phase === 'paused', seconds = Math.ceil(view.remainingMs / 1000), twist = view.twist ? TWISTS[view.twist] : null;
-  const rows = standings(view).filter(row => !row.bot), row = rows.find(item => item.index === me), act = (action: Action) => void sendAction(action);
-  const head = <header className="ta-phone-head"><Eyebrow>{view.phase === 'finale' ? 'That’s the evening' : `Drawing ${view.index + 1} of ${view.turns}${drawing ? ` · ${wearing ? 'you draw' : `${name} draws`}` : ''}`}</Eyebrow>
+  // The room already sends a fresh view throughout the show. Use the same clock as the TV.
+  const beat = view.phase === 'finale' ? finaleBeat(view, props.serverNowMs() - view.phaseAt) : null;
+  const presenting = beat && beat.part !== 'scores';
+  const rows = presenting ? [] : standings(view).filter(row => !row.bot), row = rows.find(item => item.index === me), act = (action: Action) => void sendAction(action);
+  const side = view.roster[me]?.team;
+  const head = presenting ? null : <header className="ta-phone-head"><div className="ta-drawing">
+    <Eyebrow>{beat ? 'Final scores' : `Drawing ${view.index + 1} of ${view.turns}`}</Eyebrow>
+    {drawing && <strong>{wearing ? 'You draw' : `${name} draws`}</strong>}
+    {view.teams && side !== undefined && <span className="ta-my-team" style={{ background: TEAMS[side][1] }}>Team {TEAMS[side][0]} · {view.teams[side]} avg</span>}
+  </div>
     {row && <span className="ta-me" aria-label="Your score and place">{row.score}{rows[0].score > 0 && <small>{ordinal(row.place)} of {rows.length}</small>}</span>}
     {drawing && <output className="kp-numeral" data-low={seconds <= 10} aria-label="Seconds left">{seconds}</output>}</header>;
   const tune = <details className="ta-tune-fold"><summary>Glasses tuning (for whoever is setting them up)</summary><TuningPanel values={view.tuning} onChange={values => act({ kind: 'tune', values })}/></details>;
   const sit = <ToggleRow label="Leave me out of wearing the glasses" checked={mine.sit} onChange={on => act({ kind: 'sit', on })}/>;
   const hat = <Hat key={view.turn} view={view} mine={mine} sendAction={sendAction} draft={draft}/>;
   let body: ReactNode;
-  if (view.phase === 'finale') {
-    const won = row?.place === 1, teams = view.teams, side = view.roster[me]?.team, lead = leader(teams);
-    const prizes = (view.awards ?? []).filter(award => award.to === me), top = rows.slice(0, 5), shown = row && !top.includes(row) ? [...top, row] : top;
-    body = <><h1>{teams && side !== undefined ? lead === null ? 'The teams tie!' : lead === side ? `Team ${TEAMS[side][0]} wins!` : `Team ${TEAMS[lead][0]} takes it` : won ? 'You win!' : row ? `You came ${ordinal(row.place)}` : 'Final scores'}</h1>
-      <Sketchbook view={view}/>
-      {!!prizes.length && <ul className="ta-prizes">{prizes.map(award => <li key={award.title}><strong>{award.title}</strong><small>{award.note}</small></li>)}</ul>}
-      <ol className="ta-rank">{shown.map(item => <li key={item.id} data-me={item.index === me}><i>{item.place}</i><b style={{ background: item.team === undefined ? item.color : TEAMS[item.team][1] }}/><span>{item.name}</span><strong>{item.score}</strong></li>)}</ol>
+  if (beat) {
+    const won = row?.place === 1, teams = view.teams, lead = leader(teams);
+    const awards = view.awards ?? [], top = rows.slice(0, 5), shown = row && !top.includes(row) ? [...top, row] : top;
+    const prizes = beat.part === 'awards' ? awards.slice(0, beat.item).reverse() : presenting ? [] : awards.filter(award => award.to === me);
+    const result = teams && side !== undefined ? lead === null ? 'The teams tie!' : lead === side ? `Team ${TEAMS[side][0]} wins!` : `Team ${TEAMS[lead][0]} takes it`
+      : won ? rows[1]?.place === 1 ? 'You share first!' : 'You win!' : row ? `You came ${ordinal(row.place)}` : 'Final scores';
+    const title = { intro: 'That’s the evening', gallery: 'Tonight’s gallery', awards: 'Tonight’s awards', scores: result }[beat.part];
+    body = <><h1 aria-live="polite">{title}</h1>
+      {beat.part === 'intro' ? <div className="ta-encore">
+        <img src="/games/thin-air/poster.webp" width={512} height={288} alt=""/>
+        <b>{view.gallery.length ? 'Up next, tonight’s gallery' : awards.length ? 'Up next, the awards' : 'Final scores coming up'}</b>
+      </div> : <Sketchbook view={view} beat={beat}/>}
+      {!!prizes.length && <ul className="ta-prizes" aria-live="polite">{prizes.map(award => <li key={award.title} data-me={award.to === me}>
+        <strong>{award.title}</strong>{presenting && <b>{award.to === me ? 'You' : nameOf(view, award.to)}</b>}<small>{award.note}</small>
+      </li>)}</ul>}
+      {!presenting && <ol className="ta-rank">{shown.map(item => <li key={item.id} data-me={item.index === me}><i>{item.place}</i><b style={{ background: item.team === undefined ? item.color : TEAMS[item.team][1] }}/><span>{item.name}</span><strong>{item.score}</strong></li>)}</ol>}
       {sit}
       {view.needsArtist && <StatusNotice>Turn off “Leave me out” to take the glasses.</StatusNotice>}
       <ArcadeButton size="lg" tone="lime" disabled={view.needsArtist} onClick={() => act({ kind: 'again', turn: view.turn })}>Play again</ArcadeButton><p className="ta-hint">Scores start again and the hat carries over.</p>{hat}{tune}</>;
@@ -127,5 +144,5 @@ function Controller(props: Props & { playerId: string; mine: PhoneView }) {
     {gotIt ? <><div className="ta-got" role="status"><h1>You got it!</h1><p className="ta-gain">+{mine.points} points</p><p className="ta-hint">Keep it to yourself. {view.got.length} of {view.of} have it.</p></div>{hat}</>
       : <Guessing key={`guess-${view.turn}`} view={view} mine={mine} roundId={props.roundId} playerId={playerId} sendAction={sendAction}/>}
     {view.phase === 'paused' && <StatusNotice>Paused: waiting for the glasses. You can keep guessing.</StatusNotice>}</>;
-  return <Panel className="ta-phone" data-phase={view.phase}>{head}{body}</Panel>;
+  return <Panel className="ta-phone" data-phase={view.phase} data-finale={beat?.part}>{head}{body}</Panel>;
 }

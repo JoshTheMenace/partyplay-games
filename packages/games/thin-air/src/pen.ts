@@ -4,7 +4,7 @@ type Side = 'left' | 'right';
 export type PenInput = { head: { p: V }; ray: { o: V; d: V }; selectHand: Side | null; hands: { left?: { pinch: V }; right?: { pinch: V } } };
 /** Radius of the invisible canvas for ray drawing: just past arm's length, so a hand ray always starts inside it. */
 export const CANVAS_REACH = .8;
-/** The hand a new stroke belongs to: the pinching one, else right, else left; null when no hand is tracked and the ray draws. */
+/** The hand a new stroke belongs to: the hand aiming or pinching, else right, else left; null when no hand is tracked and the ray draws. */
 export const penHand = (input: PenInput): Side | null => input.selectHand && input.hands[input.selectHand] ? input.selectHand : input.hands.right ? 'right' : input.hands.left ? 'left' : null;
 /**
  * The pinch point of a tracked hand. With no tracked hand, the point where the pointing ray leaves a sphere of `reach`

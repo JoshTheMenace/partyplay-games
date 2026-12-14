@@ -94,9 +94,9 @@ try {
 
   // ── The room, before anyone is in the house ──
   await ctx.roll(); beat('lesson');
-  ctx.caption(`One player explores ${house.name} in the glasses. Everyone else plays a gremlin in the walls from their phone.`);
+  ctx.caption(`Sam explores ${house.name} in the glasses. Bo and Kit play the gremlins on their phones.`);
   await wait(2); head.glance(.55, .05, .8); await wait(2.3); head.glance(-1, -.02, 1); await wait(2.5);
-  ctx.caption('Sam follows the arrow to a glowing wisp. Pinch thumb to index finger to blink there.');
+  ctx.caption('Follow the arrow to a glowing wisp. Pinch to blink there.');
   const first = (await peek(() => { const at = window.__wallGremlins, node = at.view.wearer.node; return at.hops(node).filter(item => at.house.nodes[item].room === at.house.nodes[node].room); }))[0];
   await wait(.8); await blink(first, { settle: .5, after: 1.4 }); await until(async () => (await view()).lesson?.step >= 1, 4);
   ctx.caption('Aim at the straw gremlin and pinch to send the glove flying out on its spring.');
@@ -114,7 +114,7 @@ try {
 
   // ── In: a boo trap on the way to the first cog ──
   beat('trap');
-  ctx.caption('In! Three cogs wake the Great Door. In the walls, Bo looks down from a vent and leaves a boo trap at Sam’s next landing spot.');
+  ctx.caption('Sam needs three cogs to open the Great Door. Bo sets a trap right where Sam will land.');
   const way = await peek(() => { const at = window.__wallGremlins, game = at.view, from = game.wearer.node, goal = [...game.cogs].sort((a, b) => at.route(from, a).length - at.route(from, b).length)[0]; return at.route(from, goal); });
   // The trap goes in a room Sam will cross that a vent looks into: two blinks ahead or more, so there is time to see it placed.
   const rooms = [...new Set(way.slice(2).map(node => house.nodes[node].room))].filter(room => ventsIn(room).length), trapRoom = rooms[0] ?? house.nodes[way.at(-1)].room;
@@ -128,7 +128,7 @@ try {
   let sprung = null;
   for (let i = 0; i < 10 && !sprung; i++) { const next = await onward(); if (next === null) break; await head.toward(spot(next), .17); await until(async () => head.off < .05, 1.5); await wait(.16); await ctx.standIn('tap'); sprung = await until(async () => (await view()).sprung, .7); if ((await view()).wearer.cogs) break; }
   if (sprung) {
-    ctx.caption('It springs! The TV replays Sam’s flinch and puts a number on it. A tenth of the flinch is Bo’s.');
+    ctx.caption('Boo! The TV replays Sam’s flinch. Bo earns a tenth of the flinch score.');
     await wait(.22); head.startle(.8); const prop = house.props[sprung.node]; if (prop) await head.toward({ x: prop[0], y: house.nodes[sprung.node].y + 1.6, z: prop[1] }, .16); await wait(1.3); await mark('flinch'); await wait(4.6);
   } else log('the trap did not spring');
   stopAt('trap');
@@ -150,7 +150,7 @@ try {
   {
     const game = await view(), room = house.nodes[game.wearer.node].room, ahead = (await peek(() => { const at = window.__wallGremlins, v = at.view, from = v.wearer.node, goal = v.cogs.length ? [...v.cogs].sort((a, b) => at.route(from, a).length - at.route(from, b).length)[0] : at.house.exit; return at.route(from, goal); })).map(node => house.nodes[node].room);
     const levers = house.vents.map((vent, index) => ({ vent, index })).filter(item => item.vent.machine >= 0).sort((a, b) => (a.vent.room === room ? -2 : ahead.includes(a.vent.room) ? -1 : 0) - (b.vent.room === room ? -2 : ahead.includes(b.vent.room) ? -1 : 0));
-    ctx.caption('Bo pulls a lever. The gremlins can change the route through the house, but they must leave Sam a way out.');
+    ctx.caption('Bo pulls a lever to change the route. There’s always another way through.');
     for (const { vent, index } of levers.slice(0, 3)) {
       const machine = house.machines[vent.machine], before = JSON.stringify(game.machines);
       await all(async () => { await send(bo, 'Bo', [index]); }, async () => { await wait(.5); const next = await onward(); await head.toward(vent.room === room && machine?.at ? { x: machine.at[0], y: house.nodes[game.wearer.node].y + 1.4, z: machine.at[1] } : spot(next ?? game.wearer.node), .45); });
@@ -168,7 +168,7 @@ try {
     await all(async () => { head.glance(-.6, .05, .6); await wait(1.5); head.glance(.9, 0, .6); await wait(1.2); }, async () => { await send(kit, 'Kit', close); await until(async () => { const me = await gremlin('Kit'); return me.energy >= 40 && me.dazedUntil < ctx.now(); }, 10); });
     await press(kit, 'snatch'); const grab = await until(async () => (await view()).grab, 1.2);
     if (grab) {
-      ctx.caption('A paw in Sam’s pocket! Look at the thief inside two seconds, or a cog goes back into the house.');
+      ctx.caption('A paw in Sam’s pocket! Look at the thief within two seconds to save the cog.');
       await wait(.7); await head.toward(ventPoint(grab.vent), .22); await until(async () => !(await view()).grab, 2.4); await wait(.4); await mark('thief'); await wait(3);
     } else log('no snatch: Kit was not close enough or had no energy');
   }
@@ -183,7 +183,7 @@ try {
 
   // ── The house wakes, and out ──
   beat('door');
-  ctx.caption('Three cogs! The house wakes, the Great Door unlocks and the gremlins wind up faster. Run for it.');
+  ctx.caption('Three cogs! The Great Door opens and the gremlins wind up faster. Go!');
   await wait(2); await walk(game => !!game.openAt, 16);
   const done = await until(async () => { const game = await view(); return game.openAt || game.turn.phase !== 'live' ? game : null; }, 4);
   ctx.caption(done?.openAt ? 'Out, with time to spare! Sam scores for the escape. Bo and Kit score for every trick that worked.' : 'Time! The door stays shut. Sam scores for the cogs. Bo and Kit score for mischief.');

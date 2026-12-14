@@ -1,11 +1,12 @@
 /** Cabinet, exhibits and public effects shared by the TV and glasses. */
-import { AdditiveBlending, CanvasTexture, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, Quaternion, RingGeometry, Sprite, SpriteMaterial, type Camera } from 'three';
+import { AdditiveBlending, CanvasTexture, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, Quaternion, RingGeometry, SpriteMaterial, type Camera } from 'three';
+import { scopedSprite } from '../../../../party-3d/src/index';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { yawOf, type XrPose } from '../../../../party-xr/src/pose';
 import type { XrSfx } from '../../../../party-xr/src/sfx';
 import { XrPanel } from '../../../../party-xr/src/ui';
 import { COLS, KINDS, PLACES, SEALS, SIZES, SLOTS, TIME, lookHeight, sameLook, type Look, type View } from '../model';
-import { revealNow, type Mark } from '../show';
+import { revealNow, sealText, type Mark } from '../show';
 import { buildRoom } from './room';
 import { GOLD, WHITE, at, ball, box, faceShape, merge, releaseShapes, ring, thingShape, type Part } from './things';
 
@@ -90,7 +91,7 @@ export function buildWorld(scope: ResourceScope, parent: Object3D, role: 'wearer
     checks.setMatrixAt(checks.count, pin.matrix); checks.setColorAt(checks.count++, tint.set(color));
   };
   const hoop = scope.own(new RingGeometry(.86, 1, 40)), rings = Array.from({ length: 6 }, () => { const mesh = new Mesh(hoop, scope.own(new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: DoubleSide }))); mesh.renderOrder = 800; mesh.visible = false; group.add(mesh); return mesh; });
-  const spark = burstTexture(scope), bursts = Array.from({ length: 10 }, () => { const sprite = new Sprite(scope.own(new SpriteMaterial({ map: spark, transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false }))); sprite.visible = false; sprite.renderOrder = 810; group.add(sprite); return { sprite, age: 1, life: .6, size: .5 }; });
+  const spark = burstTexture(scope), bursts = Array.from({ length: 10 }, () => { const sprite = scopedSprite(scope, scope.own(new SpriteMaterial({ map: spark, transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false }))); sprite.visible = false; sprite.renderOrder = 810; group.add(sprite); return { sprite, age: 1, life: .6, size: .5 }; });
   const burst = (slot: number, color: string, size = .55, life = .6) => { const item = bursts.reduce((oldest, next) => next.age / next.life > oldest.age / oldest.life ? next : oldest), [x, y, z] = PLACES[slot].p; item.age = 0; item.life = life; item.size = size; item.sprite.material.color.set(color); item.sprite.position.set(x, y + (slots[slot].look ? lookHeight(slots[slot].look!) / 2 : .1), z); item.sprite.visible = true; };
   const turn = new Quaternion(), mine = new Quaternion();
   let seen = 0, turnId = -1, stage: View['stage'] = null, phase = '', ticked = 0, shown = -1, lastRattle = -Infinity;
@@ -146,7 +147,9 @@ export function buildWorld(scope: ResourceScope, parent: Object3D, role: 'wearer
         const [row, count] = seal, place = PLACES[row * COLS + 1];
         node.position.set(...place.p); node.rotation.y = place.yaw; node.translateZ(.116); node.translateY(-.018);
         material.color.set(count === 0 ? '#99f9aa' : '#ffda62');
-        panel.set({ title: count < 0 ? 'Marked' : count ? `${count} left` : 'Clear', tone: count === 0 ? 'lime' : 'sun' }, frame.passthrough ? 'additive' : 'opaque');
+        // While pointing, the wearer reads one combined label instead of two overlapping cards.
+        panel.mesh.visible = role === 'tv' || !marks.some(mark => Math.floor(mark.slot / COLS) === row);
+        panel.set({ title: sealText(count), tone: count === 0 ? 'lime' : 'sun' }, frame.passthrough ? 'additive' : 'opaque');
       });
       checks.count = 0;
       if (view.stage === 'hunt') {

@@ -2,10 +2,10 @@
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { ArcadeButton, Panel, SteerPad, StatusNotice, type GameViewProps, type StickValue } from '../../../party-ui/src/index';
 import { unpackPose } from '../../../party-xr/src/pose';
-import { HOUSES, guideTo } from './houses';
+import { HOUSES, guideHeading, guideTo } from './houses';
 import { KIND_NAMES, RULES, gazeOf, padCount, players, readCrumbs, readMice, readProps, readTune, turnStick, type Action, type Held, type MouseView, type Own, type View } from './model';
 import { Shade, paintMap } from './map';
-import { RULE_BLURBS, RULE_NAMES, Standings, clock, news } from './hud';
+import { RULE_BLURBS, RULE_NAMES, Standings, clock, headline, news } from './hud';
 import type { Feed } from './phone3d';
 
 // three.js reaches a phone only when it hides, and only where it will draw.
@@ -49,23 +49,30 @@ function Hider({ publicView: view, privateView, setInput, releaseInput, sendActi
   Object.assign(live.current, { view, own, ...(own.props ? { props: own.props } : {}) });
   // Both the mini-map and the mouse's camera use the same path. A disguised mouse cannot fit under tables.
   const goal = view.sub === 'hide' && padCount(me.scouted) < 2 ? me.scouted : me.carry ? null : undefined;
-  const guide = useRef<{ goal?: number | null; x: number; z: number }>({ x: 0, z: 0 });
+  const guide = useRef<{ goal?: number | null; x: number; z: number; heading: number }>({ x: 0, z: 0, heading: 0 });
   if (goal === undefined || me.kind >= 0 || me.caught) { live.current.path = []; guide.current.goal = undefined; }
   else {
     const mine = readMice(own.mice).find(item => item.slot === me.slot);
     if (mine && (goal !== guide.current.goal || Math.hypot(mine.x - guide.current.x, mine.z - guide.current.z) > .04)) {
-      guide.current = { goal, x: mine.x, z: mine.z };
       live.current.path = guideTo(house, mine.x, mine.z, goal);
+      guide.current = { goal, x: mine.x, z: mine.z, heading: guideHeading(house, mine.x, mine.z, live.current.path) };
     }
   }
   // The stick is relative to the camera: up the screen is away from it. The held input is the push turned into the house's frame, sent again when the camera turns under a held stick.
   const paused = view.phase === 'paused';
-  const yaw = useRef(0), stick = useRef<StickValue>({ x: 0, y: 0 }), sentYaw = useRef(0);
+  // Start behind this mouse. Turning the camera is up to the player from here on.
+  const [facing] = useState(() => readMice(own.mice).find(item => item.slot === me.slot)?.heading ?? Math.PI);
+  const yaw = useRef(facing - Math.PI), pitch = useRef(34 * Math.PI / 180), stick = useRef<StickValue>({ x: 0, y: 0 }), sentYaw = useRef(0);
+  const arrow = useRef<SVGSVGElement>(null);
+  const bearing = () => `rotate(${Math.PI - guide.current.heading + (map ? 0 : yaw.current)}rad)`;
   const push = () => { const { x, y } = stick.current, turn = map ? 0 : yaw.current; sentYaw.current = turn; if (x || y) setInput(turnStick(stick.current, turn)); else releaseInput?.(); };
   const latest = useRef(push); latest.current = push;
   useEffect(() => {
     const stop = () => { if (stick.current.x || stick.current.y) { stick.current = { x: 0, y: 0 }; latest.current(); } };
-    const timer = setInterval(() => { if (!map && (stick.current.x || stick.current.y) && Math.abs(yaw.current - sentYaw.current) > .03) latest.current(); }, 80);
+    const timer = setInterval(() => {
+      if (!map && arrow.current) arrow.current.style.transform = bearing();
+      if (!map && (stick.current.x || stick.current.y) && Math.abs(yaw.current - sentYaw.current) > .03) latest.current();
+    }, 80);
     window.addEventListener('blur', stop); window.addEventListener('orientationchange', stop); document.addEventListener('visibilitychange', stop);
     return () => { clearInterval(timer); stop(); window.removeEventListener('blur', stop); window.removeEventListener('orientationchange', stop); document.removeEventListener('visibilitychange', stop); };
   }, [map]);
@@ -102,14 +109,20 @@ function Hider({ publicView: view, privateView, setInput, releaseInput, sendActi
     : me.carry && me.watch < 2 ? [WATCH[me.watch][0], disguised ? 'Drop the disguise to see your way home.' : 'Follow the dots to a mouse hole.'] : WATCH[me.watch];
   return <div ref={root} className="tt-phone" data-level={level} data-flat={map || undefined}>
     <div className="tt-view">
-      {map ? <Chart feed={feed} shade={keep.current} mini={false}/> : <Suspense fallback={<Chart feed={feed} shade={keep.current} mini={false}/>}><Third feed={feed} yaw={yaw} stick={stick} shade={keep.current} onFail={() => setBroken(true)}/></Suspense>}
+      {map ? <Chart feed={feed} shade={keep.current} mini={false}/> : <Suspense fallback={<Chart feed={feed} shade={keep.current} mini={false}/>}><Third feed={feed} yaw={yaw} pitch={pitch} stick={stick} shade={keep.current} onFail={() => setBroken(true)}/></Suspense>}
       {!map && <Chart feed={feed} shade={keep.current} mini yaw={yaw}/>}
       {!ghost && me.heat > 0 && <i className="tt-heat" style={{ width: `${me.heat}%` }} aria-hidden="true"/>}
       {note && <p className="tt-note" role="status">{note}</p>}
     </div>
     <p className="tt-status" role="status"><strong>{title}</strong><span>{hint}</span></p>
     {!broken && <button type="button" className="tt-toggle" {...tap(choose)}>{flat ? '3D view' : 'Map view'}</button>}
-    <div className="tt-left"><SteerPad disabled={paused} label={ghost ? 'Float' : 'Scurry'} onChange={value => { stick.current = value; push(); }}/></div>
+    <div className="tt-left">
+      <SteerPad disabled={paused} label={ghost ? 'Float' : 'Scurry'} onChange={value => { stick.current = value; push(); }}/>
+      {!!live.current.path.length && !paused && !quake && (hiding ? view.hide >= 7000 : me.watch < 2) &&
+        <svg ref={arrow} aria-hidden="true" className="tt-guide" style={{ transform: bearing() }} viewBox="0 0 100 100">
+          <path d="M37 17 50 5 63 17 50 13Z" fill="#fff77a" stroke="#181330" strokeWidth="2.5" strokeLinejoin="round"/>
+        </svg>}
+    </div>
     <div className="tt-right">
       <p className="tt-score kp-numeral"><b>{me.points}</b> pts · {hiding ? 'hide' : clock(view.left)}{me.quiet > 0 && !hiding && <em> · Quiet {Math.ceil(me.quiet / 1000)}s</em>}{me.carry > 0 && !ghost && <em> · {me.carry === 2 ? 'golden crumb!' : 'crumb!'}</em>}{pranks > 0 && !me.quiet && !me.carry && <span> · {pranks}/{house.gadgets.length} gadgets</span>}</p>
       {/* While the mice hide, the wearer's warm-up is their threat: every Shake earned is one more to freeze for. */}
@@ -135,14 +148,14 @@ export function Phone(props: Props) {
   const seeking = own.role === 'seek', waiting = view.phase === 'handoff' || view.phase === 'ready', send = (t: 'start' | 'pass') => void sendAction({ t, turn: view.turn }).then(result => setError(result.accepted ? null : result.reason ?? 'Not yet.'), () => setError('Not sent. Try again.'));
   return <Panel className="tt-wait">
     <p className="kp-eyebrow">{house.name}{view.rule > 0 && ` · ${RULE_NAMES[view.rule]}`} · turn {view.nth} of {view.of}</p>
-    {view.phase === 'finale' || view.phase === 'done' ? <><h1>Final standings</h1><Standings view={view} me={playerId}/></>
+    {view.phase === 'finale' || view.phase === 'done' ? <><h1>Final standings</h1><p>{headline(view)[1]}</p><Standings view={view} me={playerId}/></>
       : view.sub === 'over' ? <><h1>{seeking ? 'Glasses off!' : 'Turn over'}</h1>{view.next && <p>{view.next === playerId ? <b>You wear the glasses next.</b> : <><b>{name(view.next)}</b> wears the glasses next.</>}</p>}<Standings view={view} me={playerId}/></>
       : seeking ? <><h1>{view.phase === 'handoff' ? 'You’re the seeker!' : view.sub === 'wait' ? 'Pinch Start' : view.phase === 'paused' ? 'Paused' : `Seeking · ${clock(view.left)}`}</h1>
         <p>{view.phase === 'handoff' ? `Sit down, put on the glasses, look at the floor and pinch to put ${house.name} there.` : view.sub === 'wait' ? 'Start is under the sign past the house. If the pinch is not picked up, start from here.' : view.phase === 'paused' ? 'Put the glasses back on to carry on.' : 'Your phone has nothing to tell you. Use your eyes.'}</p>
         {view.phase === 'ready' && <ArcadeButton size="xl" tone="lime" onClick={() => send('start')}>Start the hunt</ArcadeButton>}
         {waiting && <ArcadeButton tone="ghost" onClick={() => send('pass')}>Not this time: pass the glasses on</ArcadeButton>}</>
       : own.role === 'hide' ? <><h1>Get ready to hide</h1><p><b>{name(view.wearer)}</b> is putting on the glasses. Once they start you have {view.hides} seconds before they can see {house.name}.</p>
-        <p className="kp-muted">{view.rule > 0 && <b>{RULE_NAMES[view.rule]}: {RULE_BLURBS[view.rule]} </b>}While hiding, visit two purple pads and try a disguise to earn five seconds of quiet running. Then carry crumbs home, set off gadgets and freeze in the light. Caught? You come back as a ghost.</p>
+        <p className="kp-muted">{view.rule > 0 && <b>{RULE_NAMES[view.rule]}: {RULE_BLURBS[view.rule]} </b>}Use the stick to run. Drag the room to look around. Visit two purple pads and try a disguise for five quiet seconds. Carry crumbs home and freeze in the light. Caught? You come back as a ghost.</p>
         {waiting && <details className="tt-pass"><summary>{name(view.wearer)} is not coming?</summary><ArcadeButton tone="ghost" onClick={() => send('pass')}>Skip this turn with the glasses</ArcadeButton></details>}</>
       : <><h1>Watching this one</h1><p>You joined after the game began. Follow the TV; you are in from the next game.</p></>}
     {error && <StatusNotice tone="error">{error}</StatusNotice>}

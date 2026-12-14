@@ -7,6 +7,7 @@ import { Mesh, MeshBasicMaterial, Shape, ShapeGeometry, Vector3 } from 'three';
 import type { ResourceScope } from '../../../party-runtime/src/resources';
 import type { SceneViewProps } from '../../../party-ui/src/index';
 import type { XrHeadset, XrPose, XrSfx, XrStage, XrView } from '../../../party-xr/src/client';
+import { XR_TURN_DEFAULTS } from '../../../party-xr/src/turns';
 import { XR_LAYERS } from '../../../party-xr/src/layers';
 import { unpackPose, yawOf } from '../../../party-xr/src/pose';
 import { XrBanner, type XrPanel, type XrPanelContent } from '../../../party-xr/src/ui';
@@ -127,9 +128,9 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
         title: 'Bad Advice',
         lines: [`Listen to the clues. ${liars === 1 ? 'One adviser lies.' : view.crew.length ? 'Two crews lie.' : 'Two advisers lie.'}`, 'Point and pinch for 1 second. Release to cancel.', 'Pinch Scan for one true clue each turn.', 'After the last machine, accuse a liar.'],
         tone: 'sun',
-      } : reveal?.beat === 'sums' ? { eyebrow: view.reveal!.abandoned ? 'Turn abandoned' : view.reveal!.caught ? 'You caught a liar!' : view.reveal!.accused ? 'You accused a helper' : 'Nobody accused', title: `+${view.reveal!.gains[me] ?? 0} points`, lines: [`Lying this turn · ${view.reveal!.liars.map(id => nameOf(view, id)).join(' and ')}`], footer: view.index + 1 === view.turns ? 'Final scores coming up' : alone ? 'Another turn coming up' : 'Pass the glasses on', tone: 'sun' }
+      } : reveal?.beat === 'sums' ? { eyebrow: view.reveal!.abandoned ? 'Turn abandoned' : view.reveal!.caught ? 'You caught a liar!' : view.reveal!.accused ? 'You accused a helper' : 'Nobody accused', title: `+${view.reveal!.gains[me] ?? 0} points`, lines: [`Lying this turn · ${view.reveal!.liars.map(id => nameOf(view, id)).join(' and ')}`], footer: view.index + 1 === view.turns ? 'Final scores coming up' : alone ? 'Another turn coming up' : view.next ? `Pass to ${nameOf(view, view.next)}` : 'Pass the glasses on', tone: 'sun' }
         : view.phase === 'finale' ? { eyebrow: 'Final scores', title: alone ? `${view.scores[0]} points!` : 'Top inventors', lines: alone ? ['Try another set of machines.'] : standings(view).slice(0, 5).map(row => `${row.name}  ${row.score}`), footer: alone ? 'Thanks for playing!' : standingOf(view, lastWearer) ?? 'Full scores on your phone', tone: 'sun' } : null);
-      show(start, ready ? { title: 'Pinch to start', footer: alone ? 'Pinch anywhere' : 'Or tap Start on your phone', tone: 'lime' } : view.phase === 'finale' ? { title: 'Play again', footer: 'Point here and pinch', tone: 'lime' } : null);
+      show(start, ready ? { title: 'Pinch to start', footer: view.left ? `Turn passes in ${clockText(view.left)}s` : `Starts in ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}s`, tone: 'lime' } : view.phase === 'finale' ? { title: 'Play again', footer: 'Point here and pinch', tone: 'lime' } : null);
       // A computer adviser has just spoken: its words go under the wearer's eyes as well as in its bubble, and an arrow points at it if it is out of view. The arrow also points back at the bench when they turn away.
       if (live && stageNow === 'advice' && view.says.length > says && !(view.scan && banner.panel.mesh.visible)) { const [adviser, text] = view.says[view.says.length - 1]; spoke = adviser; spokeAt = xr.nowMs; banner.show({ eyebrow: `${nameOf(view, view.advisers[adviser])} says`, title: text, tone: 'cream' }, xr.nowMs, 3000); } says = view.rig ? view.says.length : 0;
       const pull = kind && PULL[kind], targetName = onThing ? `#${hover + 1} · ${optionName(view.rig!.options[hover])}` : onCard ? nameOf(view, view.advisers[hover]) : null;

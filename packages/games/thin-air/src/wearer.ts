@@ -18,7 +18,8 @@ import { INK, packPoint, tailOf, type P3 } from './ink';
 import { PenFilter, PinchLatch, penHand, penPoint, tooFast } from './pen';
 import type { InkMaterials, Ribbon } from './ribbon';
 import { TUNABLES, formatTuning, setTuning, tuning, tuningVersion } from './tuning';
-import { COLORS, COLOR_TONES, LEVELS, TWISTS, packName, type Action, type HeadsetView, type Pen, type PrivateView, type PublicView, type Settings, type Tool, type WireInput } from './types';
+import { leader, nameOf, standings, type FinaleBeat } from './show';
+import { COLORS, COLOR_TONES, LEVELS, TEAMS, TWISTS, packName, type Action, type HeadsetView, type Pen, type PrivateView, type PublicView, type Settings, type Tool, type WireInput } from './types';
 
 type Props = SceneViewProps<Settings, PublicView, PrivateView>;
 type Local = { k: number; c: number; pts: P3[]; d: string; done: boolean };
@@ -30,10 +31,34 @@ const LESSON: XrPanelContent[] = [
   { title: 'Now pinch Undo', lines: ['It rubs out your last line'] },
   { title: 'Last one: pinch Done', lines: ['In the game it gives the room a last ten seconds'] },
 ];
+const PREVIEW_LESSON: XrPanelContent[] = [
+  { title: 'Drag to draw a line', lines: ['Hold the mouse button or use one finger. Lift to finish.'] },
+  { title: 'Choose a colour', lines: ['Open Palette below, then click or tap a colour.'] },
+  { title: 'Choose Undo', lines: ['This removes the last line you drew.'] },
+  { title: 'Choose Done', lines: ['In the game, Done gives the room ten more seconds.'] },
+];
 const CARD_TONES: XrTone[] = ['lime', 'sun', 'coral', 'grape'], TOOL_TONES: XrTone[] = ['cream', 'coral', 'lime'], TINTS = COLORS.map(color => new Color(color));
 
-export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrStage, ink: Ink, sfx: XrSfx, props: () => Props) {
-  const ui = headset.ui;
+/** Reveal the same picture and awards as the TV, even when the viewer never takes the glasses off. */
+export function finalePanel(pub: Pick<PublicView, 'gallery' | 'awards' | 'roster' | 'scores' | 'teams'>, beat: FinaleBeat): XrPanelContent | null {
+  if (beat.part === 'intro') return pub.gallery.length
+    ? { eyebrow: 'The evening’s best', title: 'The gallery', footer: 'Watch the sketches come to life again.', tone: 'sky' }
+    : { eyebrow: 'That’s the evening', title: 'The results are in', tone: 'sky' };
+  if (beat.part === 'gallery') return null;
+  if (beat.part === 'awards') {
+    const award = pub.awards![beat.item - 1];
+    return { eyebrow: award.title, title: nameOf(pub, award.to), footer: award.note, tone: 'sun' };
+  }
+  if (pub.teams) {
+    const top = leader(pub.teams);
+    return { eyebrow: 'Final scores', title: top === null ? 'The teams tie!' : `Team ${TEAMS[top][0]} wins!`, footer: TEAMS.map(([name], i) => `${name} ${pub.teams![i]}`).join('   ·   '), tone: 'lime' };
+  }
+  return { eyebrow: 'Final scores', lines: standings(pub).filter(row => !row.bot).slice(0, 4).map(row => `${row.name}  ${row.score}`) };
+}
+
+export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrStage, ink: Ink, sfx: XrSfx, props: () => Props, standInPalette?: (open: boolean) => void) {
+  const ui = headset.ui, preview = !!standInPalette, reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let lastBeat: FinaleBeat | null = null;
   const send = (action: Action) => void props().sendAction(action);
   const act = (action: { kind: 'here' | 'taught' | 'again' } | { kind: 'pick'; index: number } | { kind: 'tool'; tool: Tool }) => { const view = props().publicView; sfx.play('press'); if (view) send({ ...action, turn: view.turn } as Action); };
   // The cards: head level, straight ahead, one thing at a time. The shared HUD is left alone; this one's distance is tunable.
@@ -50,7 +75,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   const tuneOpen = ui.button(.4, .1, { title: 'Tune the glasses', tone: 'sky' }, press(() => { tuneOn = true; })), tunePanel = ui.panel(.74, .34);
   const tuneKeys = [ui.button(.22, .14, { title: '−', tone: 'coral' }, nudge(-1)), ui.button(.22, .14, { title: '+', tone: 'lime' }, nudge(1)), ui.button(.2, .11, { title: 'Back', tone: 'cream' }, turnTo(-1)), ui.button(.2, .11, { title: 'Next', tone: 'cream' }, turnTo(1)), ui.button(.22, .11, { title: 'Close', tone: 'sky' }, press(() => { tuneOn = false; }))];
   unlock.mesh.position.set(0, .02, 0); status.mesh.position.set(0, .31, 0); banner.panel.mesh.position.set(0, .46, 0);
-  card.mesh.position.set(0, .06, 0); other.mesh.position.set(0, -.21, 0); again.mesh.position.set(0, -.28, 0); skip.mesh.position.set(0, .56, 0); tuneOpen.mesh.position.set(0, -.3, 0);
+  card.mesh.position.set(0, .06, 0); other.mesh.position.set(0, -.21, 0); again.mesh.position.set(0, -.32, 0); skip.mesh.position.set(0, .56, 0); tuneOpen.mesh.position.set(0, -.3, 0);
   tunePanel.mesh.position.set(0, .36, 0); [[-.25, .08], [.25, .08], [-.26, -.1], [.26, -.1], [0, -.1]].forEach(([x, y], index) => tuneKeys[index].mesh.position.set(x, y, 0));
   // What sits above the middle rises a little while the wearer looks down at the palette, so the two never overlap.
   const rise = new Group(); rise.add(notice.mesh, status.mesh, banner.panel.mesh, skip.mesh);
@@ -74,7 +99,11 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
     // The lesson and the tuning panel draw on a scrap that never leaves the glasses.
     sfx.play(tool === 'done' ? 'press' : tool); stale = dirty = true;
     if (tool === 'undo') { practice.pop(); learned(2); } else if (tool === 'clear') practice.length = 0;
-    else if (!tuneOn && lessonStep === 3) { practice.length = 0; act({ kind: 'taught' }); }
+    else if (!tuneOn && lessonStep === 3) {
+      practice.length = 0;
+      if (preview) headset.standIn.look(headset.standIn.yaw, 0);
+      act({ kind: 'taught' });
+    }
   };
   const tools = (['undo', 'clear', 'done'] as const).map((tool, index) => { const button = ui.button(.16, .115, {}, () => useTool(tool), { density: 2400 }); button.mesh.position.set((index - 1) * .185, -.15, 0); tilt.add(button.mesh); return button; });
   const tip = new Mesh(scope.own(new SphereGeometry(.007, 12, 8)), scope.own(new MeshBasicMaterial({ color: COLORS[color], toneMapped: false, fog: false }))), sparks = new Sparks(scope, 48, 14, 3, -.15);
@@ -93,38 +122,43 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   // For QA scripts and the demo: where each control is on the stand-in's view (−1…1, y up), to aim the pointer at, and what this seat has been told.
   const secret = () => { const mine = props().privateView; return mine?.seat === 'headset' ? { word: mine.word, choices: mine.choices?.map(choice => choice.word) ?? null, fresh: mine.fresh, locked: mine.locked } : { word: null, choices: null, fresh: false, locked: true }; };
   const spot = (panel: XrPanel) => { let visible = panel.mesh.visible; panel.mesh.traverseAncestors(parent => { visible &&= parent.visible; }); const p = panel.mesh.getWorldPosition(new Vector3()).project(headset.camera); return visible ? [p.x, p.y] : null; };
-  const targets = () => ({ ...secret(), desk: deskOn, shown, lesson: lesson ? lessonStep : null, tuning: tuneOn ? TUNABLES[tuneAt].key : null, unlock: spot(unlock), card: spot(card), other: spot(other), colors: swatches.map(item => spot(item.button)), undo: spot(tools[0]), clear: spot(tools[1]), done: spot(tools[2]), skip: spot(skip), again: spot(again), tune: spot(tuneOpen), tuneKeys: tuneKeys.map(spot) });
+  const targets = () => ({ ...secret(), finale: lastBeat?.part, galleryPoints: lastBeat?.part === 'gallery' ? ink.closed.points : 0, desk: deskOn, shown, lesson: lesson ? lessonStep : null, tuning: tuneOn ? TUNABLES[tuneAt].key : null, unlock: spot(unlock), card: spot(card), other: spot(other), colors: swatches.map(item => spot(item.button)), undo: spot(tools[0]), clear: spot(tools[1]), done: spot(tools[2]), skip: spot(skip), again: spot(again), tune: spot(tuneOpen), tuneKeys: tuneKeys.map(spot) });
   const hooks = { depth: reach };
   Object.assign(window, { __thinAirTargets: targets, __thinAirPen: hooks });
   scope.defer(() => { const page = window as { __thinAirTargets?: unknown; __thinAirPen?: unknown }; if (page.__thinAirTargets === targets) delete page.__thinAirTargets; if (page.__thinAirPen === hooks) delete page.__thinAirPen; });
 
   /** What the wearer reads: one thing at a time, in the middle. Redrawn when the room or a button changed something, not every frame. */
-  const refresh = (pub: PublicView, mine: HeadsetView | null) => {
+  const refresh = (pub: PublicView, mine: HeadsetView | null, beat: FinaleBeat | null) => {
     const name = pub.roster.find(seat => seat.id === pub.wearer)?.name ?? '', solo = pub.wearer === pub.headsetId, me = pub.roster.findIndex(seat => seat.id === pub.wearer);
     const choices = pub.phase === 'ready' && !lesson ? mine?.choices ?? null : null, order = `Drawing ${pub.index + 1} of ${pub.turns}`, twist = pub.twist ? TWISTS[pub.twist] : null, next = pub.next === undefined ? '' : pub.roster[pub.next]?.name ?? '';
     show(notice, tuneOn ? null
-      : lesson ? { eyebrow: `Lesson ${Math.min(4, lessonStep + 1)} of 4`, ...LESSON[Math.min(3, lessonStep)], tone: 'sky' }
+      : lesson ? { eyebrow: `Lesson ${Math.min(4, lessonStep + 1)} of 4`, ...(preview ? PREVIEW_LESSON : LESSON)[Math.min(3, lessonStep)], tone: 'sky' }
       : choices ? twist && { eyebrow: 'Twist this turn', title: twist[0], footer: twist[1], tone: 'grape' }
       : pub.phase === 'handoff' ? { eyebrow: order, title: solo ? 'Get ready to draw' : `${name} wears the glasses next`, ...(twist ? { footer: `Twist: ${twist[0]}` } : {}) }
       : pub.phase === 'recap' ? { eyebrow: `It was ${pub.word ?? ''}`, title: pub.got.length ? `${pub.got.length} of ${pub.of} got it` : 'Nobody got it', footer: `+${pub.gains?.[me] ?? 0} for the drawing${next && !solo ? ` · pass the glasses to ${next}` : ''}`, tone: pub.got.length ? 'lime' : 'coral' }
-      : pub.phase === 'finale' && { eyebrow: 'Final scores', lines: pub.roster.map((seat, index) => ({ seat, score: pub.scores[index] })).filter(row => !row.seat.bot).sort((a, b) => b.score - a.score).slice(0, 4).map(row => `${row.seat.name}  ${row.score}`) });
+      : beat && finalePanel(pub, beat));
     notice.mesh.position.y = pub.phase === 'recap' || pub.phase === 'finale' ? .08 : pub.phase === 'handoff' ? .1 : .37;
-    show(unlock, pub.phase === 'ready' && mine?.locked && !tuneOn && { eyebrow: order, title: solo ? 'Pinch to begin' : `I am ${name}`, footer: solo ? 'Aim here and pinch' : 'Pinch here when the glasses are on your head', tone: 'lime' });
+    show(unlock, pub.phase === 'ready' && mine?.locked && !tuneOn && { eyebrow: order, title: solo ? preview ? 'Start drawing' : 'Pinch to begin' : `I am ${name}`, footer: preview ? 'Click or tap here to begin' : solo ? 'Aim here and pinch' : 'Pinch here when the glasses are on your head', tone: 'lime' });
     deck = choices?.length ?? 0; if (shown >= deck) shown = 0;
     const choice = choices?.[shown];
-    show(card, choice && { eyebrow: `Card ${shown + 1} of ${deck} · ${choice.pack === 'hat' ? 'written by the room' : LEVELS[choice.level]}`, title: choice.word, footer: `${packName(choice.pack)} · Pinch to draw`, tone: choice.pack === 'hat' ? 'grape' : CARD_TONES[choice.level] });
+    show(card, choice && { eyebrow: `Card ${shown + 1} of ${deck} · ${choice.pack === 'hat' ? 'written by the room' : LEVELS[choice.level]}`, title: choice.word, footer: `${packName(choice.pack)} · ${preview ? 'Choose this card' : 'Pinch to draw'}`, tone: choice.pack === 'hat' ? 'grape' : CARD_TONES[choice.level] });
     again.enabled = !pub.needsArtist;
     show(again, pub.phase === 'finale' && (pub.needsArtist ? { title: 'Need an artist', footer: 'Opt in on a phone', tone: 'sun' } : { title: 'Play again', tone: 'lime' }));
     other.mesh.visible = !!choice; skip.mesh.visible = lesson && !tuneOn; tuneOpen.mesh.visible = waiting && !tuneOn;
     const item = TUNABLES[tuneAt];
-    show(tunePanel, tuneOn && { eyebrow: `Tuning ${tuneAt + 1} of ${TUNABLES.length}`, title: `${item.label}: ${formatTuning(item, tuning()[item.key])}`, lines: [`Raise it if ${item.raise}.`, `Lower it if ${item.lower}.`], footer: 'Pinch and draw to feel the change', tone: 'sky' });
+    show(tunePanel, tuneOn && { eyebrow: `Tuning ${tuneAt + 1} of ${TUNABLES.length}`, title: `${item.label}: ${formatTuning(item, tuning()[item.key])}`, lines: [`Raise it if ${item.raise}.`, `Lower it if ${item.lower}.`], footer: preview ? 'Drag to try the pen' : 'Pinch and draw to feel the change', tone: 'sky' });
     for (const key of tuneKeys) key.mesh.visible = tuneOn;
-    desk.group.visible = running || scrap; status.mesh.visible = running;
+    desk.group.visible = running || scrap; status.mesh.visible = running || beat?.part === 'gallery';
+    if (beat?.part === 'gallery') {
+      const sketch = pub.gallery[beat.item];
+      status.set({ eyebrow: `${nameOf(pub, sketch.by)} · ${sketch.got} of ${sketch.of} got it`, title: sketch.word, tone: 'sky' });
+    }
     const seconds = Math.ceil(pub.remainingMs / 1000), blind = pub.twist === 'blind';
-    const aside = pub.used >= 1 ? (pub.ink.length ? 'Out of ink · Undo or Clear' : 'Out of ink · Pinch Clear') : pub.used > .8 ? 'Ink is running low' : twist ? `${twist[0]}: ${blind ? 'only the room can see your lines' : twist[1].toLowerCase()}` : '';
+    const aside = pub.used >= 1 ? (pub.ink.length ? 'Out of ink · Undo or Clear' : 'Out of ink · Use Clear') : pub.used > .8 ? 'Ink is running low' : twist ? `${twist[0]}: ${blind ? 'only the room can see your lines' : twist[1].toLowerCase()}` : '';
     if (running) status.set({ eyebrow: `${clock(pub.remainingMs)} · ${pub.got.length} of ${pub.of} got it`, title: mine?.word ?? '', tone: pub.lastCall || seconds <= 10 ? 'coral' : 'sun', progress: seconds * 1000 / pub.turnMs, ...(aside ? { footer: aside } : {}) });
     // An artist with invisible ink sees the pen tip and nothing else, until the reveal.
-    ink.closed.group.visible = ink.open.group.visible = !(running && blind);
+    ink.closed.group.visible = !(running && blind);
+    ink.open.group.visible = !beat && ink.closed.group.visible;
     swatches.forEach(({ button, dot }, index) => { button.set({ tone: COLOR_TONES[index], ...(index === color ? { progress: 1 } : {}) }); dot.scale.setScalar(index === color ? 1.2 : .85); });
     // Keep the practice line until the Undo step. An early Undo or Clear would leave nothing to undo.
     const wanted = lesson ? [-1, -1, 0, 2][Math.min(3, lessonStep)] : -1;
@@ -132,7 +166,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   };
 
   return {
-    frame(view: XrView) {
+    frame(view: XrView, beat: FinaleBeat | null = null) {
       const { publicView: pub, privateView } = props(), mine = privateView?.seat === 'headset' ? privateView : null, input = view.input, t = tuning();
       // The room's copy of the tuning follows this device and the other way round; a change made here is not undone by an older echo.
       if (pub && pub.tuning !== seenTuning) { const first = seenTuning === undefined; seenTuning = pub.tuning; if (!first && view.nowMs > holdUntil && setTuning(pub.tuning)) sentVersion = tuningVersion(); }
@@ -171,10 +205,21 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
         if (guess.kind === 'correct') { cheered = view.nowMs; banner.show({ title: `${by} got it!`, tone: 'lime' }, view.nowMs, 2000); }
         else if (view.nowMs - cheered > 1200) banner.show(guess.kind === 'close' ? { title: `${by} is close!`, tone: 'sun' } : { title: `${by}: ${guess.text}?`, tone: 'cream' }, view.nowMs, 2600);
       }
-      if (stale || pub !== seenPub || privateView !== seenMine) { stale = false; seenPub = pub; seenMine = privateView; refresh(pub, mine); }
+      // In the gallery the drawing is centred between the word and Play again. Never move the viewer's camera.
+      if (!!beat !== !!lastBeat) (beat ? hud : stage.group).add(ink.closed.group, sparks.points);
+      if (beat?.part !== lastBeat?.part || beat?.item !== lastBeat?.item) {
+        stale = true;
+        if (!reduced?.matches && (beat?.part === 'awards' || beat?.part === 'scores')) {
+          for (const sign of [-1, 1]) sparks.emit(.34 * sign, .09, 0, TINTS[sign > 0 ? 1 : 2], .56, 2.8, 24, .24);
+        }
+      }
+      ink.closed.group.rotation.y = beat?.part === 'gallery' && !reduced?.matches ? (beat.at / beat.each - .5) * .68 : 0;
+      lastBeat = beat;
+      if (stale || pub !== seenPub || privateView !== seenMine) { stale = false; seenPub = pub; seenMine = privateView; refresh(pub, mine, beat); }
       // The palette answers only while the wearer looks down at it, so a stroke drawn low never lands on a button by accident.
       const dx = desk.group.position.x - input.head.p[0], dy = desk.group.position.y - input.head.p[1], dz = desk.group.position.z - input.head.p[2];
-      const facing = (gaze[0] * dx + gaze[1] * dy + gaze[2] * dz) / (Math.hypot(dx, dy, dz) || 1); deskOn = facing > (deskOn ? .93 : .955);
+      const facing = (gaze[0] * dx + gaze[1] * dy + gaze[2] * dz) / (Math.hypot(dx, dy, dz) || 1); const open = facing > (deskOn ? .93 : .955);
+      if (open !== deskOn) { deskOn = open; standInPalette?.(open); }
       for (const { button } of swatches) button.enabled = deskOn;
       tools[0].enabled = deskOn && (scrap ? practice.length > 0 : pub.ink.length > 0 || pending.length > 0);
       tools[1].enabled = deskOn && (scrap ? practice.length > 0 : pub.used > 0 || pending.length > 0);

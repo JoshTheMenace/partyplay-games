@@ -12,7 +12,7 @@ See the [current XR QA report](../../../../output/astra-xr/QA.md) and [Thin Air 
 4. Pinch and hold to draw; let go to stop. The word and the clock sit in one strip above the drawing. A glance down finds the palette at the waist: six colours, Undo, Clear, Done.
 5. Drag the sketch on a phone to look around a line. Tap Front to return to the original angle. Guess as often as you like. Wrong guesses go up on the TV. A near miss is told "so close". A right guess scores 100–500 by time left, plus 100 for the first. The room is given the pack after 30% of the turn and letters at 50% and 75%.
 6. The turn ends on the clock (45, 70 or 90 seconds), when everybody has it, or ten seconds after **Done**. At the reveal the artist scores the room's average, weighted by how hard the card was, and every phone votes for the wrong guess that made it laugh.
-7. After the last drawing: the gallery (the best drawings drawn again, line by line), the awards, the final scores, and **Play again**.
+7. After the last drawing, the TV, glasses and phones replay the best sketches line by line. Awards arrive one by one before everyone sees the final scores. Choose **Play again** to start a new round.
 
 Rules worth saying out loud: no letters, no numbers.
 
@@ -63,7 +63,7 @@ The final scores also have the **Leave me out of wearing the glasses** switch. I
 
 ## Roster
 
-**64 seats: the glasses and up to 63 phones**, the platform's ceiling. Everyone guesses at the same time except the artist and anyone who wrote the word. What is limited is how many people get to wear the glasses in one evening (6, 12 or 24 drawings by the Length setting); the wearing order carries over Play again, so a big room gets round everybody over several evenings, and Teams gives every side a wearer every other turn. Solo is the glasses alone with three computer guessers.
+**64 seats: the glasses and up to 63 phones**, the platform's ceiling. Everyone guesses at the same time except the artist and anyone who wrote the word. What is limited is how many people get to wear the glasses in one evening (6, 12 or 24 drawings by the Length setting); the wearing order and sit-out choices carry over Play again and lobby replay, so a big room gets round everybody over several evenings, and Teams gives every side a wearer every other turn. Solo is the glasses alone with three computer guessers.
 
 The [historical measurements](#historical-measurements) include a full room.
 
@@ -142,7 +142,7 @@ The 22 packs contain 1,763 cards, including 998 phrases. There are 249 easy, 439
 
 ### Your sketchbook
 
-In the gallery or on the results screen, pick a drawing with the arrows and scrub Replay to see how the artist built it. Turn the sketch and tap **Save art** to download a 1440 × 1080 PNG on this device. The card includes the revealed word and artist’s display name. The game never uploads the file.
+Your phone follows the gallery until you take control. Drag a sketch, pick a drawing with the arrows or scrub Replay to watch the artist build it at your own pace. The show continues for everyone else. You can also browse the drawings on the results screen. Turn the sketch and tap **Save art** to download a 1440 × 1080 PNG on this device. The card includes the revealed word and artist’s display name. The game never uploads the file.
 
 ### Sound
 
@@ -228,7 +228,7 @@ THIN_AIR_QA=solo XR_OUT=output/astra-xr/thin-air/qa-solo PLAYWRIGHT_CORE=~/.loca
 - `tools/room-bots.ts`: Thin Air's phone side for the platform's socket bots.
 - `tools/drive.mjs`, `tools/shapes.mjs`: drive a stand-in headset page (pinch a control, take the lesson, pick a card, draw with depth); scripted drawings.
 - Set `XR_OUT=output/astra-xr/thin-air` for both `tools/demo.mjs` and `tools/compose.mjs`. Write the recording to `output/astra-xr/thin-air/raw.mp4` with `--keep-frames` before composing the demo.
-- `tools/cover.mjs`: renders the catalogue cover from `tools/cover.html`.
+- `tools/cover.mjs` renders the earlier `cover.webp` from `tools/cover.html`. The catalog uses `poster.webp` from the [XR artwork](../../../public/games/XR-ART.md) collection.
 
 Scripts read `window.__thinAirTargets()` on the headset page (where each in-world control is on the stand-in's view, and what that seat has been told) and `window.__thinAirView()` (the public view a screen is showing). The first exists only on the headset seat's page.
 

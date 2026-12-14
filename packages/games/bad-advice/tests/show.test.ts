@@ -139,8 +139,81 @@ test('rotation is bounded and rematches prioritise people still waiting, with ne
   assert(g.view().scores.every(score => score === 0)); assert.equal(g.view().evidence.length, 0);
   g.refuses(old, { kind: 'predict', turn: 1, card: 0 }, /over/);
   const abandoned = game({ phones: 0, settings: { rotation: 'quick' } });
+  rules.onPresenceChange(abandoned.state, SPECS, false, abandoned.now);
   abandoned.until(() => abandoned.state.complete, 76000);
   assert.equal(rules.outcome(abandoned.state).rows.length, 1);
+});
+
+test('Quick keeps moving after the second wearer passes or times out', () => {
+  for (const timeout of [false, true]) {
+    const g = game({ phones: 2, settings: { rotation: 'quick', rounds: 2, pace: 20 } }), first = g.wearer;
+    g.start(); g.play([false, false]); g.accuse(g.liars[0]); g.until(() => g.view().phase === 'finale');
+    g.act(first, { kind: 'again', turn: g.turn });
+    assert.notEqual(g.wearer, first);
+    const now = g.now + (timeout ? 60000 : 0);
+    if (timeout) rules.tick(g.state, new Map(), 1 / 30, now);
+    else g.act(g.wearer, { kind: 'skip', turn: g.turn });
+    assert.equal(g.view().phase, 'finale');
+    rules.applyAction(g.state, first, { kind: 'again', turn: g.turn }, now);
+    assert.equal(g.wearer, first);
+  }
+});
+
+test('lobby replay offers every phone in a full room a turn before repeating', () => {
+  const { players, state: { settings } } = game({ phones: MAX_PHONES }), seen: string[] = [];
+  for (let seed = 1; seed <= Math.ceil(MAX_PHONES / 4); seed++) {
+    const state = rules.create({ roomId: 'queue', roundId: String(seed), players, seed, nowMs: 1000 }, settings);
+    for (const id of state.turns.order) {
+      seen.push(id);
+      rules.applyAction(state, id, { kind: 'skip', turn: state.turns.turn }, 1000);
+    }
+    assert.equal(state.turns.phase, 'finale');
+  }
+  assert.equal(new Set(seen.slice(0, MAX_PHONES)).size, MAX_PHONES);
+  assert.equal(seen[MAX_PHONES], seen[0]);
+});
+
+test('solo setup waits for permissions even if the only phone sleeps', () => {
+  for (const phones of [0, 1]) {
+    const g = game({ phones, settings: { rotation: 'quick' } });
+    if (phones) rules.onPresenceChange(g.state, g.wearer, false, g.now);
+    g.advance(61000); assert.equal(g.view().phase, 'handoff'); assert.equal(g.view().left, 0);
+    g.start(); assert.equal(g.view().phase, 'live');
+  }
+});
+
+test('a fresh pickup gives the wearer the full reading time after their phone sleeps', () => {
+  const g = game({ phones: 3 }), wearer = g.wearer;
+  g.wear(); g.until(() => g.view().phase === 'ready');
+  rules.onPresenceChange(g.state, wearer, false, g.now);
+  g.advance(13000); assert.equal(g.wearer, wearer); assert.equal(g.view().phase, 'ready');
+  assert.equal(g.view().left, 0);
+  g.advance(17200); assert.equal(g.wearer, wearer); assert.equal(g.view().phase, 'live');
+});
+
+test('glasses still on the last head cannot rescue an absent wearer, but a new pickup can', () => {
+  for (const pickup of [false, true]) {
+    const g = game({ phones: 3 }), [, absent, next] = g.state.turns.order;
+    g.wear(); g.until(() => g.view().phase === 'ready');
+    g.act(g.wearer, { kind: 'skip', turn: g.turn });
+    rules.onPresenceChange(g.state, absent, false, g.now);
+    g.until(() => g.view().phase === 'ready'); assert(g.view().left > 0);
+    if (pickup) { g.off(); g.advance(2500); g.wear(); }
+    g.advance(13000);
+    assert.equal(g.wearer, pickup ? absent : next);
+    assert.equal(g.view().phase, 'ready'); assert.equal(g.view().left, 0);
+  }
+});
+
+test('passing bypasses a disconnected phone but preserves its place when it comes back', () => {
+  const g = game({ phones: 4 }), [, absent, next] = g.state.turns.order;
+  rules.onPresenceChange(g.state, absent, false, g.now);
+  g.act(g.wearer, { kind: 'skip', turn: g.turn });
+  assert.equal(g.wearer, next);
+  rules.onPresenceChange(g.state, absent, true, g.now);
+  while (g.view().phase === 'handoff') g.act(g.wearer, { kind: 'skip', turn: g.turn });
+  g.act(next, { kind: 'again', turn: g.turn });
+  assert.equal(g.wearer, absent);
 });
 
 test('a returning adviser can replace a temporary computer flag but keeps their own locked choice', () => {

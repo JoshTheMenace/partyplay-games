@@ -199,7 +199,7 @@ export type Reveal = { base: Look[]; items: RevealItem[]; wrongs: number; sweep:
 export type Seal = [shelf: number, spots: number];
 export type View = {
   rev: number; roster: Seat[]; scores: number[]; scene: Look[] | null; reveal: Reveal | null;
-  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null;
+  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null; next: string | null;
   stage: Stage | null; left: number; total: number; collection: number; pose: number[] | null;
   saboteurs: number; locked: number; heard: number[]; grouped: boolean; seals: Seal[]; scan: number[] | null;
   found: Found[]; accused: number[]; events: Happening[];

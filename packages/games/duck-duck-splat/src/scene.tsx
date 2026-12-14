@@ -3,15 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Color, Group, Scene, Vector3, type PerspectiveCamera } from 'three';
 import type { SceneViewProps } from '../../../party-ui/src/index';
 import { ResourceScope } from '../../../party-runtime/src/index';
-import { PoseTrack, XR_LAYERS, XrBanner, XrHeadsetPanel, XrMirrorFrame, XrSfx, XrStage, isHeadsetSeat, isStandInSeat, mountXrHeadset, mountXrMirror, packPose, quatFromYawPitch, restPose, rotate, unpackPose, useXrHeadset, yawOf, type Vec3, type XrHeadset, type XrPanelContent, type XrPose, type XrTone } from '../../../party-xr/src/client';
+import { PoseTrack, XR_LAYERS, XrBanner, XrHeadsetPanel, XrMirrorFrame, XrSfx, XrStage, isHeadsetSeat, isStandInSeat, mountXrHeadset, mountXrMirror, packPose, rotate, unpackPose, useXrHeadset, yawOf, type Vec3, type XrHeadset, type XrPanelContent, type XrPose, type XrTone } from '../../../party-xr/src/client';
 import { RECIPES, bed, bedFor } from './audio';
-import { GADGET_WORDS, STAGE_WORDS, TvHud, VERDICT_WORDS, bigOf } from './hud';
+import { GADGET_WORDS, STAGE_WORDS, TvHud, VERDICT_WORDS, bigOf, clipLine } from './hud';
 import { shotAt } from './flight';
-import { AMMO, ARENA, KINDS, KITCHENS, LESSON_STEPS, SHOW, TUNE_KEYS, TUNE_SPEC, place, placeAngles, planOf, showAt, snapTune, standings, tuned, winnerLine, type Clip, type Result, type Settings, type Tune, type TuneKey, type View } from './model';
-import { clipFrame } from './replay';
-import { punchHands } from './punch';
+import { AMMO, ARENA, AWARDS, KINDS, KITCHENS, LESSON_STEPS, TUNE_KEYS, TUNE_SPEC, place, placeAngles, planOf, readyCountdown, snapTune, standings, tuned, winnerLine, type Clip, type Result, type Settings, type Tune, type TuneKey, type View } from './model';
+import { awardFrame, clipFrame, showMoment } from './replay';
+import { playPinches, punchHands } from './punch';
 import { PhoneChrome, mountPhone, type PhoneUi } from './phone';
-import { KITCHEN_SKY, loadKit } from './render/kit';
+import { KITCHEN_SKY, loadKit, type Kit } from './render/kit';
+import { buildPlatter } from './render/platter';
 import { buildWorld, type World } from './render/world';
 import { TunePanel } from './tune';
 import { coverage, unpackBlobs, wipe, type Blob } from './visor';
@@ -20,7 +21,7 @@ declare global { interface Window {
   /** QA scripts and the demo recorder: a stand-in's hands in the stage frame (the stand-in itself has one, on its pointer). `{}` is no hands. */
   __ddsHands?: { left?: Vec3; right?: Vec3 } | null;
   /** The same scripts read what this screen knows here: its latest view, the server clock, the wearer's eyes and where a chef stands; a phone adds where on its screen an aim lands, the glasses what a button does. */
-  __dds?: { view: View | null; id: string | null; head: Vec3 | null; now(): number; shotAt: typeof shotAt; ammo: typeof AMMO; kinds: typeof KINDS; chefAt(index: number): Vec3 | null; screenOf?(u: number, v: number): [number, number] | null; press?(button: string): boolean; where?(button: string): [number, number] | null };
+  __dds?: { show?: string; miniature?: boolean; view: View | null; id: string | null; head: Vec3 | null; now(): number; shotAt: typeof shotAt; ammo: typeof AMMO; kinds: typeof KINDS; chefAt(index: number): Vec3 | null; screenOf?(u: number, v: number): [number, number] | null; press?(button: string): boolean; where?(button: string): [number, number] | null };
 } }
 type Props = SceneViewProps<Settings, View, null>;
 /** The TV and the phones present this far in the past, like the mirrored head, so a splat lands when the pie does. */
@@ -36,16 +37,22 @@ const TUNE_STORE = 'dds.tune';
 const LESSON_SHORT: Record<typeof LESSON_STEPS[number], string> = { lean: 'Lean out of its way', wipe: 'Wave a hand past your face', swat: 'Swat it back, open hand', punch: 'Both hands · punch it away' };
 const keptTune = (): Partial<Tune> => { try { const raw: unknown = JSON.parse(localStorage.getItem(TUNE_STORE) ?? '{}'); return raw && typeof raw === 'object' ? raw as Partial<Tune> : {}; } catch { return {}; } };
 /** What the wearer reads between turns. During play the card is gone: only the sign over the chefs and a one-line banner remain. */
-function card(view: View): XrPanelContent | null {
-  const { roster, wearer, order, gentle, teach } = view.base, who = roster[wearer]?.name ?? 'You', next = roster[order[order.indexOf(wearer) + 1]], t = view.tally, kitchen = KITCHENS[view.base.kitchen], calib = view.calib;
+function card(view: View, now: number, preview: boolean, at: ReturnType<typeof showMoment>): XrPanelContent | null {
+  const { roster, wearer, gentle, teach } = view.base, who = roster[wearer]?.name ?? 'You', next = roster[view.nextWearer ?? -1], t = view.tally, kitchen = KITCHENS[view.base.kitchen], calib = view.calib;
   switch (view.phase) {
-    case 'handoff': return { eyebrow: `Duck Duck Splat · ${kitchen.name}`, title: `${who}, you’re up`, lines: ['Stand where you can swing both arms without touching anything.'], tone: 'sky' };
+    case 'handoff': return { eyebrow: `Duck Duck Splat · ${kitchen.name}`, title: `${who}, you’re up`, lines: [gentle ? 'Sit or stand with room for both hands.' : 'Stand where you can swing both arms without touching anything.'], tone: 'sky' };
     case 'ready': return calib
-      ? { eyebrow: 'Measuring your swat', title: calib[2] ? calib[2] > 0 ? `Set to ${(calib[2] / 1000).toFixed(2)} m/s` : 'Too few swats: nothing changed' : `Swat the pies: ${calib[0]} of ${calib[1]}`, lines: [calib[2] ? 'Pinch to start when you are ready.' : 'Swat each one as you would in the game.'], tone: 'sun', progress: calib[0] / calib[1] }
-      : { eyebrow: `${who} · ${kitchen.name}${gentle ? ' · gentle' : ''}`, title: 'Pinch to start', lines: [gentle ? 'Gentle turn: nothing to duck. Sitting is fine.' : teach ? 'Feet on the spot. A short lesson comes first.' : 'Feet on the spot: lean and duck, never step.'], tone: 'lime' };
+      ? { eyebrow: 'Measuring your swat', title: calib[2] ? calib[2] > 0 ? `Set to ${(calib[2] / 1000).toFixed(2)} m/s` : 'Too few swats: nothing changed' : `Swat the pies: ${calib[0]} of ${calib[1]}`, lines: [calib[2] ? preview ? 'Tap to start when you are ready.' : 'Pinch to start when you are ready.' : 'Swat each one as you would in the game.'], tone: 'sun', progress: calib[0] / calib[1] }
+      : { eyebrow: `${who} · ${kitchen.name}${gentle ? ' · gentle' : ''}`, title: (preview ? 'Tap to start' : 'Pinch to start') + readyCountdown(view, now), lines: [gentle ? 'Gentle turn: nothing to duck. Sitting is fine.' : teach ? 'Feet on the spot. A short lesson comes first.' : 'Feet on the spot: lean and duck, never step.'], tone: 'lime' };
     case 'paused': return { title: 'Paused', lines: ['The clock is stopped.'], tone: 'coral' };
     case 'recap': return { eyebrow: 'Time!', title: `You scored ${view.turnScores[wearer] ?? 0}`, lines: [`${t.taken} splats taken · ${t.backs} sent back`, t.cake > 0 ? `You punched ${bigOf(view)} away!` : t.cake < 0 ? `${bigOf(view)} got you.` : `${t.creamed} chefs creamed`], footer: next ? `Hand the glasses to ${next.name}.` : 'That was the last turn.', tone: 'sun' };
     case 'finale': case 'done': {
+      if (at?.part === 'title') return { eyebrow: 'Duck Duck Splat', title: 'Best of the night', lines: ['Your highlights on the dessert stand'], tone: 'sun' };
+      if (at?.part === 'clip') return { eyebrow: `Best of the night ${at.index + 1} of ${view.base.show!.clips.length}`, title: KITCHENS[at.clip.kitchen].name, lines: [clipLine(view, at.clip)], tone: 'sky' };
+      if (at?.part === 'award') {
+        const { who, id, count } = at.award;
+        return { eyebrow: `Award ${at.index + 1} of ${view.base.show!.awards.length}`, title: AWARDS[id].title, lines: [roster[who].name, AWARDS[id].line(count)], tone: 'sun' };
+      }
       const rows = standings(roster, view.scores);
       return { eyebrow: 'Final scores', title: winnerLine(rows), lines: rows.slice(0, 3).map(row => `${row.rank}. ${row.person.name}  ${row.score}`), footer: rows.length > 1 ? 'Take the glasses off, or tap Same again on a phone.' : 'Take the glasses off. The results are on the TV.', tone: 'sun' };
     }
@@ -61,9 +68,11 @@ type DuckHeadset = XrHeadset & { move: (pointer: number, move?: Move) => void };
 
 type Button = 'measure' | 'gentle' | 'lesson' | 'tune' | 'prev' | 'less' | 'more' | 'next' | 'reset' | 'done';
 const ROW = ['measure', 'gentle', 'lesson', 'tune'] as const;
-function mountHeadset(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Scene, world: World, sfx: XrSfx, latest: { current: Props }, events: { decided(result: Result): void }) {
+function mountHeadset(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Scene, world: World, kit: Kit, sfx: XrSfx, latest: { current: Props }, events: { decided(result: Result): void }) {
+  let platter: ReturnType<typeof buildPlatter> | undefined;
   const stage = new XrStage(scope), spot = new Vector3(), keys = new Set<string>(), touches = new Map<number, Move>(), before: { left: Vec3 | null; right: Vec3 | null } = { left: null, right: null }, player = latest.current.players.find(item => item.id === latest.current.playerId) ?? {};
   let springing = false, cream: Blob[] = [], punchAt = -1e9, wipedAt = 0, stageName = '', volley = false, held = '', hinted = 0, tuning = -1, busy = false, synced = false, shiftWas = 0;
+  const pinch = playPinches();
   let last: XrPose | null = null, punchTimer: number | undefined;
   const stopPunch = () => { window.clearInterval(punchTimer); punchTimer = undefined; punchAt = -Infinity; };
   const publish = (pose: XrPose, t: number, packed?: number[]) => {
@@ -129,10 +138,18 @@ function mountHeadset(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Sc
       if (view && !synced) { synced = true; for (const [key, value] of Object.entries(keptTune())) if (TUNE_KEYS.includes(key as TuneKey) && typeof value === 'number' && snapTune(key as TuneKey, value) !== tune[key as TuneKey]) retune(key as TuneKey, value); }
       // Between turns: the card, and under it four big buttons while the glasses are on and the turn has not started. Tune swaps all of it for the tuning table, one number at a time.
       const ready = view?.phase === 'ready', open = tuning >= 0 && !!ready, key = TUNE_KEYS[Math.max(0, tuning)], spec = TUNE_SPEC[key], measuring = !!view?.calib && !view.calib[2]; if (!ready) tuning = -1;
-      const content = view && !open ? card(view) : null; status.mesh.visible = !!content; status.enabled = !!ready; if (content) status.set(content);
+      const server = now.serverNowMs(), at = view && showMoment(view, server), presenting = at?.part === 'clip' || at?.part === 'award';
+      if (at && at.part !== 'scores') platter ??= buildPlatter(scope, scene, kit, sfx, mounted.hud.group);
+      if (platter) {
+        world.stage.visible = !presenting; platter.root.visible = presenting;
+        if (view && presenting) platter.draw(view, at, server, frame.dtSeconds);
+      }
+      if (window.__dds) { window.__dds.show = at?.part; window.__dds.miniature = !!platter?.root.visible; }
+      status.mesh.position.y = presenting ? .275 : .17;
+      const content = view && !open ? card(view, server, frame.local.mode === 'standin', at) : null; status.mesh.visible = !!content; status.enabled = !!ready; if (content) status.set(content);
       tuner.mesh.visible = open; if (open) tuner.set({ eyebrow: `Tune ${tuning + 1} of ${TUNE_KEYS.length} · ${spec.side === 'rules' ? 'the rules' : 'these glasses'}`, title: `${spec.label}: ${tune[key]} ${spec.unit}`, lines: [spec.turn], footer: `Default ${spec.def} ${spec.unit}`, tone: tune[key] === spec.def ? 'cream' : 'sun' });
       const show = (name: Button, on: boolean, text?: XrPanelContent) => { const button = buttons[name]; button.mesh.visible = button.enabled = on; if (on && text) button.set(text); };
-      show('measure', !!ready && !open, { title: measuring ? 'Stop' : 'Measure my swat', tone: 'sun' }); show('gentle', !!ready && !open && !measuring, { title: view?.base.gentle ? 'Gentle: on' : 'Gentle turn', tone: view?.base.gentle ? 'lime' : 'cream' });
+      show('measure', !!ready && !open, { title: measuring ? 'Stop' : 'Measure my swat', tone: 'sun' }); show('gentle', !!ready && !open && !measuring && !view?.base.gentleForAll, { title: view?.base.gentle ? 'Gentle: on' : 'Gentle turn', tone: view?.base.gentle ? 'lime' : 'cream' });
       show('lesson', !!ready && !open && !measuring && !!view?.base.teach, { title: 'I know how', tone: 'cream' }); show('tune', !!ready && !open && !measuring, { title: 'Tune', tone: 'cream' });
       for (const name of ['prev', 'less', 'more', 'next', 'reset', 'done'] as const) show(name, open);
       // The row closes up round a button that is not offered.
@@ -159,7 +176,8 @@ function mountHeadset(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Sc
     },
     // The stamp is when the pose was read, on the server's clock: the rules judge every flight against the head at that instant.
     onPose(packed, pose, sampledAtMs, frame) {
-      const own = publish(pose, sampledAtMs, packed), now = latest.current, view = now.publicView;
+      const play = pinch(pose, !!frame?.input.pressed, busy);
+      const own = publish(play, sampledAtMs, play === pose ? packed : undefined), now = latest.current, view = now.publicView;
       if (!view || !frame) { before.left = before.right = null; return; }
       const wall = frame.nowMs, tune = view.base.tune;
       // Cream: the server owns it, but a wipe shows at once on this copy rather than a round trip later.
@@ -174,7 +192,7 @@ function mountHeadset(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Sc
     },
     onReady: () => latest.current.onReady(), onError: error => latest.current.onError(error),
   });
-  mounted.rig.add(stage.group); stage.group.add(world.stage); world.eyes.wear(mounted.camera);
+  mounted.rig.add(stage.group); stage.group.add(world.stage, world.arena); world.eyes.wear(mounted.camera);
   // The card rides in the middle of the view, where a pinch means "go", with one row of buttons under it (each nine degrees
   // wide: a pinch wobbles). All of it is within about 11 degrees of straight ahead: see-through glasses show little more.
   const ui = mounted.ui, status = ui.button(.98, .3, { title: 'Duck Duck Splat' }, () => {}), tuner = ui.panel(.98, .3, {}), turn = (by: number) => () => { const key = TUNE_KEYS[tuning], tune = latest.current.publicView?.base.tune; if (key && tune) retune(key, tune[key] + by * TUNE_SPEC[key].step); };
@@ -214,7 +232,7 @@ function mountHeadset(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Sc
  * them across the counter with the food flying between. It pulls back for a long row of chefs, turns to take in the hearth for
  * the big one. A replay is filmed from the side while the food is thrown and flies, and cuts in close as it lands on the wearer. */
 function direct(camera: PerspectiveCamera, world: World, view: View | null, replay: 'wide' | 'close' | null, shot: { at: Vector3; look: Vector3; wall: number; cut: boolean | null }, wall: number, bow: boolean) {
-  const head = world.avatar.head, wide = Math.max(0, Math.min(1, ((view?.base.line.length ?? 3) - 3) / 3)), crowd = Math.min(1, world.chefs.crowd.length / 12), k = replay || shot.cut !== false ? 1 : 1 - Math.exp((shot.wall - wall) / 600);
+  const head = world.avatar!.head, wide = Math.max(0, Math.min(1, ((view?.base.line.length ?? 3) - 3) / 3)), crowd = Math.min(1, world.chefs.crowd.length / 12), k = replay || shot.cut !== false ? 1 : 1 - Math.exp((shot.wall - wall) / 600);
   if (replay === 'wide') { AT.set(3.1, 1.75, -1.2); LOOK.set(0, 1.3, -1.5); }
   else if (replay) { AT.set(head.x * .5 + 1.15, head.y * .5 + .95, head.z - 1.9); LOOK.set(head.x, head.y - .05, head.z); }
   else if (view?.phase === 'live' && (view.stage === 'charge' || view.stage === 'cake')) { AT.set(5.6, 2.35, -.9); LOOK.set(0, 1.3, -2.2); }
@@ -225,22 +243,13 @@ function direct(camera: PerspectiveCamera, world: World, view: View | null, repl
   shot.at.lerp(AT, k); shot.look.lerp(LOOK, k); shot.wall = wall; shot.cut = !!replay; camera.position.copy(shot.at); camera.lookAt(shot.look);
 }
 const AT = new Vector3(), LOOK = new Vector3();
-/** An award's winner on the spot: turned to the camera, bouncing, both arms up. */
-function cheering(ms: number): XrPose {
-  const jump = Math.sin(ms / 106), bob = jump * .05;
-  const hand = (side: number): Vec3 => {
-    const wave = Math.sin(ms / 131 + side);
-    return [.06 + side * .18, 1.73 + bob + wave * .14, side * (.43 - wave * .06)];
-  };
-  return { ...restPose('standin'), head: { p: [0, 1.57 + bob, 0], q: quatFromYawPitch(-1.4 + jump * .09, jump * .06) }, hands: { left: hand(-1), right: hand(1) }, open: { left: true, right: true } };
-}
 function mountTv(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Scene, world: World, sfx: XrSfx, latest: { current: Props }, track: PoseTrack, setReplaying: (on: boolean) => void) {
   const shot = { at: new Vector3(), look: new Vector3(), wall: 0, cut: null as boolean | null }, music = { at: 0, bar: 0 }; let mode: 'wide' | 'close' | null = null, playing: Clip | null = null, part = '', bow = false;
   const mirror = mountXrMirror(canvas, {
     signal: scope.signal, scene, fov: 50,
     view: { place: camera => direct(camera, world, latest.current.publicView, mode, shot, performance.now(), bow) },
     // The inset looks out through the wearer's eyes, cream and all.
-    outside: { place(camera) { camera.position.copy(world.avatar.eye); camera.quaternion.copy(world.avatar.turn); } },
+    outside: { place(camera) { camera.position.copy(world.avatar!.eye); camera.quaternion.copy(world.avatar!.turn); } },
     frame(_nowMs, dt) {
       const now = latest.current, view = now.publicView, server = now.serverNowMs(), clock = server - SCREEN_DELAY_MS, pose = track.sample(server);
       mirror.show(pose, dt); mirror.avatar.visible = false; world.eyes.see(mirror.outside); if (!view) return;
@@ -248,18 +257,22 @@ function mountTv(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Scene, 
       // The music is the TV's: the kitchen's own tune, faster with the turn, and the evening's theme under the show.
       bed(sfx, music, view.base.music ? bedFor(view.base.kitchen, view.phase, view.stage, view.left) : null);
       // The turn's best moment again, slowly, a breath into the recap; and in the finale the best of the whole evening, one after another.
-      const since = server - view.phaseAt, at = view.phase === 'finale' ? showAt(view.base.show, since) : null;
-      let clip: Clip | null = null, t = 0, speed = REPLAY.speed, slot = 0;
+      const since = server - view.phaseAt, at = showMoment(view, server);
+      let clip: Clip | null = null, t = 0, speed: number = REPLAY.speed, slot = 0;
       if (view.phase === 'recap' && view.base.clip && since >= REPLAY.afterMs) { clip = view.base.clip; t = clip.t0 + (since - REPLAY.afterMs) * speed; if (t > clip.t1) clip = null; }
-      else if (at?.part === 'clip') { clip = view.base.show!.clips[at.index]; slot = at.index + 1; speed = (clip.t1 - clip.t0) / (SHOW.clipMs - 500); t = Math.min(clip.t1, clip.t0 + at.ms * speed); }
+      else if (at?.part === 'clip') { clip = at.clip; slot = at.index + 1; speed = at.speed; t = at.time; }
       const stamp = at ? `${at.part}${'index' in at ? at.index : ''}` : ''; if (stamp !== part) { part = stamp; if (at?.part === 'clip') sfx.play('clip'); else if (at?.part === 'award') { sfx.play('award'); sfx.play('cheer', { gain: .6 }); } }
       if (clip !== playing) { playing = clip; world.reset(); setReplaying(!!clip); }
       mode = !clip ? null : ACROSS.has(clip.replay.verdict) || t < clip.replay.at - CUT_IN_MS ? 'wide' : 'close';
       // The show has no wearer of its own: between the clips the spot stands empty, and the picture is whole.
       const show = view.phase === 'finale' || view.phase === 'done'; mirror.inset = !show;
       // An award puts its winner on the spot in their own colour, arms up, and the camera moves in.
-      const award = at?.part === 'award' ? view.base.show!.awards[at.index] : null, out = (index: number) => index !== award?.who; bow = !!award;
-      if (!clip) { world.update({ view: award ? { ...view, base: { ...view.base, wearer: award.who, line: view.base.line.filter(out), throwers: view.base.throwers.filter(out) }, marks: [] } : view, clock, dt, pose: award ? cheering(server) : show ? null : pose, cream: unpackBlobs(view.cream) }); return; }
+      const award = at?.part === 'award' ? at.award : null; bow = !!award;
+      if (!clip) {
+        const frame = award ? awardFrame(view, server, award.who) : { view, pose: show ? null : pose };
+        world.update({ ...frame, clock, dt, cream: unpackBlobs(view.cream) });
+        return;
+      }
       const frame = clipFrame(view, clip, t, slot); world.update({ view: frame.view, clock: t, dt: dt * speed, pose: frame.pose, cream: frame.cream, replay: frame.replay });
     },
     onReady: () => latest.current.onReady(), onError: error => latest.current.onError(error),
@@ -287,7 +300,7 @@ export default function SplatScene(props: Props) {
       if (scope.signal.aborted) return;
       const events = { decided(_result: Result) {} };
       const world = buildWorld(scope, scene, kit, { role, sfx, onResult: result => events.decided(result) });
-      if (role === 'wearer') setHeadset(mountHeadset(canvas.current!, scope, scene, world, sfx, latest, events));
+      if (role === 'wearer') setHeadset(mountHeadset(canvas.current!, scope, scene, world, kit, sfx, latest, events));
       else if (role === 'tv') mountTv(canvas.current!, scope, scene, world, sfx, latest, track.current, setReplaying);
       else setUi(mountPhone(canvas.current!, scope, scene, world, kit, sfx, latest, track.current, events));
     }).catch(fail);
@@ -296,9 +309,9 @@ export default function SplatScene(props: Props) {
   const who = view && view.base.roster[view.base.wearer], standIn = useXrHeadset(headset)?.standIn, kitchen = view ? KITCHENS[view.base.kitchen].name : 'the kitchen';
   const retune = (key: TuneKey | 'reset', value = 0) => void props.sendAction({ type: 'tune', turn: view?.turn ?? 0, key, value }).catch(() => {});
   return <><canvas ref={canvas} data-role={role} data-phase={view?.phase} data-stage={view?.stage} data-turn={view?.turn} aria-label={role === 'wearer' ? `The wearer’s view of ${kitchen}` : role === 'tv' ? `The wearer dodging in ${kitchen}` : `Your chef’s view of the wearer in ${kitchen}`}/>
-    {role === 'wearer' ? <XrHeadsetPanel headset={headset} title="Duck Duck Splat" controls="Tap or click to pinch. Hold Left, Right or Duck to dodge. Swipe across food to swat, or across cream to wipe. On a keyboard use A, D, F and E to punch.">
+    {role === 'wearer' ? <XrHeadsetPanel headset={headset} title="Duck Duck Splat" controls={view?.base.gentle ? 'Tap or click to pinch. Hold Left or Right to dodge. Swipe to swat or wipe. Use A and D to lean and E to punch.' : 'Tap or click to pinch. Hold Left, Right or Duck to dodge. Swipe to swat or wipe. Use A and D to lean, F to duck and E to punch.'}>
       {standIn && headset && view?.phase === 'live' && <div className="dds-pad" role="group" aria-label="Move the stand-in">
-        {MOVES.map(move => <button key={move} type="button" data-move={move}
+        {MOVES.map(move => move === 'Duck' && view.base.gentle ? null : <button key={move} type="button" data-move={move}
           onPointerDown={event => {
             if (event.button !== 0) return;
             event.preventDefault();
@@ -311,7 +324,7 @@ export default function SplatScene(props: Props) {
           onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); headset.move(-1, move); } }}
           onKeyUp={() => headset.move(-1)} onBlur={() => headset.move(-1)}>{move}</button>)}
       </div>}
-      {standIn && (view?.phase === 'ready' || view?.phase === 'handoff') && <p className="dds-standin-hint"><span>Hold <b>A</b> / <b>D</b> to lean and <b>F</b> to duck. <b>E</b> punches with both hands.</span><span>Hold Left, Right or Duck to dodge. Tap Punch for the big one.</span> Sweep across food to swat and across cream to wipe. Tap to start or use what you catch.</p>}
+      {standIn && (view?.phase === 'ready' || view?.phase === 'handoff') && <p className="dds-standin-hint"><span>Hold <b>A</b> / <b>D</b> to lean{!view.base.gentle && <> and <b>F</b> to duck</>}. <b>E</b> punches with both hands.</span><span>Hold {view.base.gentle ? 'Left or Right' : 'Left, Right or Duck'} to dodge. Tap Punch for the big one.</span> Sweep across food to swat and across cream to wipe. Tap to start or use what you catch.</p>}
       {view && <details className="dds-tunebox"><summary>Tune these glasses</summary><p>Every number that depends on real hands, heads and optics. The same table is inside the glasses under <b>Tune</b>, before a turn starts.</p><TunePanel values={view.base.tune} onChange={retune} onReset={() => retune('reset')}/></details>}
     </XrHeadsetPanel>
       : role === 'tv' ? <XrMirrorFrame label={who ? `${who.name} is in the glasses` : 'Duck Duck Splat'} insetLabel={who ? `Through ${who.name}’s eyes` : 'Through their eyes'} live={!!view?.pose} inset={view?.phase !== 'finale' && view?.phase !== 'done'}>{view && <TvHud view={view} nowMs={props.serverNowMs() - SCREEN_DELAY_MS} replaying={replaying}/>}</XrMirrorFrame>

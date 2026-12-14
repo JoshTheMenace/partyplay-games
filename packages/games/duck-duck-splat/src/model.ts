@@ -357,8 +357,8 @@ export type Base = {
   /** Wearing order as roster indices. */
   order: number[];
   length: Settings['length']; rule: Settings['rule']; kitchen: KitchenId; music: boolean;
-  /** This turn is a gentle one, and it will begin with the lesson. */
-  gentle: boolean; teach: boolean;
+  /** A personal gentle turn can be switched off. A room-wide one cannot. */
+  gentle: boolean; gentleForAll?: true; teach: boolean;
   /** The glasses' own seat id, so that seat knows it is the device. */
   headset: string;
   tune: Tune;
@@ -375,6 +375,7 @@ export const FLAG = { gold: 1, special: 2, saved: 4, full: 8, refused: 16, crowd
 export const KT = { cards: 0, order: 1, with: 2, n: 3, pumps: 4, stars: 5, size: 6 } as const;
 export const packCards = (cards: readonly Kind[]) => cards.reduce((sum, kind, i) => sum + (KINDS.indexOf(kind) + 1) * 32 ** i, 0);
 export const unpackCards = (packed: number): Kind[] => [0, 1, 2].map(i => KINDS[Math.floor(packed / 32 ** i) % 32 - 1]).filter(Boolean);
+export const readyCountdown = (view: View, now: number) => view.autoStartAt ? ` · Starts in ${Math.max(1, Math.ceil((view.autoStartAt - now) / 1000))}s` : '';
 export type View = {
   rev: number; base: Base;
   /** Game-owned turn id; every action carries it. */
@@ -427,6 +428,10 @@ export type View = {
   tally: Tally;
   /** From this server time anyone may skip a named wearer who has not started; 0 when there is nobody to skip to. */
   skipAt: number;
+  /** Omitted while learning the controls alone, tuning, or calibrating. */
+  autoStartAt?: number;
+  /** Roster index at the recap, after skipping absent phones. */
+  nextWearer?: number;
 };
 export type HeadInput = { k: 'h'; /** The headset's estimate of the server clock when this pose was sampled. */ t: number; /** party-xr packed pose. */ p: number[]; /** The wearer has a panel open or is pointing at a button: a pinch now is not "go", and the turn does not start itself. */ b?: 1 };
 /**

@@ -102,6 +102,19 @@ test('a swat sends a vehicle flying; one swatted off the island parachutes back'
   g.until(() => car.state === DRIVE, CAR.chuteMs + 200); assert.equal(car.y, 0); assert.deepEqual(keepOnStreet(car.x, car.z, g.sim.district), [car.x, car.z]);
 });
 
+test('a quick pinch and release between ticks uses the only tracked hand for both grabs and pats', () => {
+  for (const left of [true, false]) for (const high of [true, false]) {
+    const g = game({ phones: 2, settings: NO_BOTS }); g.start();
+    const at: Hand['at'] = [0, high ? .36 : .05, .1];
+    // The room receives the released pose with an advanced press count and no active selectHand.
+    for (const pinch of [true, false]) { const hand = { at, pinch }; if (left) g.hands(hand); else g.hands(null, hand); }
+    g.advance(STEP);
+    assert.equal(g.sim.mark?.hand, high ? left ? 0 : 1 : undefined);
+    g.advance(700);
+    assert.equal(g.view().limp, high ? left ? 1 : 2 : 0);
+  }
+});
+
 test('a pinch picks a vehicle up, carries it, and a release throws it with the hand', () => {
   const g = game({ settings: NO_BOTS }); g.start();
   const id = g.view().drivers[0], car = place(g, id, 0, .16);

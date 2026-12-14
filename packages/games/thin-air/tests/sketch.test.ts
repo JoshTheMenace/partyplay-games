@@ -4,7 +4,39 @@ import type { Mesh } from 'three';
 import { ResourceScope } from '../../../party-runtime/src/resources';
 import { INK, packPoints, simplify, tailOf, type P3 } from '../src/ink';
 import { Ribbon, inkMaterials } from '../src/ribbon';
-import { frameSketch, lines, LiveLine } from '../src/sketch';
+import { frameSketch, GalleryInk, lines, LiveLine } from '../src/sketch';
+import { finaleBeat, FINALE } from '../src/show';
+import { finalePanel } from '../src/wearer';
+
+test('the TV and glasses replay the same strokes, keep depth in a stable frame and reveal scores after the awards', () => {
+  const ink = ['2' + packPoints([[1, 1, -.2], [1.3, 1, -.3], [1.3, 1.8, -.3]]), '0' + packPoints([[1.1, 1.4, -.4], [1.4, 1.4, -.1]])];
+  const view = {
+    gallery: [{ word: 'kite', by: 0, of: 1, got: 1, ink }],
+    awards: [{ title: 'Lightning thumbs', to: 1, note: '4 seconds' }, { title: 'Clearest hand', to: 0, note: '1 of 1 got it' }],
+    roster: ['Ada', 'Sam'].map(name => ({ name, id: name, bot: false, color: '#ffc000' })), scores: [60, 110],
+  };
+  const at = (ms: number) => finaleBeat(view, ms), tv = new GalleryInk(false), glasses = new GalleryInk(true);
+  assert.deepEqual(glasses.read(view, at(0)), []);
+  assert.equal(finalePanel(view, at(0))?.title, 'The gallery');
+  const start = at(FINALE.intro + FINALE.item * .25), end = at(FINALE.intro + FINALE.item * .8);
+  assert.equal(finalePanel(view, start), null);
+  const first = glasses.read(view, start)!;
+  assert.equal(first[0].pts.length, 3); assert.equal(glasses.read(view, start), null);
+  assert.deepEqual(tv.read(view, start), lines(ink).slice(0, 1)); assert.deepEqual(tv.read(view, end), lines(ink));
+  const picture = glasses.read(view, end)!;
+  assert.deepEqual(picture[0], first[0]);
+  const points = picture.flatMap(line => line.pts);
+  assert(points.every(([x, y, z]) => Math.hypot(x, z) < .33 && Math.abs(y) < .18));
+  assert(new Set(points.map(p => p[2])).size > 1);
+  const awards = FINALE.intro + FINALE.item;
+  assert.deepEqual(glasses.read(view, at(awards)), []);
+  assert.equal(finalePanel(view, at(awards))?.title, 'Sam');
+  assert.equal(finalePanel(view, at(awards + FINALE.award))?.title, 'Ada');
+  const scores = at(60000);
+  assert.deepEqual(finalePanel(view, scores)?.lines, ['Sam  110', 'Ada  60']);
+  assert.equal(finalePanel({ ...view, teams: [60, 110] }, scores)?.title, 'Team Sky wins!');
+  glasses.reset(); assert.deepEqual(glasses.read(view, end), picture);
+});
 
 test('phone and mirror keep a growing line through overlaps, dropped tails, reset and the next pencil', () => {
   const packed = packPoints(Array.from({ length: 180 }, (_, n) => [n * .01, 1, -.4]));

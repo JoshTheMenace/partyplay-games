@@ -430,7 +430,15 @@ try {
       for (const phone of watchers) await attempt(`turn ${number}: ${phone.name}'s phone plays its part`, async () => {
         await ctx.skip(1, { every: 1 }); const mine = gremlinOf(await view(), phone.name), paw = mine.paw === seatOf(await view(), phone.name).id;
         if (paw) { const ring = await ctx.rect(phone.page, { selector: '.wg-rings button:enabled' }); if (!await has(phone.page, '.wg-token[aria-pressed=true]')) await ctx.tap(phone.page, { selector: args.gentle ? '.wg-token[data-kind=goo]' : '.wg-token[data-kind=boo]' }); await pause(2); await settle(); const at = await ctx.rect(phone.page, { selector: '.wg-rings button:enabled' }) ?? ring; await phone.page.mouse.click(at.x, at.y); await pause(3); }
-        else { const key = await ctx.rect(phone.page, { selector: '.wg-wind-key' }); for (let i = 0; i < 4; i++) { await phone.page.mouse.click(key.x, key.y); await pause(5); } }
+        else {
+          const key = await ctx.rect(phone.page, { selector: '.wg-wind .kp-hold-button' });
+          await phone.page.mouse.move(key.x, key.y); await phone.page.mouse.down();
+          try {
+            await pause(20); // Longer than one wind. Keeping the key down must renew it.
+            check(`${tag} ${phone.name} can hold Wind`, await has(phone.page, '.wg-wind [aria-pressed=true]') && gremlinOf(await view(), phone.name).wind > 0);
+          } finally { await phone.page.mouse.up(); }
+          await settle(); check(`${tag} ${phone.name} releases Wind`, await has(phone.page, '.wg-wind [aria-pressed=false]'));
+        }
         const after = await view(), mineNow = gremlinOf(after, phone.name); if (number <= 2) { await settle(); await snap(phone.page, `${tag}-phone-${phone.name.toLowerCase()}-${paw ? 'paw' : 'winding'}`); await layout(phone.page, `${phone.name}'s board, ${paw ? 'holding the paw' : 'winding'} (${COUNT} phones)`, true); if (number === 1) await sideways(phone, `${tag}-phone-${phone.name.toLowerCase()}-${paw ? 'paw' : 'winding'}`, true); }
         check(`turn ${number}: ${phone.name}'s phone plays its part`, paw ? after.traps.some(trap => trap.by === mineNow.id) || mineNow.energy < mine.energy : mineNow.wind > 0 || mineNow.size === 1, { paw, wind: mineNow.wind, traps: after.traps.length, says: await text(phone.page, '.wg-toast') });
       });
@@ -460,11 +468,20 @@ try {
       }
       if (number === 1) { await settle(); await snap(tv, 't1-tv-live'); await layout(tv, `TV, a live turn (${COUNT} phones)`); }
       const seen = await wander({ bonk: true, shots: number === 1 ? { tag } : null }); game = await recap(tag, { seen: [...seen].filter(kind => kind.startsWith('placed')).length });
+      for (const phone of phones) {
+        const card = await phone.page.evaluate(() => ({
+          table: !!document.querySelector('.wg-phone .wg-standings'), pass: document.querySelector('.wg-phone-card p b')?.textContent,
+        }));
+        check(`${tag}: ${phone.name} sees running totals between turns, then waits for the TV`,
+          !!card.pass && card.table === !!game.recap.next && (card.pass === 'Final scores next.') === !card.table, card);
+        if (!game.recap.next) await snap(phone.page, `${tag}-recap-phone-${phone.name.toLowerCase()}`);
+      }
       if (number === 1) await layout(tv, `TV, recap (${COUNT} phones)`);
     }
     check('rotation: a different person wore the glasses each turn', new Set(wearers).size === turns, wearers);
     game = await until('the finale', value => value.turn.phase === 'finale', 60, 200); await settle(); await snap(tv, 'finale-tv'); await snap(headset, 'finale-glasses'); for (const phone of phones) { await snap(phone.page, `finale-phone-${phone.name.toLowerCase()}`); await layout(phone.page, `${phone.name}'s phone, finale (${COUNT} phones)`); } await sideways(phones[0], 'finale-phone');
     const rows = await tv.evaluate(() => document.querySelectorAll('.wg-tv-finale .wg-standings li').length), more = await text(tv, '.wg-tv-finale .wg-more');
+    for (const phone of phones) check(`${phone.name} sees the standings at the final reveal`, await phone.page.locator('.wg-phone .wg-standings li').count() > 0);
     check('finale: everyone is in the standings and the TV shows the top of the table on one screen', game.standings.length === COUNT && rows > 0 && rows <= 9 && (COUNT <= 8 ? rows === COUNT : !!more) && await finaleFits(), { standings: game.standings.length, rows, more }); await layout(tv, `TV, finale (${COUNT} phones)`);
     if (SOCKETS) { report.numbers.socketPhones = { ...acts, share: acts.sent ? Math.round(acts.accepted / acts.sent * 100) / 100 : null }; check('socket phones: every one of them played, and most of what they tried was allowed', acts.accepted > SOCKETS && acts.accepted / acts.sent > .5, report.numbers.socketPhones); check('socket phones: every one stayed connected', bots.every(bot => bot.connected), bots.filter(bot => !bot.connected).map(bot => bot.name)); }
     check('results: the platform shows them on the TV and a phone', await toResults() && await has(phones[0].page, '.kp-round-results'), await text(tv, '.kp-round-results h1')); await snap(tv, 'results-tv'); await snap(phones[1].page, 'results-phone-320'); await layout(tv, `TV, results (${COUNT} phones)`); await layout(phones[1].page, `results on a 320 px phone (${COUNT} phones)`);

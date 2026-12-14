@@ -1,8 +1,6 @@
 /**
- * Composes the demo video from what packages/party-xr/tools/record-demo.mjs leaves behind with --keep-frames (the four
- * panes' pictures) and what tools/demo.mjs wrote beside them (captions.json and demo-sound.wav). One 1920x1080 frame holds
- * the TV, the glasses' own view, both phones and a caption that changes as the game is explained. Frames photographed while
- * the camera was off are dropped. Also cuts the stills.
+ * Lay out the recorder’s four views and TV soundtrack with captions and stills from the scenario.
+ * Older recordings may also list off-camera intervals to omit.
  *
  *   node packages/games/duck-duck-splat/tools/compose.mjs [--frames <dir>] [--captions <file>] [--sound <file.wav>] [--out <file.mp4>]
  */
@@ -13,7 +11,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const DIR = process.env.DDS_OUT ?? 'output/xr-prototypes/duck-duck-splat';
-const { values: args } = parseArgs({ options: { frames: { type: 'string', default: `${DIR}/raw.mp4.frames` }, captions: { type: 'string', default: `${DIR}/captions.json` }, sound: { type: 'string', default: `${DIR}/demo-sound.wav` }, out: { type: 'string', default: `${DIR}/demo.mp4` }, shots: { type: 'string', default: `${DIR}/shots` } } });
+const { values: args } = parseArgs({ options: { frames: { type: 'string', default: `${DIR}/raw.mp4.frames` }, captions: { type: 'string', default: `${DIR}/captions.json` }, sound: { type: 'string' }, out: { type: 'string', default: `${DIR}/demo.mp4` }, shots: { type: 'string', default: `${DIR}/shots` } } });
 const work = resolve(args.frames), plan = JSON.parse(readFileSync(args.captions, 'utf8')), { fps, frames, captions, drops = [], phones = ['Sam', 'Bo'] } = plan, text = mkdtempSync(resolve(tmpdir(), 'dds-compose-'));
 if (!existsSync(`${work}/tv/00000.jpg`)) throw new Error(`No frames in ${work}: record with --keep-frames first.`);
 const TITLE = resolve('public/fonts/LilitaOne-Regular.ttf'), INK = '0x05071a', NAVY = '0x0b1030', CREAM = '0xfff6e5', SUN = '0xffd24a', SKY = '0x28c6e7', MUTED = '0xa9b3e6';
@@ -37,8 +35,8 @@ const gone = drops.filter(([from, to]) => to > from).map(([from, to]) => `betwee
 const fit = key => kept + (key.startsWith('phone') ? `crop=iw:iw*${PANES[key][3]}/${PANES[key][2]}:0:ih-iw*${PANES[key][3]}/${PANES[key][2]},scale=${PANES[key][2]}:${PANES[key][3]}:flags=lanczos` : `scale=${PANES[key][2]}:${PANES[key][3]}:flags=lanczos`);
 const chain = [`[0:v]${boxes.join(',')}[bg]`, ...order.map((key, i) => `[${i + 1}:v]${fit(key)}[${key}];[${i ? `v${i - 1}` : 'bg'}][${key}]overlay=${PANES[key][0]}:${PANES[key][1]}[v${i}]`), `[v${order.length - 1}]${lines.join(',') || 'null'},format=yuv420p[v]`];
 // The soundtrack was synthesised by the scenario against video time, cuts and all.
-const audio = existsSync(resolve(args.sound));
-if (audio) { inputs.push('-i', resolve(args.sound)); chain.push(`[${order.length + 1}:a]anull[a]`); }
+const sound = resolve(args.sound ?? (existsSync(`${work}/audio.wav`) ? `${work}/audio.wav` : `${DIR}/demo-sound.wav`)), audio = existsSync(sound);
+if (audio) { inputs.push('-i', sound); chain.push(`[${order.length + 1}:a]anull[a]`); }
 const seconds = frames / fps, script = file('filter', chain.join(';\n'));
 const run = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...inputs, '-filter_complex_script', script, '-map', '[v]', ...(audio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '128k'] : []), '-t', seconds.toFixed(3), '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', String(fps), '-movflags', '+faststart', resolve(args.out)], { stdio: 'inherit' });
 if (run.status !== 0) throw new Error('ffmpeg failed.');

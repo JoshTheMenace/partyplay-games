@@ -63,7 +63,7 @@ The manifest advertises 1 to 33 seats: the glasses, and up to thirty-two people 
 - **Only so many wear the glasses in one evening** (host setting: 4, 8 or everyone; default 8, about 15 minutes). When not
   everybody wore them, the house evens it up in the final scores: the middle wearer's turn, less what a chef makes in a turn,
   is credited to everyone who never wore them (or, if wearing cost points, its size to everyone who did). **Same again**
-  starts with whoever missed out.
+  starts with those still waiting who are connected. A pass counts as an offer. Host replay keeps the queue in the same room.
 
 With fewer than three throwers, computer chefs fill the counter to three (setting: fill in / people only). Alone with only
 the glasses, the headset seat stands for the solo player. Computer chefs are never ranked and never win.

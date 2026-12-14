@@ -171,8 +171,38 @@ export default {
     async function finale(label, o = {}) {
       const v = await until(state => state.phase === 'finale', 60); check(`${label}: the evening ends in the finale`, true, { gallery: v.gallery.map(item => `${item.word} ${item.got}/${item.of}`), awards: (v.awards ?? []).map(award => `${award.title}: ${v.roster[award.to]?.name} (${award.note})`) });
       for (const [part, selector] of [['intro', '.ta-card:not(.ta-finale)'], ['gallery', '.ta-caption'], ['awards', '.ta-awards li'], ['scores', '.ta-finale']]) {
-        const seen = await ctx.until(() => has(tv, selector), 50).then(() => true, () => false); if (part !== 'intro') check(`${label}: the TV shows the ${part}`, seen || (part !== 'scores' && !v[part]?.length)); if (!seen) continue;
-        await seconds(part === 'gallery' ? 3.6 : part === 'awards' ? 2.4 : .8); await shot(tv, `${label}-tv-${part}`); if (part === 'scores') await layout(tv, `${label} TV final scores`);
+        if ((part === 'gallery' || part === 'awards') && !v[part]?.length) continue;
+        const seen = await ctx.until(() => has(tv, selector), 50).then(() => true, () => false);
+        if (part !== 'intro') check(`${label}: the TV shows the ${part}`, seen);
+        if (!seen) continue;
+        if (part === 'gallery') {
+          await seconds(1.6);
+          if (phones.length > 1) {
+            const progress = await phones[0].page.getByLabel('Replay drawing').evaluate(input => ({
+              value: input.valueAsNumber, still: matchMedia('(prefers-reduced-motion: reduce)').matches,
+            }));
+            check(`${label}: the first phone follows the gallery replay`, progress.still ? progress.value === 100 : progress.value > 0 && progress.value < 100, progress);
+            await phones[1].page.getByLabel('Replay drawing').press('Home');
+          }
+          await seconds(2);
+          if (phones.length > 1) {
+            const [show, manual] = await Promise.all(phones.slice(0, 2).map(p => inkOn(p.page)));
+            check(`${label}: a manual rewind stays private while the other phone finishes the drawing`, show.pixels > 0 && manual.pixels === 0, { show, manual });
+            await phones[1].page.getByLabel('Replay drawing').press('End');
+          }
+        } else await seconds(part === 'awards' ? 2.4 : .8);
+        await shot(tv, `${label}-tv-${part}`); if (part === 'scores') await layout(tv, `${label} TV final scores`);
+        const visor = await targets(headset);
+        check(`${label}: glasses show ${part} with the TV`, visor?.finale === part && (part !== 'gallery' || visor.galleryPoints > 0), { part: visor?.finale, points: visor?.galleryPoints });
+        if (part !== 'scores') await shot(headset, `${label}-glasses-${part}`);
+        for (const phone of phones) {
+          const status = await phone.page.evaluate(() => ({
+            part: document.querySelector('.ta-phone')?.dataset.finale, ranking: !!document.querySelector('.ta-rank'),
+            awards: document.querySelectorAll('.ta-prizes li').length, replay: document.querySelector('[aria-label="Replay drawing"]')?.value,
+          }));
+          check(`${label}: ${phone.name} sees ${part} and scores stay hidden until the end`, status.part === part && status.ranking === (part === 'scores')
+            && (part !== 'awards' || status.awards > 0), status);
+        }
         if (part === 'gallery' && phones[0]) {
           await canvases(label, 'gallery'); await shot(phones[0].page, `${label}-phone-finale`);
         } if (part === 'scores') { await shot(headset, `${label}-glasses-finale`); for (const [i, phone] of phones.entries()) { await shot(phone.page, `${label}-phone${i}-finale`); await layout(phone.page, `${label} ${phone.name} finale`); } }
@@ -180,7 +210,7 @@ export default {
       }
       await ctx.until(() => has(tv, '.ta-results'), 60); await seconds(.6); await shot(tv, `${label}-tv-results`); await layout(tv, `${label} TV results`);
       for (const [i, phone] of phones.entries()) { await shot(phone.page, `${label}-phone${i}-results`); await layout(phone.page, `${label} ${phone.name} results`); }
-      if (phones.length) await sketchbook(phones[1].page);
+      if (v.gallery.length && phones.length) await sketchbook((phones[1] ?? phones[0]).page);
       report.numbers[`${label} results`] = (await tv.evaluate(() => document.querySelector('.ta-results').innerText)).split('\n').slice(0, 14).join(' | ');
     }
     /** From the platform's results back through the lobby into a new round. `rules` is [select index, value] pairs for the game's dialog. */
@@ -208,6 +238,11 @@ export default {
     const first = await view(); report.numbers.roster = { people: first.roster.filter(seat => !seat.bot).length, computer: first.roster.filter(seat => seat.bot).length, turns: first.turns, teams: !!first.teams };
     check('the round starts with the whole room', first.roster.filter(seat => !seat.bot).length === Math.max(1, phones.length + SIZE), report.numbers.roster);
 
+    for (const { page, name } of phones) {
+      const team = first.roster.find(seat => seat.name === name).team;
+      const label = await page.locator('.ta-my-team').textContent();
+      check(`${name} sees the assigned team and its average`, label === `Team ${['Coral', 'Sky'][team]} · ${first.teams[team]} avg`, label);
+    }
     if (MODE === 'solo') {
       const one = await turn('t1', { lesson: true, shots: true, linger: 20 }); check('the lesson is done by doing in under half a minute', one.lessonSeconds < 30, `${one.lessonSeconds} s of game time, scripted hand`);
       await turn('t2', { shots: false, linger: 6 }); const three = await turn('t3', { finish: 'clock' }); check('a turn nobody ends runs out on the clock', !!three);

@@ -5,11 +5,18 @@
  */
 import type { SfxRecipe } from '../../../party-xr/src/sfx';
 import type { MachineKind } from './house';
-import type { GameEvent } from './model';
+import type { GameEvent, View } from './model';
 
 /** The music bed (two tracks already in this repository, made for Hijinks) and how loud the TV plays it. */
 export const MUSIC = { dread: '/games/wall-gremlins/music/spooky.mp3', comedy: '/games/wall-gremlins/music/podium.mp3' } as const;
 export const MUSIC_LEVEL = { lobby: .22, turn: .1, awake: .2, between: .24 } as const;
+
+export function musicMood(view?: Pick<View, 'turn' | 'awake'> | null): keyof typeof MUSIC_LEVEL {
+  const phase = view?.turn.phase;
+  if (phase === 'recap' || phase === 'finale' || phase === 'done') return 'between';
+  if (!view || phase !== 'live') return 'lobby';
+  return view.awake || view.turn.remainingMs < 30000 ? 'awake' : 'turn';
+}
 
 export const SOUNDS: Record<string, SfxRecipe> = {
   // The wearer's own two hands.

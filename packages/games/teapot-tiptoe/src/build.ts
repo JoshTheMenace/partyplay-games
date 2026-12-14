@@ -154,10 +154,16 @@ export function furniture(h: House): BufferGeometry[] {
   return parts;
 }
 
+/** Keep the gilt rim under the board visible even when the phone cuts through the front wall. */
+export function plinth(h: House) {
+  const rim = (edge: number, bottom: number, top: number, color: string) => slab(-HX - edge, -HZ - edge, HX + edge, HZ + edge, bottom, top, color);
+  return [rim(.054, -.04, -.019, '#5e324f'), rim(.063, -.023, -.015, SUN), rim(.058, -.015, -.002, h.ground)];
+}
+
 /** Walls in short lengths, each face in the colour of the room it looks into. The dollhouse has a cream cap, windows and a picket fence; the keep has battlements, low sills and corner towers; the shop has a striped cap and a window frame for a front. */
-export function walls(h: House): BufferGeometry[] {
+export function walls(h: House, base = true): BufferGeometry[] {
   const keep = h.id === 'castle', shop = h.id === 'toyshop', hotel = h.id === 'hotel', outer = keep ? STONE : shop ? '#ff8f7d' : hotel ? '#b84454' : '#ffb86b', cap = keep ? STONE : hotel ? '#ffda72' : CREAM, half = THICK / 2;
-  const parts: BufferGeometry[] = [slab(-HX - .06, -HZ - .06, HX + .06, HZ + .06, -.04, -.002, h.ground)];
+  const parts: BufferGeometry[] = base ? plinth(h) : [];
   for (const b of h.walls) {
     const alongX = b.x1 - b.x0 > b.z1 - b.z0, from = alongX ? b.x0 : b.z0, to = alongX ? b.x1 : b.z1, at = alongX ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2, pieces = Math.max(1, Math.round((to - from) / .21));
     const span = (a: number, c: number, lo: number, hi: number, y0: number, y1: number, color: string) => alongX ? slab(a, lo, c, hi, y0, y1, color) : slab(lo, a, hi, c, y0, y1, color);

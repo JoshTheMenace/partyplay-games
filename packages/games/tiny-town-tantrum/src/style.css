@@ -79,7 +79,7 @@
 }
 
 /* The four driver inputs stay under two thumbs. Keep camera sight lines clear between them. */
-.kp-scene-stage:has(> .kp-scene-overlay > .ttt-phone) { height: calc(100dvh - var(--ttt-header, 90px) - max(.5rem, var(--safe-bottom))); min-height: 0; }
+.kp-scene-stage:has(> .kp-scene-overlay > .ttt-phone) { height: calc(100dvh - var(--ttt-header, 90px) - max(1rem, var(--safe-bottom))); min-height: 0; }
 .kp-scene-stage:has(> .kp-scene-overlay > .ttt-phone) > .kp-scene-overlay { inset: 0; }
 .ttt-phone { position: absolute; inset: 0; color: var(--kp-cream); font-size: clamp(1rem, 1.6vmin + .6rem, 1.2rem); pointer-events: none; container-type: size; }
 .ttt-phone p { margin: 0; }

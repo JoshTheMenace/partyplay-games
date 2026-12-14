@@ -3,8 +3,9 @@
  * chefs, the shape of a turn (lesson, warm-up, frenzy with volleys, shifts at the counter, the kitchen's gadget, the big one),
  * scores, the tuning table and the turn director's events. Pure state plus functions; `server.ts` adapts it to GameRules.
  */
+import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
 import type { Outcome, RoundContext } from '../../../party-contract/src/index';
-import { PoseHistory, XR_TURN_DEFAULTS, computerPlayers, createXrTurns, finishXrTurn, forward, restartXrTurns, rotate, skipXrTurn, splitXrSeats, startXrTurn, stepXrTurns, unpackPose, xrRemainingMs, xrTurnOrder, xrWearer, type Quat, type Vec3, type XrPose, type XrTurnConfig, type XrTurnPhase, type XrTurns } from '../../../party-xr/src/index';
+import { PoseHistory, XR_TURN_DEFAULTS, computerPlayers, createXrTurns, finishXrTurn, forward, restartXrTurns, rotate, skipXrTurn, splitXrSeats, startXrTurn, stepXrTurns, unpackPose, xrNextWearer, xrRemainingMs, xrTurnOrder, xrWearer, type Quat, type Vec3, type XrPose, type XrTurnConfig, type XrTurnPhase, type XrTurns } from '../../../party-xr/src/index';
 import { botStep, botTaps, botVolley, newBot, type Bot } from './bot';
 import { HEAD_PAD, clearance, closestPass, goneBy, shotAt, shotEnds } from './flight';
 import { AMMO, ARENA, CAKE, CALIB, CREAMED, FLAG, GADGET, HOUSE, KINDS, KITCHENS, KITCHEN_IDS, LESSON_MAX_MS, LESSON_STEPS, LINE, MIN_THROWERS, NET, POINTS, SHIFT, SHOW, STARS, SWING_MS, TUNE_SPEC, VISOR, VOLLEY_MS, WEARER, aimOf, aimPoint, clampAim, fanOf, foodsOf, lineOf, packCards, place, placeAngles, planOf, reloadScale, shiftStep, shiftsOf, showMs, snapTune, standings, tuned, turnMsOf, type Action, type Base, type Clip, type Gadget, type Input, type Kind, type KitchenId, type Person, type PhoneInput, type Reach, type Replay, type Result, type Settings, type Shot, type Show, type Stage, type Tally, type Tune, type Verdict, type View } from './model';
@@ -40,7 +41,7 @@ export type State = {
   /** When this turn's wearer was named. */
   namedAt: number;
   /** Everybody, in wearing order: an evening takes as many from the front as the settings allow, then the queue moves round. */
-  queue: string[]; turnNo: number; kitchen: KitchenId;
+  rotation: XrRotation; turnNo: number; kitchen: KitchenId;
   gentle: boolean; gentleBy: Set<number>; taught: Set<number>; wore: Set<number>; tune: Tune;
   packed: number[] | null; lastInput: Input | null; presence: { worn: boolean; selects: number } | null; busy: boolean;
   /** A second of stamped poses: flights are judged against where the head was, not where it was last heard. */
@@ -83,7 +84,11 @@ export const random = (state: { random: number }) => { state.random = (Math.imul
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const round3 = (v: Vec3) => v.map(n => Math.round(n * 1000) / 1000) as Vec3;
 const newChef = (bot: Bot | null): Chef => ({ readyAt: 0, tray: [], deck: [], n: 0, m: 0, w: 0, s: 0, o: 0, aim: null, windAt: 0, fire: null, creamedAt: 0, wiped: false, refusal: 0, pumps: 0, credit: 0, soak: 0, bot, hosed: false, stars: 0, cards: [], stat: newStat() });
-const evening = (state: Pick<State, 'queue' | 'settings'>) => state.queue.slice(0, state.settings.wearers || state.queue.length);
+const rotations = createXrRotationStore();
+function evening({ rotation, connected, settings }: Pick<State, 'rotation' | 'connected' | 'settings'>) {
+  const available = rotation.order.filter(id => connected.has(id));
+  return (available.length ? available : rotation.order).slice(0, settings.wearers || rotation.order.length);
+}
 
 export function createState(ctx: RoundContext, settings: Settings): State {
   // The contract test creates rounds with no lobby choices: then the first seat stands for the glasses.
@@ -91,13 +96,14 @@ export function createState(ctx: RoundContext, settings: Settings): State {
   const seated: Person[] = (people.length ? people : [headset]).map(({ id, name, color }) => ({ id, name, color }));
   // Each turn one person wears, so the most chefs any turn has is everyone else.
   const bots = settings.bots === 'auto' ? computerPlayers(Math.max(0, MIN_THROWERS - Math.max(0, people.length - 1))) : [];
-  const roster: Person[] = [...seated, ...bots.map(({ id, name, color }) => ({ id, name, color, bot: true as const }))], queue = xrTurnOrder(seated.map(person => person.id), ctx.seed);
+  const roster: Person[] = [...seated, ...bots.map(({ id, name, color }) => ({ id, name, color, bot: true as const }))];
+  const rotation = rotations.start(ctx, xrTurnOrder(seated.map(person => person.id), ctx.seed)), connected = new Set(ctx.players.map(player => player.id));
   const state: State = {
-    settings, random: ctx.seed >>> 0 || 1, now: ctx.nowMs, headset: headset.id, roster, people: seated.length, connected: new Set(ctx.players.map(player => player.id)),
-    turns: createXrTurns(evening({ queue, settings }), ctx.nowMs), phase: 'handoff',
+    settings, random: ctx.seed >>> 0 || 1, now: ctx.nowMs, headset: headset.id, roster, people: seated.length, connected,
+    turns: createXrTurns(evening({ rotation, connected, settings }), ctx.nowMs), phase: 'handoff',
     // The turn ends itself when the big one has landed; the director's own clock is only the backstop, and leaves room for a lesson.
-    config: { ...XR_TURN_DEFAULTS, turnMs: turnMsOf(settings) + LESSON_MAX_MS + 1500, recapMs: 12000, finaleMs: SHOW.scoresMs, readyMs: 30000, graceMs: 1500, abandonMs: 90000 },
-    rev: 0, throwers: [], wearer: -1, namedAt: ctx.nowMs, queue, turnNo: 0, kitchen: 'bakery', gentle: false, gentleBy: new Set(), taught: new Set(), wore: new Set(), tune: tuned(settings.tune),
+    config: { ...XR_TURN_DEFAULTS, turnMs: turnMsOf(settings) + LESSON_MAX_MS + 1500, recapMs: 12000, finaleMs: SHOW.scoresMs, readyMs: seated.length > 1 ? XR_TURN_DEFAULTS.readyMs : 0, graceMs: 1500, abandonMs: 90000 },
+    rev: 0, throwers: [], wearer: -1, namedAt: ctx.nowMs, rotation, turnNo: 0, kitchen: 'bakery', gentle: false, gentleBy: new Set(), taught: new Set(), wore: new Set(), tune: tuned(settings.tune),
     packed: null, lastInput: null, presence: null, busy: false, history: new PoseHistory(NET.historyMs, NET.trustMs), seen: {}, handsSeen: false, flights: [], nextId: 1, results: [],
     th: roster.map((person, index) => newChef(person.bot ? newBot(index - seated.length) : null)), line: [], next: [], shift: 0, shiftTimes: [], shiftAt: 0, rota: 0, pass: [],
     scores: roster.map(() => 0), turnScores: roster.map(() => 0), tally: emptyTally(), stage: 'warm', stand: 1.6, liveAt: 0, lessonMs: 0, lesson: null, calib: null, cream: [], marks: [], clean: 0, fire: null, palms: {},
@@ -125,11 +131,8 @@ function lineFor(state: State, shift: number): number[] {
 }
 /** Work out who stands where for the current turn, and wipe the slate. */
 function seatTurn(state: State) {
-  // Nobody whose phone has gone is named while somebody after them is still here. The director sees to that after a turn; a
-  // skip and a new evening come through here.
-  const turns = state.turns, here = (id: string) => state.connected.has(id);
-  while (turns.phase === 'handoff' && !here(turns.order[turns.index]) && turns.order.slice(turns.index + 1).some(here)) turns.index++;
   const wearerId = xrWearer(state.turns); state.wearer = wearerId ? state.roster.findIndex(person => person.id === wearerId) : -1;
+  if (wearerId) offerXrTurn(state.rotation, wearerId);
   // Everyone but the wearer throws. Alone, the glasses' seat is the player and never a chef, not even in the finale.
   state.throwers = state.roster.map((_, index) => index).filter(index => index !== state.wearer && state.roster[index].id !== state.headset);
   // A tour moves on a kitchen every turn, and carries on where it was after "Same again".
@@ -627,6 +630,7 @@ export function act(state: State, playerId: string, action: Action, now: number)
   if (action.type === 'gentle' || action.type === 'taught' || action.type === 'calibrate') {
     if (!wearing) throw new Error('That is for whoever wears the glasses this turn.');
     if (state.turns.phase !== 'handoff' && state.turns.phase !== 'ready') throw new Error('The turn has already started.');
+    if (action.type === 'gentle' && state.settings.gentle) throw new Error('Gentle turns are on for everyone.');
     if (action.type === 'calibrate') {
       if (state.turns.phase !== 'ready') throw new Error('Put the glasses on first.');
       for (const flight of state.flights.slice()) conclude(state, flight, 'void', now);
@@ -643,13 +647,10 @@ export function act(state: State, playerId: string, action: Action, now: number)
   if (action.type === 'skip') {
     // The person named can pass; anyone can move things on once the room has waited a while for them.
     if (index !== state.wearer && now - state.namedAt < SKIP_AFTER_MS) throw new Error('Give them a moment to put the glasses on.');
-    if (state.people < 2 || !skipXrTurn(state.turns, now)) throw new Error('This turn cannot be skipped now.');
+    if (state.people < 2 || !skipXrTurn(state.turns, now, id => state.connected.has(id))) throw new Error('This turn cannot be skipped now.');
     seatTurn(state); return;
   }
   if (state.turns.phase !== 'finale') throw new Error('Wait for the final scores.');
-  // Same again: whoever did not get the glasses goes first; when everybody did, the order is drawn afresh.
-  const worn = state.turns.order.length, ids = state.roster.slice(0, state.people).map(person => person.id);
-  state.queue = worn < state.queue.length ? [...state.queue.slice(worn), ...state.queue.slice(0, worn)] : xrTurnOrder(ids, state.random);
   restartXrTurns(state.turns, evening(state), now);
   for (const chef of state.th) { chef.stat = newStat(); chef.stars = 0; }
   Object.assign(state, { scores: state.roster.map(() => 0), clips: [], show: null, pots: [], shares: [], wore: new Set() }); state.config.finaleMs = SHOW.scoresMs; random(state); seatTurn(state);
@@ -659,7 +660,7 @@ export function view(state: State, now: number): View {
   const order = state.turns.order.map(id => state.roster.findIndex(person => person.id === id)), { frenzy, charge } = plan(state), at = played(state, now), phase = state.turns.phase, live = phase === 'live' || phase === 'paused', counter = new Set(state.line);
   const base: Base = {
     roster: state.roster.map(person => ({ ...person })), throwers: [...state.throwers], line: [...state.line], next: [...state.next], wearer: state.wearer, order,
-    length: state.settings.length, rule: state.settings.rule, kitchen: state.kitchen, music: state.settings.music, gentle: state.gentle, teach: state.settings.lesson && state.wearer >= 0 && !state.taught.has(state.wearer), headset: state.headset, tune: { ...state.tune },
+    length: state.settings.length, rule: state.settings.rule, kitchen: state.kitchen, music: state.settings.music, gentle: state.gentle, ...(state.settings.gentle && { gentleForAll: true }), teach: state.settings.lesson && state.wearer >= 0 && !state.taught.has(state.wearer), headset: state.headset, tune: { ...state.tune },
     clip: phase === 'recap' ? state.best?.clip ?? null : null, show: phase === 'finale' || phase === 'done' ? state.show : null,
   };
   // Where somebody's order has got to: on the pass, on a chef's tray, or in the air.
@@ -669,6 +670,7 @@ export function view(state: State, now: number): View {
     const flying = state.flights.find(flight => flight.o === index); return flying ? [KINDS.indexOf(flying.kind) + 1, -2] : [0, -1];
   };
   const air = airborne(state);
+  const next = phase === 'recap' ? xrNextWearer(state.turns, id => state.connected.has(id)) : null;
   const flags = (chef: Chef) => {
     const [item, next] = chef.tray;
     const swap = item && next && (item.kind !== next.kind || item.g !== next.g || item.o !== next.o);
@@ -692,6 +694,8 @@ export function view(state: State, now: number): View {
     cake: [Math.round(state.cake.charge * 100), state.cake.tiers, phase === 'live' && state.stage === 'charge' ? Math.round(now + frenzy + charge - at) : 0],
     lesson: lesson && [lesson.step, lesson.passed, lesson.tries], calib: calib && [calib.got.length, CALIB.want, calib.speed],
     scores: [...state.scores], turnScores: [...state.turnScores], tally: { ...state.tally },
+    ...(phase === 'ready' && state.config.readyMs > 0 && !state.calib && !state.busy && state.presence?.worn && { autoStartAt: Math.round(state.turns.phaseAt + state.config.readyMs) }),
+    ...(next && { nextWearer: state.roster.findIndex(person => person.id === next) }),
     skipAt: state.people > 1 && (phase === 'handoff' || phase === 'ready') ? Math.round(state.namedAt + SKIP_AFTER_MS) : 0,
   };
 }

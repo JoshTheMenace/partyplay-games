@@ -14,7 +14,7 @@ import { flinchWord } from './flinch';
 import { COGS, headingTo, type House } from './house';
 import { houseOf } from './houses/index';
 import { TvHud } from './hud';
-import { CHARMS, CHARM_KINDS, clock, finaleTitle, type Action, type GameEvent, type Settings, type View } from './model';
+import { CHARMS, CHARM_KINDS, clock, finaleTitle, passLine, startHint, type Action, type GameEvent, type Settings, type View } from './model';
 import { DEFAULT_TUNING, TUNABLES, formatTuning, storeTuning, storedTuning } from './tuning';
 import { createWorld, type Who } from './world';
 import { heldToys } from './hands';
@@ -57,6 +57,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
   useEffect(() => {
     const scope = new ResourceScope(props.signal), scene = new Scene(), fog = new Fog(NIGHT, 4, 22), world = createWorld(scope), sfx = new XrSfx(SOUNDS);
     scene.background = NIGHT; scene.fog = fog; scene.add(world.group); scope.defer(() => sfx.dispose());
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const showing = () => houseOf(latest.current.publicView?.turn.house ?? 0);
     const peek: NonNullable<Window['__wallGremlins']> = { get view() { return latest.current.publicView; }, get house() { return showing(); }, route: (from: number, to: number) => { const game = latest.current.publicView; return game && showing().route(from, to, game.machines); }, hops: (node: number) => { const game = latest.current.publicView; return game ? showing().hops(node, game.machines, latest.current.serverNowMs() < game.wearer.gooUntil ? 1 : 2, game.tuning.reach) : []; } };
     window.__wallGremlins = peek; scope.defer(() => { if (window.__wallGremlins === peek) delete window.__wallGremlins; });
@@ -118,7 +119,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
             tuning = false;
           }
           if (fresh || self.hopAt !== hopSeen || frame.resumed) { hopSeen = self.hopAt; offset.set(local.head.p[0], 0, local.head.p[2]).applyAxisAngle(UP, rig.rotation.y); mounted.teleported(); }
-          const t = game.settings.comfort === 'glide' && self.hopAt ? Math.min(1, Math.max(0, (now - self.hopAt) / tune.glide)) : 1, glide = t * t * (3 - 2 * t);
+          const t = !reduced.matches && game.settings.comfort === 'glide' && self.hopAt ? Math.min(1, Math.max(0, (now - self.hopAt) / tune.glide)) : 1, glide = t * t * (3 - 2 * t);
           rig.position.set(was.x + (node.x - was.x) * glide - offset.x, was.y + (node.y - was.y) * glide, was.z + (node.z - was.z) * glide - offset.z);
           head.set(local.head.p[0], local.head.p[1], local.head.p[2]).applyAxisAngle(UP, rig.rotation.y).add(rig.position); who.yaw = yawOf(local.head.q) + rig.rotation.y;
           Object.assign(who, fit(head, look.set(...input.head.q), input.ray.d, input.selectHand, input.hands.left?.palm, input.hands.right?.palm));
@@ -162,24 +163,31 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
           for (const button of charms) button.mesh.visible = choosing; gentle.mesh.visible = tuner.mesh.visible = choosing; panel.visible = prep && !cal && tuning;
           skip.mesh.visible = learning; stop.mesh.visible = !!cal; keys[4].mesh.visible = !game.turn.gentle;
           coach.mesh.position.set(learning ? -.17 : 0, learning ? .44 : .27, 0);
-          const state = `${phase}${seconds}${self.cogs}${game.awake}${tied}${gooey}${game.turn.id}${game.recap?.score}${lesson?.step}${game.turn.gentle}${game.turn.charm}${cal?.step}${cal?.n}${tuning}${item}${numbers}`;
+          const standIn = input.mode === 'standin', start = prep && !cal ? startHint(game.turn, now) : '';
+          const state = `${phase}${seconds}${self.cogs}${game.awake}${tied}${gooey}${game.turn.id}${game.recap?.score}${lesson?.step}${game.turn.gentle}${game.turn.charm}${cal?.step}${cal?.n}${tuning}${item}${numbers}${standIn}${start}${game.recap?.next}`;
           if (state !== shown) {
             shown = state;
             if (timer.mesh.visible) timer.set({ eyebrow: tied ? 'Laces tied!' : gooey ? 'Gooey: short hops' : game.awake ? 'To the Great Door!' : `Cogs ${self.cogs} of ${COGS}`, title: clock(remaining), progress: remaining / game.turn.totalMs, tone: seconds <= 10 ? 'coral' : game.awake ? 'lime' : 'sun' });
-            if (coach.mesh.visible) coach.set(!taught ? lesson!.step === 0 ? { eyebrow: '1 of 3 · Keep your feet still', title: 'Point at a glowing wisp', lines: ['Pinch thumb to index finger to blink there.'], tone: 'sky' } : lesson!.step === 1 ? { eyebrow: '2 of 3 · Your glove', title: 'Aim at the gremlin', lines: ['Pinch to bonk it with your glove.'], tone: 'sun' } : { eyebrow: '3 of 3 · Your lantern', title: 'Point at the fake cog', lines: ['A bite in the rim! Pinch to pop it.'], tone: 'lime' }
-              : { eyebrow: name === 'You' ? 'Your turn' : `${name}’s turn · ${house.name}`, title: 'Point at a charm and pinch', lines: [`Find ${COGS} cogs to wake the Great Door, then get out.`], tone: 'lime' });
+            if (coach.mesh.visible) {
+              const look = 'Look with arrows, right-drag or two fingers.';
+              coach.set(!taught ? lesson!.step === 0
+                ? { eyebrow: `1 of 3 · Keep feet still · ${start}`, title: standIn ? 'Click or tap a wisp to blink' : 'Point at a glowing wisp', lines: [standIn ? look : 'Pinch thumb to index finger to blink there.'], tone: 'sky' }
+                : lesson!.step === 1 ? { eyebrow: `2 of 3 · Your glove · ${start}`, title: standIn ? 'Click or tap the gremlin' : 'Aim at the gremlin', lines: [standIn ? look : 'Pinch to bonk it with your glove.'], tone: 'sun' }
+                : { eyebrow: `3 of 3 · Your lantern · ${start}`, title: standIn ? 'Click or tap the bitten cog' : 'Point at the fake cog', lines: [standIn ? look : 'A bite in the rim! Pinch to pop it.'], tone: 'lime' }
+                : { eyebrow: `${name === 'You' ? 'Your turn' : name} · ${start}`, title: standIn ? 'Click or tap a charm to start' : 'Pinch a charm to start', lines: [`Find ${COGS} cogs to wake the Great Door, then get out.`], tone: 'lime' });
+            }
             if (cal) stop.set({ title: cal.step === 'done' ? 'Done' : 'Stop calibration', tone: 'cream' });
-            if (card.mesh.visible) card.set(cal ? cal.step === 'look' ? { eyebrow: 'Flinch meter · 3 scare cues', title: 'Look around calmly', lines: ['Keep your feet still. Flinch in place on each cue.', 'Point at Stop and pinch to end early.'], tone: 'sky' } : cal.step === 'wait' ? { eyebrow: `Cue ${cal.n + 1} of 3`, title: 'Wait for it…', lines: ['Keep your feet still.'], tone: 'sky' } : cal.step === 'boo' ? { eyebrow: `Cue ${cal.n + 1} of 3`, title: 'Boo! Flinch in place', lines: ['Keep your feet still.'], tone: 'coral' } : { eyebrow: 'Meter set', title: cal.result ? `Flinches score ${cal.result.jumps.join(', ')}` : 'Done', lines: cal.result ? [`Looking about scores ${cal.result.look}.`] : [], tone: 'lime' }
+            if (card.mesh.visible) card.set(cal ? cal.step === 'look' ? { eyebrow: 'Flinch meter · 3 scare cues', title: 'Look around calmly', lines: ['Keep your feet still. Flinch in place on each cue.', standIn ? 'Click or tap Stop to end early.' : 'Point at Stop and pinch to end early.'], tone: 'sky' } : cal.step === 'wait' ? { eyebrow: `Cue ${cal.n + 1} of 3`, title: 'Wait for it…', lines: ['Keep your feet still.'], tone: 'sky' } : cal.step === 'boo' ? { eyebrow: `Cue ${cal.n + 1} of 3`, title: 'Boo! Flinch in place', lines: ['Keep your feet still.'], tone: 'coral' } : { eyebrow: 'Meter set', title: cal.result ? `Flinches score ${cal.result.jumps.join(', ')}` : 'Done', lines: cal.result ? [`Looking about scores ${cal.result.look}.`] : [], tone: 'lime' }
               : phase === 'handoff' ? { eyebrow: `Turn ${game.turn.index + 1} of ${game.turn.count} · ${house.name}`, title: name === 'You' ? 'Get ready' : `${name}, you’re up`, lines: ['Glasses on. The house is waiting.'], tone: 'sky' }
-              : phase === 'recap' && game.recap ? { eyebrow: game.recap.wearerName === 'You' ? 'Your turn' : `${game.recap.wearerName}’s turn`, title: game.recap.escaped ? `Out in ${clock(game.recap.ms)}!` : 'Time’s up', lines: [`${game.recap.cogs} of ${COGS} cogs · ${game.recap.score} points`], footer: game.turn.index + 1 < game.turn.count ? 'Hand the glasses to the next person.' : '', tone: game.recap.escaped ? 'lime' : 'coral' }
+              : phase === 'recap' && game.recap ? { eyebrow: game.recap.wearerName === 'You' ? 'Your turn' : `${game.recap.wearerName}’s turn`, title: game.recap.escaped ? `Out in ${clock(game.recap.ms)}!` : 'Time’s up', lines: [`${game.recap.cogs} of ${COGS} cogs · ${game.recap.score} points`], footer: passLine(game), tone: game.recap.escaped ? 'lime' : 'coral' }
               : { eyebrow: 'That’s the evening', title: finaleTitle(game), lines: game.standings.slice(0, 4).map(row => `${row.rank}. ${row.name}  ${row.total}`), tone: 'sun' });
             gentle.enabled = game.settings.scares;
             gentle.set({ title: game.turn.gentle ? 'Gentle turn on' : 'Gentle turn off', lines: [game.turn.gentle ? 'No jump scares for you.' : 'Jump scares are on.'], tone: game.turn.gentle ? 'lime' : 'grape' });
-            const entry = TUNABLES[item]; dial.set({ eyebrow: `Tuning ${item + 1} of ${TUNABLES.length}`, title: `${entry.label}: ${formatTuning(entry, tune[entry.key])}`, lines: [`Raise if ${entry.raise}.`, `Lower if ${entry.lower}.`], tone: 'sky' });
+            const entry = TUNABLES[item]; dial.set({ eyebrow: `Tuning ${item + 1} of ${TUNABLES.length} · ${start}`, title: `${entry.label}: ${formatTuning(entry, tune[entry.key])}`, lines: [`Raise if ${entry.raise}.`, `Lower if ${entry.lower}.`], tone: 'sky' });
           }
           if (phase !== phaseSeen) { phaseSeen = phase; if (phase === 'paused') banner.hold({ title: 'Paused', lines: ['Waiting for the glasses.'], tone: 'sky' }); else banner.hide(); if (phase === 'live') { sfx.play('go'); banner.show({ eyebrow: game.turn.charm ? CHARMS[game.turn.charm].name : undefined, title: 'Go! Find the cogs', lines: game.turn.rookie && name !== 'You' ? ['First turn: 30 seconds extra.'] : [], tone: 'sun' }, frame.nowMs, 3000); } }
           // One reminder in play, the first time a gremlin shows itself in sight.
-          if (live && !hinted && self.hopAt && now - self.hopAt > 1500 && game.gremlins.some(gremlin => now < gremlin.peekUntil && sight[house.vents[gremlin.vent]?.node ?? -1])) { hinted = true; banner.show({ title: 'A gremlin!', lines: ['Point at it and pinch.'], tone: 'sun' }, frame.nowMs, 3000); }
+          if (live && !hinted && self.hopAt && now - self.hopAt > 1500 && game.gremlins.some(gremlin => now < gremlin.peekUntil && sight[house.vents[gremlin.vent]?.node ?? -1])) { hinted = true; banner.show({ title: 'A gremlin!', lines: [standIn ? 'Click or tap it to bonk it.' : 'Point at it and pinch.'], tone: 'sun' }, frame.nowMs, 3000); }
           // A paw in the pocket stays on the banner, with the way to look, until it is seen off or gets away.
           const grab = live ? game.grab : null, thief = grab && house.vents[grab.vent], way = thief ? toward(bearing(head.x, head.z, who.yaw, thief.x, thief.z)) || 'Look at it!' : '';
           if (way !== grabbing) { grabbing = way; if (way) banner.hold({ eyebrow: 'A paw in your pocket!', title: way, tone: 'coral' }); else if (phase !== 'paused') banner.hide(); }
@@ -232,7 +240,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
         frame(_nowMs, dt) {
           count();
           const game = latest.current.publicView, now = latest.current.serverNowMs(); if (!game) return;
-          const house = houseOf(game.turn.house), plan = house.plan, pose = track.current.sample(now), { phase } = game.turn, playing = phase === 'live' || phase === 'paused' || phase === 'ready' && !!pose, node = house.nodes[game.wearer.node] ?? house.nodes[house.start], k = 1 - Math.exp(-dt * 5);
+          const house = houseOf(game.turn.house), plan = house.plan, pose = track.current.sample(now), { phase } = game.turn, playing = phase === 'live' || phase === 'paused' || phase === 'ready' && !!pose, node = house.nodes[game.wearer.node] ?? house.nodes[house.start], k = reduced.matches ? 1 : 1 - Math.exp(-dt * 5);
           // The shared avatar gives way to the game's own sleepwalker; the mirror still smooths the head for the main view.
           mirror.show(pose, dt); mirror.avatar.visible = false; who.head = pose ? head.set(pose.head.p[0], pose.head.p[1], pose.head.p[2]) : null;
           if (pose) {
@@ -244,14 +252,15 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
           // see-through glasses can see the TV, so then it shows nothing they must not know: no cutaway while they play.
           mirror.inset = !(game.hush && playing); who.reveal = !game.hush; who.target = -1;
           const wide = canvas.current!.clientWidth / Math.max(1, canvas.current!.clientHeight), thief = house.vents[game.grab?.vent ?? -1], way = game.openAt ? house.nodes[house.exit] : null;
-          const sprung = playing && game.sprung && now - game.sprung.at < 2600 ? house.nodes[game.sprung.node] : null, pulled = playing && !sprung ? game.events.filter(event => event.kind === 'lever' && now - event.at < 3400).at(-1) : undefined, works = pulled && house.machines[pulled.machine ?? 0];
-          const scare = !playing || works ? null : sprung ?? thief ?? way;
-          const want = playing ? CORNER : { right: 0, bottom: 0, width: 1, aspect: wide }, sway = Math.sin(now / 9000), midX = (plan.x0 + plan.x1) / 2, midZ = (plan.z0 + plan.z1) / 2, clamp = (value: number, low: number, high: number, mid: number) => low > high ? mid : Math.max(low, Math.min(high, value));
+          const follow = playing && !reduced.matches;
+          const sprung = follow && game.sprung && now - game.sprung.at < 2600 ? house.nodes[game.sprung.node] : null, pulled = follow && !sprung ? game.events.filter(event => event.kind === 'lever' && now - event.at < 3400).at(-1) : undefined, works = pulled && house.machines[pulled.machine ?? 0];
+          const scare = !follow || works ? null : sprung ?? thief ?? way;
+          const want = playing ? CORNER : { right: 0, bottom: 0, width: 1, aspect: wide }, sway = reduced.matches ? 0 : Math.sin(now / 9000), midX = (plan.x0 + plan.x1) / 2, midZ = (plan.z0 + plan.z1) / 2, clamp = (value: number, low: number, high: number, mid: number) => low > high ? mid : Math.max(low, Math.min(high, value));
           rect.right += (want.right - rect.right) * k; rect.bottom += (want.bottom - rect.bottom) * k; rect.width += (want.width - rect.width) * k; rect.aspect += (want.aspect - rect.aspect) * k;
           if (Math.abs(want.width - rect.width) < .004) Object.assign(rect, want);
-          const x = works ? works.at[0] : scare ? (scare.x + head.x) / 2 : playing ? clamp(head.x, plan.x0 + 8, plan.x1 - 8, midX) : midX + sway * .8, z = works ? works.at[1] : scare ? (scare.z + head.z) / 2 : playing ? clamp(head.z, plan.z0 + 6.5, plan.z1 - 6.5, midZ) : midZ + 2.6, span = works || scare ? 10 : playing ? 14 : Math.max((plan.x1 - plan.x0) * 1.02, (plan.z1 - plan.z0) * 1.5);
+          const x = works ? works.at[0] : scare ? (scare.x + head.x) / 2 : follow ? clamp(head.x, plan.x0 + 8, plan.x1 - 8, midX) : midX + sway * .8, z = works ? works.at[1] : scare ? (scare.z + head.z) / 2 : follow ? clamp(head.z, plan.z0 + 6.5, plan.z1 - 6.5, midZ) : midZ + 2.6, span = works || scare ? 10 : follow ? 14 : Math.max((plan.x1 - plan.x0) * 1.02, (plan.z1 - plan.z0) * 1.5);
           // The floor the wearer is on sets the height, so a raised room and a sunken one are framed alike.
-          at.x += (x - at.x) * k; at.y += ((playing ? node.y : 0) - at.y) * k; at.z += (z - at.z) * k; at.span += (span - at.span) * k;
+          at.x += (x - at.x) * k; at.y += ((follow ? node.y : 0) - at.y) * k; at.z += (z - at.z) * k; at.span += (span - at.span) * k;
           const style = `right:${(rect.right * 100).toFixed(2)}%;bottom:${(rect.bottom * 100).toFixed(2)}%;width:${(rect.width * 100).toFixed(2)}%;aspect-ratio:${rect.aspect.toFixed(3)}`;
           if (style !== drawn && cut.current) { drawn = style; cut.current.style.cssText = style; }
           world.update(game, now, dt, who); fog.far = 22 - world.dark * 12; hear(game, house, now);

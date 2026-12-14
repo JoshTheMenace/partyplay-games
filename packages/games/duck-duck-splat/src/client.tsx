@@ -42,8 +42,8 @@ function SettingsView({ settings, onChange, disabled }: SettingsViewProps<Settin
 const Instructions = ({ role }: InstructionsViewProps) => <>
   <h2>One of you dodges for real. The rest of you are the chefs.</h2>
   <ul>
-    <li><b>In the glasses:</b> stand where you can swing both arms and keep your feet on the spot. Lean and duck out of the way. Swat food back with an open hand and the chef who threw it wears it. Cream on your view? Wave a hand past your face. Catch what the house lobs you and pinch to use it. When the big one comes, punch it away with both hands.</li>
-    <li><b>Chefs:</b> drag to aim, let go to throw. Every food is dodged differently, so read your tray: a pizza must be ducked, a baguette leaned around, a jelly never swatted. Land {STARS} and your next throw is three at once. When “VOLLEY” is called, hold your aim and everybody throws together.</li>
+    <li><b>In the glasses</b> leave room for both hands and stay on the spot. You can play a gentle turn seated. Lean to dodge. On a regular turn, duck under flat food. Swat food back with an open hand and the chef who threw it wears it. Cream on your view? Wave a hand past your face. Catch what the house lobs you and pinch to use it. When the big one comes, punch it away with both hands.</li>
+    <li><b>Chefs</b> drag to aim and release to throw. Read the tray to see how each food works. Gentle turns skip flat food. Land {STARS} and your next throw is three at once. When “VOLLEY” is called, hold your aim and everybody throws together.</li>
     <li><b>Big room?</b> {LINE} chefs stand at the counter at a time and the shifts change every few seconds. Waiting in the kitchen, you order food onto a chef’s tray and score when it lands. Everybody taps to charge the big one.</li>
     <li><b>Scoring:</b> the wearer starts spotless and loses a point a splat, and earns points for everything sent back. Three close shaves restore one lost point. The glasses go round. Highest total wins. Open Splat Cam between turns to watch the replay from another angle.</li>
   </ul>
@@ -55,7 +55,7 @@ function Lobby(props: LobbyViewProps<Settings>) {
   return <XrLobbyView {...props} title="Duck Duck Splat" prefer={now.world} phones="People on phones are the chefs." note={null}>
     <div className="dds-lobby"><div>
       <h2>A food fight you dodge for real</h2>
-      <ul><li>Whoever wears the <b>glasses</b> stands on the spot: duck, swat it back, wipe the cream off.</li><li>Everyone else is a <b>chef</b> on a phone: drag to aim, let go to throw.</li><li>Watch the best hits in slow motion. Tap Splat Cam to replay them from your phone.</li></ul>
+      <ul><li>In the <b>glasses</b>, {now.gentle ? 'sit or stand. Lean to dodge' : 'stay on the spot. Lean or duck'}, swat food back and wipe the cream off.</li><li>Everyone else is a <b>chef</b> on a phone: drag to aim, let go to throw.</li><li>Watch the best hits in slow motion. Tap Splat Cam to replay them from your phone.</li></ul>
       <p className="dds-tonight">Up to {MAX_PEOPLE} phones · <b>{kitchenName(now.kitchen)}</b> · {RULES[now.rule][0]} · {seconds}-second turns{now.gentle ? ' · gentle turns' : ''}. Change it in Settings → Game rules.</p>
     </div></div>
   </XrLobbyView>;

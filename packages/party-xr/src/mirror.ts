@@ -10,6 +10,7 @@ import { mountThreeScene, type Quality, type SceneMetrics } from '../../party-3d
 import { XR_INSET, setLayer, showOnlyTo } from './layers';
 import { buildWearer } from './wearer';
 import type { XrPose } from './pose';
+import { mirrorCut } from './track';
 
 export type XrMirrorOptions = {
   signal: AbortSignal; scene: Scene; quality?: Quality;
@@ -71,16 +72,17 @@ export function mountXrMirror(canvas: HTMLCanvasElement, options: XrMirrorOption
   let model: ReturnType<typeof figure> | undefined;
   scope.defer(() => { rig.removeFromParent(); outside.removeFromParent(); });
   const target = new Quaternion(), world = new Vector3(), aim = new Vector3(), size = new Vector2(), place = typeof options.outside === 'object' ? options.outside.place : null, clearFog = typeof options.outside === 'object' && !!options.outside.clearFog, rect = typeof options.outside === 'object' && options.outside.rect || XR_INSET;
-  let shown: XrPose | null = null, frames = 0, seen = false;
+  let shown: XrPose | null = null, frames = 0;
   const peek = { get pose() { return shown; }, get frames() { return frames; } };
   window.__partyXrMirror = peek; scope.defer(() => { if (window.__partyXrMirror === peek) delete window.__partyXrMirror; });
   const mirror: XrMirror = {
     rig, camera, outside, avatar, get parts() { return model ??= figure(); }, inset: options.outside !== false,
     show(pose, dtSeconds) {
-      shown = pose; avatar.visible = !!pose; if (!pose) { seen = false; return; }
-      const k = 1 - Math.exp(-dtSeconds / Math.max(.001, options.smoothing ?? .08)), [x, y, z] = pose.head.p;
+      const previous = shown;
+      shown = pose; avatar.visible = !!pose; if (!pose) return;
+      const k = mirrorCut(previous, pose) ? 1 : 1 - Math.exp(-dtSeconds / Math.max(.001, options.smoothing ?? .08)), [x, y, z] = pose.head.p;
       // The smoothed head lives on the avatar; the main camera copies it unless the game places that camera itself.
-      head.position.lerp(world.set(x, y, z), seen ? k : 1); head.quaternion.slerp(target.set(...pose.head.q), seen ? k : 1); seen = true;
+      head.position.lerp(world.set(x, y, z), k); head.quaternion.slerp(target.set(...pose.head.q), k);
       if (!options.view) { camera.position.copy(head.position); camera.quaternion.copy(head.quaternion); }
     },
   };

@@ -1,9 +1,10 @@
 /** The authoritative game: a turn, movement, sight, spotting, leads, ghosts, scoring, and what each screen is sent. Server only. */
+import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
 import type { Outcome, RoundContext, ViewContext } from '../../../party-contract/src/index';
 import { packPose, type XrPose } from '../../../party-xr/src/pose';
 import { computerPlayers, roundXrSeats } from '../../../party-xr/src/seats';
-import { XR_TURN_DEFAULTS, createXrTurns, finishXrTurn, skipXrTurn, startXrTurn, stepXrTurns, xrRemainingMs, xrTurnOrder, xrWearer, type XrTurnConfig, type XrTurnEvent, type XrTurns } from '../../../party-xr/src/turns';
-import { HOUSES, doorCrossed, floorOf, houseFor, roomAt, type House } from './houses';
+import { XR_TURN_DEFAULTS, createXrTurns, finishXrTurn, skipXrTurn, startXrTurn, stepXrTurns, xrRemainingMs, xrNextWearer, xrTurnOrder, xrWearer, type XrTurnConfig, type XrTurnEvent, type XrTurns } from '../../../party-xr/src/turns';
+import { HOUSES, doorCrossed, floorOf, houseFor, openingHeading, roomAt, type House } from './houses';
 import { DRILL, HX, HZ, MOUSE, RATTLE, RULES, RULE_IDS, SCALE, SPEED, TALL, TUNE_KEYS, catchPoints, gazeLevel, gazeOf, inSight, inTorch, low, padCount, packMouse, packProp, packTally, settle, snapTune, standable, stock, tableOver, tuned, type Action, type Cast, type Fx, type Gaze, type Own, type PropView, type Settings, type Stick, type Sub, type Tune, type View } from './model';
 import { newMind, spook, think, type Mind } from './bot';
 
@@ -24,13 +25,15 @@ type Seen = { x: number; z: number; seenAt: number };
 export type State = {
   settings: Settings; tune: Tune; gaze: Gaze; rev: number; roster: Cast[]; config: XrTurnConfig; seed: number; tour: number; headset: string; headsetOn: boolean;
   /** People first, then computer mice. Solo, the only person is the headset's own seat. */
-  cast: Person[]; turns: XrTurns; pose: XrPose | null; scale: number; house: House; stock: ReturnType<typeof stock>;
+  cast: Person[]; rotation: XrRotation; turns: XrTurns; pose: XrPose | null; scale: number; house: House; stock: ReturnType<typeof stock>;
   /** `tickAt` is the time of the latest live tick: only what was in sight on that tick is sent to the seeker's screens. `movedAt`: when a real prop last moved. */
   sub: Sub; pokeAt: number; crumbAt: number; goldAt: number; seekPoints: number; clock: number; pausedMs: number; tickAt: number; movedAt: number;
   hiders: Hider[]; props: Prop[]; crumbs: (Seen & { gold: boolean })[]; dust: (Seen & { at: number })[]; fx: Fx[]; fxCount: number; ids: Set<number>; complete: boolean;
   /** The warm-up target on the dust sheet, when the next one appears and how many were popped; Shakes left, and when one lands (0: none coming). */
   drill: { id: number; x: number; z: number } | null; drillAt: number; popped: number; shakes: number; quakeAt: number;
 };
+const rotations = createXrRotationStore();
+const here = (s: State, id: string) => !!s.cast.find(person => person.id === id)?.connected;
 const NEVER = -1e9, ZERO: Stick = { x: 0, y: 0 }, PASS_MS = 20000;
 const random = (s: State) => { s.seed = (Math.imul(s.seed, 1664525) + 1013904223) >>> 0; return s.seed / 4294967296; };
 function shuffle<T>(s: State, items: readonly T[]) { const out = [...items]; for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(random(s) * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; }
@@ -50,10 +53,11 @@ export function create(ctx: RoundContext, settings: Settings): State {
   const hiding = people.length ? people.length - 1 : 0, bots = computerPlayers(Math.max(settings.hiders - hiding, hiding ? 0 : 1)), tune = tuned(settings.tune), seed = ctx.seed >>> 0 || 1;
   const cast = [...seats, ...bots].map(p => ({ id: p.id, name: p.name, color: p.color, bot: 'bot' in p, score: 0, connected: true, awayAt: 0 }));
   const config = { ...XR_TURN_DEFAULTS, turnMs: (settings.hide + settings.seconds) * 1000, recapMs: 9000, finaleMs: 9000, readyMs: 45000, settleMs: 600, graceMs: 2500, abandonMs: 90000 };
-  // In a big room not everybody can wear the glasses in one game: the first few of a shuffle do.
-  const order = xrTurnOrder(seats.map(seat => seat.id), ctx.seed).slice(0, settings.seekers || seats.length);
+  const rotation = rotations.start(ctx, xrTurnOrder(seats.map(seat => seat.id), ctx.seed));
+  const order = rotation.order.slice(0, settings.seekers || seats.length);
+  offerXrTurn(rotation, order[0]);
   return {
-    settings, tune, gaze: gazeOf(tune), rev: 1, roster: cast.map(({ id, name, color, bot }) => ({ id, name, color, bot })), config, seed, tour: seed % HOUSES.length, headset: headset.id, headsetOn: true, cast, turns: createXrTurns(order, ctx.nowMs), pose: null, scale: SCALE.start,
+    settings, tune, gaze: gazeOf(tune), rev: 1, roster: cast.map(({ id, name, color, bot }) => ({ id, name, color, bot })), config, seed, tour: seed % HOUSES.length, headset: headset.id, headsetOn: true, cast, rotation, turns: createXrTurns(order, ctx.nowMs), pose: null, scale: SCALE.start,
     house: houseFor(settings.house, 1, seed % HOUSES.length), stock: stock(1, 1, false), sub: 'wait', pokeAt: 0, crumbAt: 0, goldAt: 0, seekPoints: 0, clock: ctx.nowMs, pausedMs: 0, tickAt: 0, movedAt: 0, hiders: [], props: [], crumbs: [], dust: [], fx: [], fxCount: 0, ids: new Set(), complete: false,
     drill: null, drillAt: 0, popped: 0, shakes: 0, quakeAt: 0,
   };
@@ -63,9 +67,9 @@ function begin(s: State, now: number) {
   const wearer = xrWearer(s.turns), hiding = s.cast.filter(person => person.id !== wearer), h = s.house, floor = floorOf(h);
   Object.assign(s, { sub: 'hide', stock: stock(hiding.length, h.rooms.length, s.settings.rule === 'feast'), pokeAt: 0, goldAt: 0, seekPoints: 0, movedAt: now, fx: [], dust: [], drill: null, drillAt: now + 1500, popped: 0, shakes: 1, quakeAt: 0 }); s.ids.clear();
   s.hiders = hiding.map((person, slot) => {
-    const door = (slot + s.turns.turn) % h.holes.length, hole = h.holes[door];
+    const door = (slot + s.turns.turn) % h.holes.length;
     const [x, z] = floor.starts[door][Math.floor(slot / h.holes.length)];
-    return { person, slot, x, z, heading: Math.atan2(hole.nx, hole.nz), speed: 0, kind: -1, spin: 0, id: freshId(s), carry: 0 as const, caught: false, exposedUntil: 0, heat: 0, seenAt: NEVER, watch: 0 as const, squeakAt: 0, points: 0, done: 0, trail: 0, scouted: 0, tried: false, quiet: 0, mind: person.bot ? newMind(() => random(s)) : null, auto: null, hauntAt: 0, riding: null, propsAt: NEVER };
+    return { person, slot, x, z, heading: openingHeading(h, x, z), speed: 0, kind: -1, spin: 0, id: freshId(s), carry: 0 as const, caught: false, exposedUntil: 0, heat: 0, seenAt: NEVER, watch: 0 as const, squeakAt: 0, points: 0, done: 0, trail: 0, scouted: 0, tried: false, quiet: 0, mind: person.bot ? newMind(() => random(s)) : null, auto: null, hauntAt: 0, riding: null, propsAt: NEVER };
   });
   // Three props in every room and more anywhere, each of a kind that belongs to its room.
   const spots = h.rooms.map((room, index) => shuffle(s, floor.props.filter(spot => spot[2] === index)).map(([x, z], i) => ({ x, z, kind: room.kinds[i % room.kinds.length] })));
@@ -78,11 +82,14 @@ function end(s: State, now: number, survived: boolean) {
 }
 function follow(s: State, event: XrTurnEvent | null, now: number) {
   if (event === 'start') begin(s, now); else if (event === 'timeout' || event === 'abandon') end(s, now, event === 'timeout');
-  else if (event === 'next') Object.assign(s, { sub: 'wait', hiders: [], props: [], crumbs: [], dust: [], drill: null, quakeAt: 0, house: houseFor(s.settings.house, s.turns.turn, s.tour) });
+  else if (event === 'next') {
+    offerXrTurn(s.rotation, xrWearer(s.turns)!);
+    Object.assign(s, { sub: 'wait', hiders: [], props: [], crumbs: [], dust: [], drill: null, quakeAt: 0, house: houseFor(s.settings.house, s.turns.turn, s.tour) });
+  }
   else if (event === 'done') s.complete = true;
 }
 /** Computer mice are quarry and company, not rivals: they earn nothing, so nobody is ever out-scored by one. */
-const award = (hider: Hider, points: number) => { if (hider.person.bot) return; hider.points += points; hider.person.score += points; };
+const award = (hider: Hider, points: number) => { if (hider.person.bot || hider.auto && !hider.person.connected) return; hider.points += points; hider.person.score += points; };
 const reward = (s: State, points: number) => { s.seekPoints += points; const person = seeker(s); if (person) person.score += points; };
 const drop = (s: State, hider: Hider) => { if (hider.carry) { s.crumbs.push({ x: hider.x, z: hider.z, gold: hider.carry === 2, seenAt: NEVER }); hider.carry = 0; } };
 const unmask = (s: State, hider: Hider) => { hider.kind = -1; hider.id = freshId(s); };
@@ -188,7 +195,7 @@ export function act(s: State, playerId: string, action: Action, roomMs: number) 
     // Somebody does not want their turn. Theirs to say; anybody's once their phone is gone or the glasses have sat unworn a while.
     const person = s.cast.find(item => item.id === wearer);
     if (!wearing && person?.connected && roomMs - s.turns.phaseAt < PASS_MS) throw Error(`Give ${person.name} a moment: it is their turn to pass on.`);
-    const event = skipXrTurn(s.turns, roomMs); if (!event) throw Error('The turn has begun.');
+    const event = skipXrTurn(s.turns, roomMs, id => here(s, id)); if (!event) throw Error('The turn has begun.');
     follow(s, event === 'next' ? 'next' : null, now); fx(s, now, 'skip');
   }
   else if (action.t === 'poke' || action.t === 'shake') { if (playerId !== s.headset) throw Error('Only the glasses can do that.'); if (action.t === 'poke') poke(s, action.id, now); else shake(s, now); }
@@ -217,7 +224,7 @@ export function tick(s: State, inputs: ReadonlyMap<string, Input>, dt: number, r
   s.pose = s.headsetOn && held && 'pose' in held ? held.pose : null; if (held && 'pose' in held) s.scale = held.scale;
   while (s.fx.length > 48 || s.fx.length && roomMs - s.fx[0].at > 5000) s.fx.shift();
   // The wearer starts a turn with Start (an action), never with a stray pinch, so the director sees no selects.
-  for (const event of stepXrTurns(s.turns, roomMs, s.pose && { worn: s.pose.worn, selects: 0 }, s.config, id => !!s.cast.find(person => person.id === id)?.connected)) {
+  for (const event of stepXrTurns(s.turns, roomMs, s.pose && { worn: s.pose.worn, selects: 0 }, s.config, id => here(s, id))) {
     // The grace period is already in endsAt. Do not credit it a second time on pause.
     if (event === 'pause') s.turns.remainingMs = s.turns.endsAt - roomMs;
     follow(s, event, now);
@@ -237,10 +244,12 @@ export function tick(s: State, inputs: ReadonlyMap<string, Input>, dt: number, r
     const person = hider.person, input = inputs.get(person.id);
     // A phone that has been gone a moment: the computer hides its mouse until it is back.
     hider.auto = !person.bot && !person.connected && roomMs - person.awayAt >= RULES.absentMs ? hider.auto ?? { ...newMind(() => random(s)), appetite: 0, squeakAt: Infinity } : null;
+    // Put even a golden crumb back in play when the computer takes over.
+    if (hider.auto && hider.carry) drop(s, hider);
     const mind = hider.mind ?? hider.auto; let stick = !mind && input && 'stick' in input && person.connected ? input.stick : ZERO;
     if (hider.caught) {
       const prop = hider.riding && now < hider.riding.rideUntil ? hider.riding : hider.riding = null;
-      if (mind) { const move = spook(mind, { x: hider.x, z: hider.z, riding: !!prop, ready: hunt && now >= hider.hauntAt }, { now, props: s.props, random: () => random(s) }); stick = move; if (move.haunt) try { haunt(s, hider, now); } catch { /* Refused. */ } }
+      if (hider.mind) { const move = spook(hider.mind, { x: hider.x, z: hider.z, riding: !!prop, ready: hunt && now >= hider.hauntAt }, { now, props: s.props, random: () => random(s) }); stick = move; if (move.haunt) try { haunt(s, hider, now); } catch { /* Refused. */ } }
       if (prop) {
         const [x, z] = settle(h, prop.x + stick.x * SPEED.slide * dt, prop.z + stick.y * SPEED.slide * dt, true);
         if (standable(h, x, z, true, MOUSE - 1e-6) && (x !== prop.x || z !== prop.z)) { prop.x = hider.x = x; prop.z = hider.z = z; s.movedAt = now; }
@@ -273,9 +282,9 @@ export function tick(s: State, inputs: ReadonlyMap<string, Input>, dt: number, r
       if (hole >= 0) { award(hider, hider.carry === 2 ? RULES.points.gold : RULES.points.crumb); if (hider.carry === 2) s.goldAt = now + RULES.goldMs[1]; if (hunt) fx(s, now, 'home', h.holes[hole].x, h.holes[hole].z, { kind: hole, tier: hider.carry }); hider.carry = 0; }
     }
     // Crumbs wait for the hunt: the hide is for hiding, not for scoring unseen.
-    else if (hunt) { const crumb = s.crumbs.findIndex(item => Math.hypot(item.x - x, item.z - z) < RULES.pick); if (crumb >= 0) hider.carry = s.crumbs.splice(crumb, 1)[0].gold ? 2 : 1; }
+    else if (hunt && !hider.auto) { const crumb = s.crumbs.findIndex(item => Math.hypot(item.x - x, item.z - z) < RULES.pick); if (crumb >= 0) hider.carry = s.crumbs.splice(crumb, 1)[0].gold ? 2 : 1; }
     // Mischief: step up to a room's gadget and it goes off, once a turn for each mouse. It pays, and everybody hears it.
-    const gadget = hunt ? h.gadgets.findIndex((item, i) => !(hider.done >> i & 1) && Math.hypot(item.x - x, item.z - z) < RULES.reach) : -1;
+    const gadget = hunt && !hider.auto ? h.gadgets.findIndex((item, i) => !(hider.done >> i & 1) && Math.hypot(item.x - x, item.z - z) < RULES.reach) : -1;
     if (gadget >= 0) { hider.done |= 1 << gadget; award(hider, RULES.points.gadget + (hider.done === (1 << h.gadgets.length) - 1 ? RULES.points.tour : 0)); fx(s, now, 'prank', h.gadgets[gadget].at[0], h.gadgets[gadget].at[2], { kind: gadget }); }
     const sight = sees(x, z, hider.kind >= 0 ? TALL.prop : TALL.mouse);
     if (sight) hider.seenAt = now;
@@ -318,7 +327,7 @@ export function publicView(s: State, ctx: ViewContext): View {
   const mice = over ? s.hiders : hunt ? s.hiders.filter(hider => hider.kind < 0 && !hider.caught && (shown(hider) || now < hider.exposedUntil)) : [];
   return {
     rev: s.rev, cast: s.roster, tune: TUNE_KEYS.map(key => s.tune[key]), house: s.house.index, rule: RULE_IDS.indexOf(s.settings.rule), turn: s.turns.turn, phase: waiting(s) ? 'paused' : s.turns.phase, sub: s.sub, wearer, headset: s.headset,
-    next: s.turns.phase === 'finale' || s.turns.phase === 'done' ? null : s.turns.order[s.turns.index + 1] ?? null, nth: Math.min(s.turns.index + 1, s.turns.order.length), of: s.turns.order.length,
+    next: xrNextWearer(s.turns, id => here(s, id)), nth: Math.min(s.turns.index + 1, s.turns.order.length), of: s.turns.order.length,
     seconds: s.settings.seconds, hides: s.settings.hide, left: Math.min(s.settings.seconds * 1000, left), hide: s.sub === 'hide' ? Math.max(0, left - s.settings.seconds * 1000) : 0,
     pose: s.pose ? packPose(s.pose) : null, scale: mm(s.scale), props: props.flatMap(prop => packProp({ ...prop, haunted: false })), mice: mice.flatMap(hider => mouse(hider, now)),
     crumbs: (over ? s.crumbs : hunt ? s.crumbs.filter(shown) : []).flatMap(crumb => [mm(crumb.x), mm(crumb.z), +crumb.gold]), dust: hunt ? s.dust.filter(shown).flatMap(puff => [mm(puff.x), mm(puff.z), Math.round((now - puff.at) / 100)]) : [],

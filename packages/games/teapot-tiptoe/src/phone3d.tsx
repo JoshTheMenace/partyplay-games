@@ -15,7 +15,7 @@ import { HOUSES } from './houses';
 import { HX, HZ, RULES, SCALE, gazeOf, readCrumbs, readMice, readProps, readTune, type Own, type View } from './model';
 import { buildHouse } from './house';
 import { buildGiant } from './giant';
-import { DUSK, rooftops } from './night';
+import { DUSK, nightStage } from './night';
 import type { Shade } from './map';
 
 /** `props`: the last props this phone was sent (they come about once a second). */
@@ -24,13 +24,13 @@ declare global { interface Window { __teapotTiptoeCamera?: { readonly yaw: numbe
 const RAD = Math.PI / 180, clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
 /** `yaw` is shared with the controller, which turns the stick by it: the camera looks along (−sin yaw, −cos yaw), so yaw 0 has north up. */
-export default function Third({ feed, yaw, stick, shade, onFail }: { feed(): Feed; yaw: { current: number }; stick: { readonly current: { x: number; y: number } }; shade: Shade; onFail(): void }) {
+export default function Third({ feed, yaw, pitch, stick, shade, onFail }: { feed(): Feed; yaw: { current: number }; pitch: { current: number }; stick: { readonly current: { x: number; y: number } }; shade: Shade; onFail(): void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const scope = new ResourceScope(new AbortController().signal), scene = new Scene(), camera = new PerspectiveCamera(50, 1, .03, 60), house = buildHouse(scope, { cut: true }), giant = buildGiant(scope), cell = .08;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let low = xrQuality() === 'low';
-    scene.background = new Color(DUSK); scene.add(house.group, giant.group, rooftops(scope));
+    scene.background = new Color(DUSK); scene.add(house.group, giant.group, nightStage(scope, true));
     // The floor the seeker cannot see, laid over the house as a soft shadow: where it is safe to run.
     const shadeTexture = scope.own(new CanvasTexture(shade.canvas)); shadeTexture.magFilter = shadeTexture.minFilter = LinearFilter; shadeTexture.generateMipmaps = false;
     const shadow = new Mesh(scope.own(new PlaneGeometry(shade.nx * cell, shade.nz * cell).rotateX(-Math.PI / 2).translate(-HX + shade.nx * cell / 2, .004, -HZ + shade.nz * cell / 2)), scope.own(new MeshBasicMaterial({ map: shadeTexture, transparent: true, depthWrite: false, toneMapped: false })));
@@ -38,13 +38,13 @@ export default function Third({ feed, yaw, stick, shade, onFail }: { feed(): Fee
     const marker = new Mesh(scope.own(new ConeGeometry(.018, .035, 4).rotateX(Math.PI)), scope.own(new MeshBasicMaterial({ color: '#ffe56f', toneMapped: false, depthTest: false, transparent: true, depthWrite: false })));
     marker.renderOrder = 8; shadow.visible = false; shadow.renderOrder = 2; scene.add(shadow, marker);
     // The camera: the player turns and tilts it with a drag; under the gaze it drops low behind the mouse and looks up at the giant.
-    let pitch = 27 * RAD, awe = 0, wide = 50, next = 0, draw = true, elapsed = 0, frames = 0, drewAt = 0, slow = 0, tune = readTune(undefined), rev = -1, drag: { id: number; x: number; y: number } | null = null, renderer: WebGLRenderer | null = null, onScreen: [number, number] | null = null;
+    let awe = 0, wide = 50, next = 0, draw = true, elapsed = 0, frames = 0, drewAt = 0, slow = 0, tune = readTune(undefined), rev = -1, drag: { id: number; x: number; y: number } | null = null, renderer: WebGLRenderer | null = null, onScreen: [number, number] | null = null;
     const target = new Vector3(), look = new Vector3(), at = new Vector3(), size = new Vector2(), puffs: { x: number; z: number; born: number }[] = [], last = { x: 0, z: 0, far: 0, slot: -1 };
     const element = canvas.current!;
     scope.listen(element, 'pointerdown', event => { if (drag || (event as PointerEvent).button) return; drag = { id: (event as PointerEvent).pointerId, x: (event as PointerEvent).clientX, y: (event as PointerEvent).clientY }; element.setPointerCapture(drag.id); });
-    scope.listen(element, 'pointermove', raw => { const event = raw as PointerEvent; if (drag?.id !== event.pointerId) return; yaw.current -= (event.clientX - drag.x) * .008; pitch = clamp(pitch + (event.clientY - drag.y) * .006, 8 * RAD, 49 * RAD); drag.x = event.clientX; drag.y = event.clientY; });
+    scope.listen(element, 'pointermove', raw => { const event = raw as PointerEvent; if (drag?.id !== event.pointerId) return; yaw.current -= (event.clientX - drag.x) * .008; pitch.current = clamp(pitch.current + (event.clientY - drag.y) * .006, 8 * RAD, 49 * RAD); drag.x = event.clientX; drag.y = event.clientY; });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) scope.listen(element, type, event => { if (drag?.id === (event as PointerEvent).pointerId) drag = null; });
-    const peek = { get yaw() { return yaw.current; }, get pitch() { return pitch; }, get awe() { return awe; }, get giant() { return onScreen; }, get frames() { return frames; } };
+    const peek = { get yaw() { return yaw.current; }, get pitch() { return pitch.current; }, get awe() { return awe; }, get giant() { return onScreen; }, get frames() { return frames; } };
     window.__teapotTiptoeCamera = peek; scope.defer(() => { if (window.__teapotTiptoeCamera === peek) delete window.__teapotTiptoeCamera; });
     mountThreeScene(element, {
       signal: scope.signal, scene, camera, quality: low ? 'low' : 'balanced',
@@ -89,7 +89,7 @@ export default function Third({ feed, yaw, stick, shade, onFail }: { feed(): Fee
         awe += ((stared ? 1 : 0) - awe) * (1 - Math.exp(-dt / .35));
         // Under the gaze with the stick let go, swing round to face the giant. (Never while the stick is held: the stick is relative to the camera.)
         if (stared && worn && !stick.current.x && !stick.current.y && !drag) { const want = Math.atan2(target.x - worn.head.p[0], target.z - worn.head.p[2]); yaw.current += Math.atan2(Math.sin(want - yaw.current), Math.cos(want - yaw.current)) * (1 - Math.exp(-dt / .5)); }
-        const tilt = pitch + (12 * RAD - pitch) * awe, back = .61 + .22 * awe, nod = clamp((26 * RAD - pitch) / (18 * RAD), 0, 1) * (1 - awe), lift = clamp((26 * RAD - tilt) / (18 * RAD), 0, 1);
+        const tilt = pitch.current + (12 * RAD - pitch.current) * awe, back = .61 + .22 * awe, nod = clamp((26 * RAD - pitch.current) / (18 * RAD), 0, 1) * (1 - awe), lift = clamp((26 * RAD - tilt) / (18 * RAD), 0, 1);
         camera.position.set(target.x + Math.sin(yaw.current) * Math.cos(tilt) * back, target.y + Math.sin(tilt) * back + .02, target.z + Math.cos(yaw.current) * Math.cos(tilt) * back);
         // Looking down at the mouse from above; tilted low, up over the walls; under the gaze, up at the giant with the mouse still in the picture.
         const down = Math.atan2(camera.position.y - target.y - .064, Math.cos(tilt) * back), up = Math.atan2(giant.head.y - camera.position.y, Math.hypot(giant.head.x - camera.position.x, giant.head.z - camera.position.z));
@@ -99,13 +99,13 @@ export default function Third({ feed, yaw, stick, shade, onFail }: { feed(): Fee
         camera.updateMatrixWorld();
         // Whatever stands between the camera and the mouse is cut away around it; from down low, everything nearer than the mouse is.
         if (where) at.set(where.x, .042, where.z); else at.copy(target);
-        marker.visible = !!where; marker.position.set(at.x, .15 + Math.sin(nowMs / 220) * .009, at.z); marker.rotation.y = nowMs / 500;
+        marker.visible = !!where && !path.length; marker.position.set(at.x, .15 + Math.sin(nowMs / 220) * .009, at.z); marker.rotation.y = nowMs / 500;
         if (renderer) {
           renderer.getDrawingBufferSize(size);
           const depth = -look.copy(at).applyMatrix4(camera.matrixWorldInverse).z;
           at.project(camera);
           house.cut.at.value.set((at.x * .5 + .5) * size.x, (at.y * .5 + .5) * size.y, depth);
-          house.cut.r.value = size.y * (.218 + 1.1 * lift);
+          house.cut.r.value = Math.max(.5 * size.x + .1 * size.y, size.y * (.218 + 1.1 * lift));
         }
         at.copy(giant.head).project(camera); onScreen = worn && at.z < 1 ? [at.x, at.y] : null; frames++;
       },

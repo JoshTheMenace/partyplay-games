@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clipsOf, clipFrame, playhead } from '../src/replay';
+import { SHOW } from '../src/model';
+import { awardFrame, clipsOf, clipFrame, playhead, showMoment } from '../src/replay';
 import { Table, PLAIN } from './harness';
 
 test('Splat Cam seeks and loops real motion without advancing or changing the room', () => {
@@ -24,4 +25,31 @@ test('Splat Cam seeks and loops real motion without advancing or changing the ro
   assert.deepEqual(clipFrame(view, clip, clip.replay.at - 1, 0), before);
   assert.equal(JSON.stringify(view), snapshot);
   assert.equal(clipsOf({ ...view, phase: 'live' }).length, 0);
+});
+
+test('all seats keep the winner under wraps through the last replay and award', () => {
+  const table = new Table(2, { ...PLAIN, length: 'quick' });
+  table.turn();
+  const view = table.view(), [clip] = clipsOf(view), who = view.base.line[0];
+  const award = { id: 'chef' as const, who, count: 4 };
+  const party = { ...view, base: { ...view.base, show: { clips: [clip], awards: [award], house: 0 } }, phase: 'finale' as const };
+  const moment = (ms: number) => showMoment(party, party.phaseAt + ms);
+  assert.equal(showMoment(view, view.phaseAt), null);
+  assert.equal(moment(-20)?.part, 'title');
+  assert.equal(moment(SHOW.titleMs - 1)?.part, 'title');
+  const first = moment(SHOW.titleMs), middle = moment(SHOW.titleMs + (SHOW.clipMs - 500) / 2);
+  assert(first?.part === 'clip' && first.time === clip.t0 && first.clip === clip);
+  assert(middle?.part === 'clip' && Math.abs(middle.time - (clip.t0 + clip.t1) / 2) < .01);
+  const end = SHOW.titleMs + SHOW.clipMs, held = moment(end - 1);
+  assert(held?.part === 'clip' && held.time === clip.t1);
+  const bow = moment(end);
+  assert(bow?.part === 'award' && bow.award === award);
+  const frame = awardFrame(party, 30, who);
+  assert(frame.pose.hands?.left && frame.pose.hands.right);
+  assert.equal(frame.view.base.wearer, who);
+  assert(!frame.view.base.line.includes(who) && !frame.view.base.throwers.includes(who));
+  assert(view.base.line.includes(who) && view.base.throwers.includes(who));
+  assert.equal(moment(end + SHOW.awardMs - 1)?.part, 'award');
+  assert.equal(moment(end + SHOW.awardMs)?.part, 'scores');
+  assert.equal(showMoment({ ...party, phase: 'done' }, party.phaseAt)?.part, 'scores');
 });

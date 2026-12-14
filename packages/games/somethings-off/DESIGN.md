@@ -24,7 +24,7 @@ The dealer shuffles a themed core, including the Royal Duck, and fills the remai
 3. **Lights out.** The game locks votes, then plays a distinct sound and caption per trick. The shutters take 5.5–8.1 seconds to reopen, depending on how many tricks were chosen. Each phone may predict the exact number of catches once.
 4. **Hunt.** The detective has 30, 45 or 60 seconds. Marked shelves show live counts of unsolved objects. Raise an open hand close to eye height for 900 ms or pinch the Scan panel for the exhibition’s three broader counts. A swap contributes two objects, but counts as one trick and either object solves it. Rattles give a location cue. A wrong pinch removes four seconds and freezes accusations for 1.5 seconds. An already-tried object cannot cost time twice. A sweep ends the hunt after 1.2 seconds.
 5. **Reveal.** Reconstruct the original, then show each before/after pair, attribution and outcome. Time spent facing an undetected object is estimated from head direction within 9°. This is a geometric estimate, independent of eye tracking. Each reveal lasts 3.2 seconds. Scores remain up for 5.5 seconds.
-6. **Rematch.** At the 12-second finale, any phone can start another visit with the remaining detectives first. Scores reset. Waiting reaches platform results and the normal lobby replay. A platform replay makes a new draw.
+6. **Rematch.** At the 12-second finale, any phone can start another visit with the remaining detectives first. Scores reset. Waiting reaches platform results and the normal lobby replay. A lobby replay keeps the queue too. Both playing and passing move the detective to the back.
 
 ## People and scoring
 

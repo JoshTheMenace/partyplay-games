@@ -2,7 +2,8 @@
  * Toy effects: dust puffs and confetti that swell and shrink (nothing fades, so nothing needs sorting), shock rings on the
  * ground, and comic words that pop where something happened. Pools of instances; three draw calls and a few sprites.
  */
-import { AdditiveBlending, CanvasTexture, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, RingGeometry, SRGBColorSpace, Sprite, SpriteMaterial, type Object3D } from 'three';
+import { AdditiveBlending, CanvasTexture, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, RingGeometry, SRGBColorSpace, SpriteMaterial, type Object3D } from 'three';
+import { scopedSprite } from '../../../../party-3d/src/index';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { place } from './kit';
 
@@ -31,7 +32,7 @@ export function buildFx(scope: ResourceScope, parent: Object3D, words = 1, slots
   rings.renderOrder = 4;
   const livePuffs: Puff[] = [], liveRings: Ring[] = [], faded = new Color(), textures = new Map<Word, CanvasTexture>();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const sprites = Array.from({ length: slots }, () => { const sprite = new Sprite(scope.own(new SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false }))); sprite.visible = false; sprite.renderOrder = 30; parent.add(sprite); return { sprite, age: 9, size: .1, x: 0, y: 0, z: 0 }; });
+  const sprites = Array.from({ length: slots }, () => { const sprite = scopedSprite(scope, scope.own(new SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false }))); sprite.visible = false; sprite.renderOrder = 30; parent.add(sprite); return { sprite, age: 9, size: .1, x: 0, y: 0, z: 0 }; });
   scope.defer(() => { for (const item of sprites) item.sprite.removeFromParent(); for (const texture of textures.values()) texture.dispose(); });
   // The display font may arrive after the first word was drawn: redraw then.
   void document.fonts?.ready.then(() => { for (const texture of textures.values()) texture.dispose(); textures.clear(); });

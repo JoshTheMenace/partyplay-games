@@ -65,7 +65,7 @@ function Instrument({ view, secret, playerId, pending, act, tick, draft }: Contr
       </div>
       <div className="ba-signal">
         <span>{rig.steps > 1 ? `Pick ${step + 1}/2` : 'Pick one'}</span>
-        <strong aria-live="polite">{view.scan ? `Scan · ${view.scan}` : view.grip ? `Holding #${hover + 1} · ${view.grip[1]}%` : hover >= 0 ? `Aiming at #${hover + 1}` : `Flag a ${kind.thing}`}</strong>
+        <strong aria-live="polite">{view.grip ? `Holding #${hover + 1} · ${view.grip[1]}%` : view.scan ? `Scan · ${view.scan}` : hover >= 0 ? `Aiming at #${hover + 1}` : `Flag a ${kind.thing}`}</strong>
       </div>
     </div>
     <div className="ba-controls">
@@ -76,6 +76,7 @@ function Instrument({ view, secret, playerId, pending, act, tick, draft }: Contr
             aria-label={`#${i + 1} ${optionName(option)}${used ? ', done' : ''}${flags ? `, ${flags} ${crew ? 'crew votes' : 'flags'}` : ''}`} aria-pressed={selected === i} disabled={pending || flagged || used} onClick={() => choose(i)}>
             <b>{used ? '✓' : i + 1}</b><Badge option={option}/><span>{optionName(option)}</span>
             {!!flags && <em aria-hidden="true">⚑{flags}</em>}
+            {view.grip?.[0] === i && <span className="ba-hold" aria-hidden="true"><i style={{ width: view.grip[1] + '%' }}/></span>}
           </button>;
         })}
       </div>
@@ -88,17 +89,17 @@ function Instrument({ view, secret, playerId, pending, act, tick, draft }: Contr
         </div>
         <p className="ba-foot">{secret.stamped ? 'Stamp used · one flag per step' : crew ? 'One stamp per turn · double vote and +1 on a hit' : 'Stamp once per turn for +1 on a hit'}</p>
       </>}
-      <div className="ba-strip"><Pips view={view}/><span>{crew ? machine : 'Your flags'} · {recordOf(view, desk)}</span><strong>+{secret.earned}</strong></div>
+      <div className="ba-strip"><Pips view={view}/><span>{crew ? machine : !view.evidence.length ? flagged ? 'Watch their pick' : 'One flag per pick' : 'Your flags'}{view.evidence.length > 0 && ' · ' + recordOf(view, desk)}</span><strong>+{secret.earned}</strong></div>
     </div>
   </div>;
 }
 
 function Prediction({ view, secret, pending, act }: Controls) {
-  const selected = secret.prediction;
+  const selected = secret.prediction, won = secret.payout;
   return <div className="ba-ballot">
     <div className="ba-readout">
       <div className="ba-head"><Bodge grin={selected >= 0}/><div><small>Predict now · +{PAY.predict}</small><h2>Who will they pick?</h2></div><output className="ba-counter" aria-label="Seconds to predict">{clockText(TIME.predict - view.t)}</output></div>
-      <p>{view.result && `${view.result.ok ? 'Solved!' : 'Oops!'} Answer · ${orderText(view.result.answer)}`}</p>
+      <p>{view.result && `${view.result.ok ? 'Fixed' : 'Broken'}${won ? ` +${won.flags + won.stamp + won.machine}` : ''} · ${orderText(view.result.answer)}`}</p>
       <p>{selected < 0 ? 'Predict their pick. Tap once to lock.' : `Locked · ${nameOf(view, view.advisers[selected])}`}</p>
     </div>
     <div className="ba-predict" role="group" aria-label="Predict the accusation">
@@ -159,18 +160,21 @@ export function Phone({ publicView, privateView, playerId, sendAction, serverNow
   const reveal = revealNow(view, now), line = headline(view, now);
   if (reveal) {
     const identity = suspect(view, playerId), report = view.reveal!, gain = report.gains[me] ?? 0;
+    const sums = reveal.beat === 'sums';
+    const role = wearing ? 'Inventor' : identity && report.liars.includes(identity) ? 'You were lying' : 'You were helping';
     const pick = previousPick.current?.turn === view.turn ? view.advisers[previousPick.current.card] : null;
     return sheet('recap', <>
-      <Bodge grin={report.caught}/><small>{line.eyebrow}</small><h1>{line.title}</h1>
+      <Bodge grin={report.caught}/><small>{sums && !report.abandoned ? role : line.eyebrow}</small>
+      <h1>{sums && !report.abandoned ? `You earned +${gain}` : line.title}</h1>
       {pick && !report.abandoned && <p>{pick === report.accused ? `You called it! +${PAY.predict} for predicting ${nameOf(view, pick)}.` : `Your prediction was ${nameOf(view, pick)}.`}</p>}
-      {reveal.beat === 'sums' && <><p>{!wearing && identity && !report.abandoned && (report.liars.includes(identity) ? 'You were lying. ' : 'You were helping. ')}You earned <b>+{gain}</b> this turn.</p><h2>{standingOf(view, playerId)}</h2><Gains view={view} me={playerId}/></>}
+      {sums && <>{view.next && <p>{view.next === playerId ? 'You wear the glasses next!' : `Next up · ${nameOf(view, view.next)}`}</p>}<h2>{standingOf(view, playerId)}</h2><Gains view={view} me={playerId}/></>}
     </>);
   }
   if (!secret) return sheet('wearer', <>
     <Bodge grin={!!view.result?.ok}/><small>Wearing the glasses</small><h1>{stage === 'accuse' ? 'Catch a liar' : view.rig ? KIND[KINDS[view.rig.kind]].name : 'At the bench'}</h1>
     <p>{view.result ? view.result.ok ? `+${worth(view.rig!.steps)} points!` : line.title : 'Point and pinch in the glasses.'}</p><Pips view={view}/>
   </>);
-  const controls = { view, secret, playerId, act, pending, tick };
+  const controls = { view, secret, playerId, act, pending, tick }, award = secret.payout;
   if (stage === 'accuse') return sheet('accuse', <>
     <Bodge grin={secret.prediction >= 0}/><small>Predictions closed</small><h1>Watch the accusation!</h1>
     <p>{secret.prediction < 0 ? 'No prediction this turn.' : `Locked · ${nameOf(view, view.advisers[secret.prediction])}`}</p>
@@ -181,7 +185,12 @@ export function Phone({ publicView, privateView, playerId, sendAction, serverNow
     <Bodge grin={view.result.ok}/><small>Machine {view.round + 1}/{view.rounds}</small><h1>{line.title}</h1>
     <p>Right answer · {orderText(view.result.answer)}</p>
     {secret.nudge >= 0 && <p>You flagged #{secret.nudge + 1}.</p>}
-    <h2>+{secret.earned} so far</h2><Pips view={view}/>
+    {award && <div className="ba-payout" role="group" aria-label="Points this machine">
+      {(['flags', 'stamp', 'machine'] as const).map(item => <div key={item} data-paid={award[item] > 0}>
+        <small>{item}</small><b>+{award[item]}</b>
+      </div>)}
+    </div>}
+    <h2>+{secret.earned} this turn</h2><Pips view={view}/>
   </>);
   return sheet('advice', <Instrument key={draft} {...controls} draft={draft}/>, true);
 }
