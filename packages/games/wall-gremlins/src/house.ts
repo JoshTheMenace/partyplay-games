@@ -20,7 +20,7 @@ export type Room = {
   tone: string;
 };
 /** How a machine moves, which is all the renderer needs to know about it. */
-export type MachineKind = 'swing' | 'rise' | 'bridge' | 'hatch' | 'drum' | 'turntable' | 'sluice';
+export type MachineKind = 'iris' | 'swing' | 'rise' | 'bridge' | 'hatch' | 'drum' | 'turntable' | 'sluice';
 export type Machine = {
   id: string; name: string; verb: string; kind: MachineKind;
   /** A lever can be pulled from any vent in one of these rooms. */

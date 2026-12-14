@@ -1,34 +1,45 @@
 import { lazy, Suspense } from 'react';
 import { ToggleRow, type GameClientModule } from '../../../party-ui/src/index';
 import { XrLobbyView } from '../../../party-xr/src/react';
-import { standings } from './hud';
-import type { Action, Held, Settings, View } from './model';
+import { ResultTitle, Scores, standings } from './hud';
+import { DISTRICTS, type Action, type Held, type Settings, type View } from './model';
 import { Phone } from './phone';
 import { setAssetBase } from './render/kit';
 import './style.css';
 const Town = lazy(() => import('./scene'));
 
 export const client: GameClientModule<Held, Action, Settings, View, null> = {
-  // Every seat is 3D: the glasses, the TV's helicopter, and a chase camera on each phone.
   sceneSeat: () => true,
-  LobbyView: props => <XrLobbyView {...props} title="Tiny Town Tantrum" prefer="ar" phones="Phones drive the townsfolk’s little cars."/>,
+  LobbyView: props => <XrLobbyView {...props} title="Tiny Town Tantrum" prefer="ar"
+    phones={props.settings.extraCharge ? 'Expert drivers · Drive batteries to the center. Each zap needs 20% more charge, rounded up.' :
+      'Drive a battery from a yellow shop to the center ray. Three zaps beat the giant!'}
+    note={<p className="pxr-lobby-note">The giant needs clear space for small hand motions. One device runs the glasses. Everyone else joins on a phone.</p>}/>,
   SceneView: props => <Suspense fallback={null}><Town {...props}/></Suspense>,
-  // The TV's overlay lives inside the scene's mirror frame, so it lines up with the canvas.
+  // The TV overlay lives inside the mirror frame, so it lines up with the inset.
   DisplayView: () => null,
   ControllerView: Phone,
   SettingsView: ({ settings, onChange, disabled }) => <div className="ttt-settings">
-    <label>A turn as the giant <select value={settings.seconds ?? 90} disabled={disabled} onChange={event => onChange({ ...settings, seconds: Number(event.target.value) as Settings['seconds'] })}><option value={60}>60 seconds</option><option value={90}>90 seconds</option><option value={120}>2 minutes</option></select></label>
-    <label>Turns with the glasses <select value={settings.laps ?? 1} disabled={disabled} onChange={event => onChange({ ...settings, laps: Number(event.target.value) as Settings['laps'] })}><option value={1}>Once each</option><option value={2}>Twice each</option></select></label>
-    <ToggleRow label="Computer drivers fill a small town" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
+    <label>Time per turn<select value={settings.seconds ?? 60} disabled={disabled} onChange={event => onChange({ ...settings, seconds: Number(event.target.value) as Settings['seconds'] })}>
+      {[45, 60, 90, 120].map(n => <option value={n} key={n}>{n} seconds</option>)}</select></label>
+    <label>Pass the glasses<select value={settings.format ?? 'tour'} disabled={disabled} onChange={event => onChange({ ...settings, format: event.target.value as Settings['format'] })}>
+      <option value="sprint">Sprint · 1 turn</option><option value="tour">Tour · 3 turns (2 for a pair)</option><option value="relay">Relay · 6 turns</option></select></label>
+    <label>District<select value={settings.district ?? 'mix'} disabled={disabled} onChange={event => onChange({ ...settings, district: event.target.value === 'mix' ? 'mix' : Number(event.target.value) as Settings['district'] })}>
+      <option value="mix">Rotate each turn</option>{DISTRICTS.map((d, index) => <option key={d.name} value={index}>{d.name} · {d.icon}</option>)}</select></label>
+    <ToggleRow label="Fill up to four cars with bots" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
+    <ToggleRow label="Expert drivers" checked={settings.extraCharge ?? false} disabled={disabled} onChange={extraCharge => onChange({ ...settings, extraCharge })}/>
+    <p className="ttt-hint">Expert drivers need 20% more charge per zap, rounded up. Solo always has four bots.</p>
   </div>,
-  InstructionsView: ({ role }) => role === 'display'
-    ? <><h2>A giant is having a tantrum over a toy town.</h2><p>One of you wears the glasses: the town floats in front of you and your bare hands are the weapons. Slam a flat hand, swat sideways, pinch a car and throw it. Everyone else drives: fetch batteries from the yellow shops and charge the Tickle Ray. Three zaps and the town wins the turn.</p></>
-    : <><h2>Drive for your life.</h2><p>Steer with the stick, the way the camera faces. Load a battery at a yellow shop and bring it to the ray in the middle. Watch for shadows. When it is your turn, put on the glasses and clear a space first.</p></>,
-  ResultsView: ({ outcome, publicView, playerId }) => {
-    const names = new Map(publicView.roster.map(seat => [seat.id, seat])), bots = standings(publicView).filter(row => row.bot);
-    return <div className="ttt-results"><p className="kp-eyebrow">Tiny Town Tantrum</p><h1>{outcome.rows.length === 1 ? `${outcome.rows[0].score} points!` : outcome.winners.length === 1 ? `${names.get(outcome.winners[0])?.name ?? 'Someone'} wins!` : 'A shared win!'}</h1>
-      <ol className="ttt-gains">{outcome.rows.map(row => <li key={row.playerId} data-me={row.playerId === playerId} data-win={outcome.winners.includes(row.playerId)}><b style={{ background: names.get(row.playerId)?.color }}/><span>{names.get(row.playerId)?.name ?? 'Player'}</span><strong>{row.score}</strong></li>)}</ol>
-      {!!bots.length && <p className="ttt-hint">Computer drivers: {bots.map(row => `${row.name} ${row.score}`).join(' · ')}</p>}</div>;
+  InstructionsView: ({ role }) => <>
+    <h2>{role === 'display' ? 'Three zaps to save Tiny Town' : 'Race the giant'}</h2>
+    <p><b>Drivers</b> steer or hold Route. Pick up a battery at a yellow shop and bring it to the center for 20 points. A star gives 30 points and double charge. Shield when you see a shadow. Boost to escape. If caught, tap Wriggle.</p>
+    <p><b>The giant</b> stays still with space to move both hands in open air. Pat cars flat, swat them aside or pinch to lift one. Aim and pinch high to pat from afar. Chain three hits or recover from a zap for a bigger pat. Each pat earns up to 8 points. Avoid touching the ray.</p>
+    <p>Three zaps win it for the town. Run out the clock to win as the giant. The winning side gets 40 bonus points. Highest total wins.</p>
+  </>,
+  ResultsView: ({ publicView, playerId }) => {
+    const rows = standings(publicView), self = rows.find(row => row.id === playerId);
+    return <div className="ttt-results"><p className="kp-eyebrow">Tiny Town Tantrum · Final standings</p>
+      <ResultTitle rows={rows}/>{self && <strong>You placed #{self.rank} · {self.score} points</strong>}
+      <Scores rows={rows} playerId={playerId}/></div>;
   },
   prepare(ctx) { setAssetBase(ctx.assetBase); }, dispose() {},
 };

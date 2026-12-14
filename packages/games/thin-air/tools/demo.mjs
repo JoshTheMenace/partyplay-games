@@ -21,7 +21,7 @@ import { createRequire } from 'node:module';
 import { DOWN, ahead, draw, nod, pinch, targets } from './drive.mjs';
 import { SOLIDS } from './shapes.mjs';
 
-const OUT = 'output/xr-prototypes/thin-air', WORD = 'parachute';
+const OUT = process.env.XR_OUT ?? 'output/xr-prototypes/thin-air', WORD = 'parachute';
 /** A seat that is only a socket: it joins, says Ready and stays. */
 function pocket(base, code, name) {
   const { WebSocket } = createRequire(import.meta.url)('ws'), socket = new WebSocket(`${base.replace(/^http/, 'ws')}/ws`), send = (type, payload = {}) => { if (socket.readyState === 1) socket.send(JSON.stringify({ v: '1.0', type, ...payload })); };
@@ -116,7 +116,14 @@ export default {
     await nod(headset, -.14, wait); await seconds(.5);
     await pen(0, 2); await say(sam, 'an umbrella');
     await pen(2, 4); still('drawing', -15);
-    caption('Sam and Bo race to type what it is. Wrong guesses go up on the TV, and in front of the artist.');
+    caption('Sam turns the drawing on his phone to see it from the side. Nobody else’s view moves.');
+    const paper = await ctx.rect(sam.page, { selector: '.ta-paper canvas' });
+    if (!paper) throw Error('The live sketch is missing.');
+    await sam.page.mouse.move(paper.x, paper.y); await sam.page.mouse.down();
+    for (let i = 1; i <= fps; i++) { await sam.page.mouse.move(paper.x + paper.width * .28 * i / fps, paper.y); await tick(); }
+    await sam.page.mouse.up(); await seconds(1); still('turn-the-sketch');
+    await ctx.tap(sam.page, { selector: '.ta-reset' }); await seconds(1);
+    caption('Sam and Bo race to type their guesses. Wrong answers appear on the TV and in front of the artist.');
     await say(bo, 'a lampshade'); await pen(4, 6); await say(sam, 'jellyfish');
     await pen(6, 8); still('guesses', 20);
     caption('A near miss is told it is close, without giving the word away.');
@@ -137,7 +144,7 @@ export default {
     for (const [phone, pick] of [[sam, '“a lampshade”'], [bo, '“an umbrella”']]) { await seconds(.9); if (await ctx.rect(phone.page, pick)) await ctx.tap(phone.page, pick); }
     await phase(value => value.phase === 'finale', 15); quiet.push([from, recorded]);
 
-    caption('At the end of the evening the best drawings are drawn again, line by line…');
+    caption('Replay the best sketches. Drag to turn any drawing and save it from your favourite angle.');
     await until(() => has(tv, '.ta-caption'), 10); await seconds(5.2); still('gallery', -30);
     await until(() => has(tv, '.ta-awards'), 10); caption('…then awards for the people in the room…');
     await until(() => has(tv, '.ta-finale'), 20); caption('…and the final scores. Play again deals a new evening.');

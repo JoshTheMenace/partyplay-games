@@ -2,15 +2,16 @@
  * The three.js houses, shared by the glasses, the TV and the phones' cameras. Each house is built once, the first time a
  * turn is played in it, and kept: what stands still (`build.ts`, `dressing.ts`) and its machines. Everything else that moves
  * (gremlins, cogs, traps, the wearer) is one set of instanced models that goes wherever the turn is. Nothing here decides
- * anything: it is a picture of server state. Budget: about forty-five draw calls and forty thousand triangles in view.
+ * anything: it is a picture of server state. Target per eye is under sixty calls and a hundred thousand triangles.
  */
 import { AmbientLight, Color, DynamicDrawUsage, Group, InstancedMesh, Mesh, Object3D, Vector3, type BufferGeometry, type Material } from 'three';
 import type { ResourceScope } from '../../../party-runtime/src/index';
 import { XR_LAYERS } from '../../../party-xr/src/client';
 import * as actors from './actors';
 import { KINDS, Mesher, buildCutaway, buildShell, houseMaterials, rgb } from './build';
-import { BOILER, CLOCK, Kit, ORRERY, dress, haloCount } from './dressing';
+import { BOILER, CLOCK, Kit, ORRERY, dress, glassRoof, haloCount } from './dressing';
 import { Glow, Sprites, glowMaterial, type FxUniforms } from './fx';
+import { gardenGlass } from './garden';
 import { crawlAt, wallSpot, type House, type P3 } from './house';
 import { HOUSES, houseOf } from './houses/index';
 import { TUNING, type BooKind, type View } from './model';
@@ -33,7 +34,7 @@ export type Who = {
   /** The wearer's head and heading, or null before any pose has arrived. */
   head: Vector3 | null; yaw: number;
   /** Where the glove rests and which way it points; null hides it. */
-  hand: Vector3 | null; aim: Vector3 | null;
+  hand: Vector3 | null; aim: Vector3 | null; leftGlove?: boolean;
   /** The hand the lantern hangs from, when it is tracked. */
   lamp: Vector3 | null;
   /** The hop spot being aimed at, or -1. */
@@ -73,11 +74,31 @@ export function createWorld(scope: ResourceScope) {
     const outside = new Mesher(house); buildCutaway(outside, house);
     const cutaway = new Mesh(scope.own(outside.geometry('plain')!), materials.plain); cutaway.layers.set(XR_LAYERS.outside); set.add(cutaway);
     const made = (draw: (k: Kit) => void) => solid(kit(draw, house), set), pin = (model: Object3D, x: number, y: number, z: number) => hinge(model, x, y, z, set);
+    if (house.id === 'moonwick') {
+      set.add(gardenGlass(scope, house));
+      const roof = made(k => glassRoof(k, house));
+      roof.traverse(item => { item.layers.set(XR_LAYERS.wearer); item.layers.enable(XR_LAYERS.backdrop); });
+    }
     const out = house.portals[house.greatDoor].a, outYaw = Math.atan2(out.nx, out.nz), porch = house.doors[house.greatDoor].a;
     const leaves = [-1, 1].map(side => pin(made(k => actors.doorLeaf(k.at(porch, out.x, out.z, outYaw), side)), out.x + Math.cos(outYaw) * side * 1.15, house.room[porch].y, out.z - Math.sin(outYaw) * side * 1.15));
     // Each machine is drawn in place by its kind, and moved between the positions that shut its way and the ones that open it.
     const movers = house.machines.map((machine, at): (from: number, to: number, p: number) => void => {
       const gate = machine.door !== undefined ? house.doors[machine.door].gate : house.edges.find(edge => edge.gate?.m === at)?.gate, shut = (state: number) => gate?.shut.includes(state) ? 1 : 0, mix = (from: number, to: number, p: number) => shut(from) + (shut(to) - shut(from)) * p;
+      if (machine.kind === 'iris') {
+        const gates = house.doors.flatMap((door, index) => {
+          if (door.gate?.m !== at) return [];
+          const { nx, nz } = house.portals[index].a, yaw = Math.atan2(nx, nz), blocked = door.gate.shut;
+          const parts = [-1, 1].map(side => made(k => actors.petal(k.at(door.a, door.at[0], door.at[1], yaw), side, door.w, door.h)));
+          return [(from: number, to: number, p: number) => {
+            const gap = (blocked.includes(from) ? 0 : 1 - p) + (blocked.includes(to) ? 0 : p);
+            parts.forEach((part, i) => {
+              const slide = (i ? 1 : -1) * gap * door.w * .51;
+              part.position.set(nz * slide, 0, -nx * slide);
+            });
+          }];
+        });
+        return (from, to, p) => { for (const move of gates) move(from, to, p); };
+      }
       if (machine.kind === 'swing') {
         const side = house.portals[machine.door!].a, room = house.doors[machine.door!].a, yaw = Math.atan2(side.nx, side.nz), hand = -Math.sin(yaw) < 0 ? 1 : -1;
         const pivot = pin(made(k => actors.bookcase(k.at(room, side.x, side.z, yaw))), side.x + Math.cos(yaw) * hand * .81, house.room[room].y, side.z - Math.sin(yaw) * hand * .81);
@@ -133,6 +154,16 @@ export function createWorld(scope: ResourceScope) {
       for (let mote = 0; mote < 4; mote++) { const p = (time * .1 + mote / 4) % 1; spark(9.4 + (mote * 29 % 10) / 10, -2.4 + p * 2.6, 1.5 + (mote * 41 % 26) / 10, .1, S_PURPLE, Math.sin(p * Math.PI) * .7); }
       for (let mote = 0; mote < 8; mote++) { const p = (time * .05 + mote / 8) % 1; spark(16.6 + (mote * 37 % 38) / 10 + Math.sin(time * .4 + mote) * .2, 4.4 - p * 3, 7.4 + (mote * 53 % 42) / 10, .05, S_DUST, Math.sin(p * Math.PI) * .5); }
     };
+    if (house.id === 'moonwick') idle = (time, spark) => {
+      for (let i = 0; i < 18; i++) {
+        const a = i * 2.41 + time * .48, pulse = .5 + Math.sin(i + time * 1.6) * .38;
+        spark((i < 9 ? 4 : 20) + Math.cos(a) * 2, 1.18 + Math.sin(a * 2.5) * .7, 12 + Math.sin(a) * 1.7, .11, i < 9 ? S_STAR : S_PURPLE, pulse);
+      }
+      for (let i = 0; i < 7; i++) {
+        const t = (time * .17 + i / 7) % 1;
+        spark(12 + .5 * Math.sin(i * 5 + t * 3), -1 + t * 4, 1.5 + i * .81, .1 + .55 * t, S_CYAN, Math.sin(Math.PI * t) * .28);
+      }
+    };
     return { house, group: set, triangles: mesher.triangles, leaves, out, outYaw, move, idle };
   }
   const stages = new Map<number, Stage>();
@@ -148,7 +179,7 @@ export function createWorld(scope: ResourceScope) {
   const goos = flock(actors.goo, 26), crates = flock(actors.crate, 9), lumps = flock(actors.lump, 9), webs = flock(actors.web, 9), bugs = flock(actors.bug, 9);
   const puppet = solid(kit(actors.puppet)), ghost = solid(kit(actors.ghost)), spider = solid(kit(actors.spider)), glove = solid(kit(actors.glove)), spring = solid(kit(actors.spring)), lantern = solid(kit(actors.lantern));
   // The wearer, for everyone who is not behind their eyes: the TV's cutaway and the phones' cameras.
-  const figure = [solid(kit(actors.wearerHead)), solid(kit(actors.wearerBody))]; for (const part of figure) part.traverse(item => item.layers.set(XR_LAYERS.outside)); glove.scale.setScalar(.75);
+  const figure = [solid(kit(actors.wearerHead)), solid(kit(actors.wearerBody))]; for (const part of figure) part.traverse(item => item.layers.set(XR_LAYERS.outside));
   glove.rotation.order = spring.rotation.order = 'XYZ';
   const sprites = new Sprites(scope, SPRITES, fx), beacons = new Sprites(scope, 12, fx); beacons.mesh.layers.set(XR_LAYERS.outside); group.add(sprites.mesh, beacons.mesh);
 
@@ -173,9 +204,10 @@ export function createWorld(scope: ResourceScope) {
     if (head) {
       figure[1].scale.y = Math.max(.5, Math.min(1.25, (head.y - NODES[view.wearer.node].y) / 1.6));
       if (who.lamp) lamp.copy(who.lamp); else lamp.set(-.3, -.32, -.5).applyAxisAngle(UP, who.yaw).add(head);
-      shared.lantern.value.set(lamp.x, lamp.y - .2, lamp.z); lantern.visible = true; lantern.position.copy(lamp); lantern.rotation.z = Math.sin(time * 2.1) * .06; spark(lamp.x, lamp.y - .21, lamp.z, .5, S_LAMP, .5, .2);
+      shared.lantern.value.set(lamp.x, lamp.y - .2, lamp.z); lantern.visible = true; lantern.position.copy(lamp); lantern.rotation.z = Math.sin(time * 2.1) * .06; spark(lamp.x, lamp.y - .21, lamp.z, .41, S_LAMP, .23, .2);
     } else { shared.lantern.value.set(0, -80, 0); lantern.visible = false; }
-    lamplit = !!head; reveal = who.reveal;
+    // Reveal the practice fake from either landing spot, regardless of lantern tuning or hand position.
+    lamplit = !!head; reveal = who.reveal || view.lesson?.step === 2;
 
     // Machines move over `machineMs` from the moment the server says they did; the Great Door opens once.
     stage.move(view, now);
@@ -194,7 +226,7 @@ export function createWorld(scope: ResourceScope) {
     cogs.commit(n); fakes.commit(fakeCount);
 
     // Wisps: where the wearer may blink to. Before the clock starts, only round the room they stand in; with every cog in hand, the way out is gold.
-    const sticky = now < view.wearer.gooUntil, phase = view.turn.phase, learning = phase === 'ready' && !!view.lesson && view.lesson.step < 3, key = phase === 'live' || learning ? `${house.index}/${phase}/${view.wearer.node}/${machines.join('')}/${sticky}/${view.awake}/${view.tuning.reach}` : '';
+    const sticky = now < view.wearer.gooUntil, phase = view.turn.phase, learning = phase === 'ready' && view.lesson?.step === 0, key = phase === 'live' || learning ? `${house.index}/${phase}/${view.wearer.node}/${machines.join('')}/${sticky}/${view.awake}/${view.tuning.reach}` : '';
     if (key !== reachKey) {
       reachKey = key; reach = key ? house.hops(view.wearer.node, machines, sticky ? 1 : 2, view.tuning.reach) : [];
       // The lesson stays in the room it starts in; with the lesson done there is nothing to blink to until the clock starts.
@@ -259,7 +291,8 @@ export function createWorld(scope: ResourceScope) {
         // Never back into the wall it came out of.
         const clear = Math.max(0, Math.min(reachOut, .42) - (dx * vent.nx + dz * vent.nz) * reachOut);
         dummy.position.set(vent.x + dx * reachOut + vent.nx * clear, vent.y - (dazed ? .14 : 0) + (peek ? Math.sin(time * 7 + order) * .02 : 0) - drop, vent.z + dz * reachOut + vent.nz * clear);
-        dummy.rotation.set(dazed ? .5 : thief ? .7 : lunge * -.2, Math.atan2(dx, dz), dazed ? Math.sin(time * 3 + order) * .5 : peek ? Math.sin(time * 6 + order) * .15 : pounce > .12 ? Math.sin(pounce * 30) * .12 * lunge : 0); dummy.scale.setScalar(1 + lunge * .9);
+        dummy.rotation.set(dazed ? .5 : thief ? .7 : lunge * -.2, Math.atan2(dx, dz), dazed ? Math.sin(time * 3 + order) * .5 : peek ? Math.sin(time * 6 + order) * .15 : pounce > .12 ? Math.sin(pounce * 30) * .12 * lunge : 0); const grow = 1 + lunge * .9, squash = dazed ? .25 : .055 * Math.sin(time * 5 + order) - .17 * Math.sin(lunge * Math.PI);
+        dummy.scale.set(grow * (1 + squash * .5), grow * (1 - squash), grow);
         if (dazed || peek || pounce >= 0) flapWant[gremlin.vent] = 1;
         else {
           if (rattle) { flapWant[gremlin.vent] = .3 + Math.sin(time * 46) * .25; spark(vent.x + vent.nx * .2, vent.y, vent.z + vent.nz * .2, .5 + Math.sin(time * 40) * .2, colour.rgb, .5); }
@@ -304,12 +337,15 @@ export function createWorld(scope: ResourceScope) {
     // The glove: at rest in the hand, or out on its spring and back.
     const bonk = view.bonk, punch = bonk ? now - bonk.at : Infinity;
     if (who.hand && who.aim) {
-      glove.visible = true;
-      if (bonk && punch < 460) {
+      glove.visible = true; glove.scale.setScalar(.57);
+      if (bonk && punch >= 0 && punch < 460) {
         const p = punch / 460, far = p < .3 ? ease(p / .3) : 1 - ease((p - .3) / .7);
+        glove.scale.setScalar(.57 + .39 * far);
         target.set(bonk.x, bonk.y, bonk.z); glove.position.lerpVectors(who.hand, target, far * .92); glove.lookAt(target);
         spring.visible = true; spring.position.copy(who.hand); spring.lookAt(glove.position); spring.scale.set(1, 1, Math.max(.05, who.hand.distanceTo(glove.position)));
       } else { glove.position.copy(who.hand); glove.lookAt(target.copy(who.hand).add(who.aim)); spring.visible = false; }
+      if (who.leftGlove) glove.scale.x *= -1;
+      glove.rotateZ((who.leftGlove ? -1 : 1) * (.24 + Math.sin(time * 2.45) * .055 + (punch < 460 ? Math.sin(punch / 460 * Math.PI) * .54 : 0)));
     } else glove.visible = spring.visible = false;
     if (bonk && bonk.hit !== 'nothing' && punch > 130 && punch < 560) {
       const p = (punch - 130) / 430; spark(bonk.x, bonk.y, bonk.z, 1.2 * (1 - p), S_FLASH, .7 * (1 - p));

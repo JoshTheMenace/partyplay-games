@@ -1,155 +1,216 @@
-/**
- * The demo, and the whole loop in a real room on the stepped clock. A scenario for packages/party-xr/tools/record-demo.mjs:
- *
- *   npm run build:isolated -- <run>
- *   PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules nice -n 10 node --import tsx packages/party-xr/tools/record-demo.mjs \
- *     --build <run> --scenario packages/games/somethings-off/tools/demo.mjs --port 4452 --max-seconds 125 --keep-frames \
- *     --out output/xr-prototypes/somethings-off/raw.mp4
- *   node packages/games/somethings-off/tools/compose.mjs --phone-every 2      # raw.mp4.frames + captions.json -> demo.mp4
- *
- * The room: the stand-in glasses, Sam's and Bo's phones (on screen) and a third person, Mira, who has no screen at all
- * (a socket: the phone stays in a pocket). The scenario passes turns until Mira wears the glasses, so both phones on screen
- * are meddling. The hunt is set to 30 seconds and the TV to "always shows who changed what" through the host's real
- * settings sheet: a stand-in is not a VR headset, and that is what a TV does in VR, where the wearer cannot see it.
- *
- * Recorded: Mira's ready card, the whole turn (study, dark, hunt, reveal) and what follows it. Sam flips a thing and Bo
- * repaints one through their phones' real 3D views; a computer meddler makes the third change. In the hunt Bo rattles an
- * innocent thing as bait and the wearer falls for it, finds Sam's change by pointing and pinching, and stares straight at
- * Bo's without accusing it. Not recorded but still played on the same stepped clock, and checked: every other turn passed,
- * the final scores, the platform's results, Play again and a second round reaching its first turn (SO_TAIL=0 skips that;
- * SO_TRIAL=1 records a few seconds only). Every time it looks, the script also checks that the glasses' page was never
- * sent the secret. What happened is written to demo-report.json beside the video.
- */
+/** A full detective turn on the shared stepped recorder. Sam and Bo's phones are pages.
+ * Mira has the glasses so her pocket phone is a socket. The real lobby, buttons, ray,
+ * private receipts, final scores and platform replay are used throughout. */
+import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { KIND, KINDS, PER_BAY, THINGS, deed, lookName, whyNot } from '../src/model.ts';
-import { Puppet, Wearer, bearing, press, sent, tapSlot } from './drive.mjs';
+import { KINDS, PER_BAY, THINGS, deed, lookName, whyNot } from '../src/model.ts';
+import { Puppet, Wearer, bearing, forecast, press, sent, tapKind, tapSlot } from './drive.mjs';
 
-const OUT = 'output/xr-prototypes/somethings-off', TRIAL = Number(process.env.SO_TRIAL ?? 0), TAIL = process.env.SO_TAIL !== '0';
-let mira = null;
-const report = { steps: [], errors: [] }, note = (step, detail = {}) => { report.steps.push({ step, ...detail }); console.log(new Date().toISOString().slice(11, 19), step, JSON.stringify(detail)); };
-const save = captions => { mkdirSync(OUT, { recursive: true }); if (captions) writeFileSync(`${OUT}/captions.json`, JSON.stringify(captions, null, 1)); writeFileSync(`${OUT}/demo-report.json`, JSON.stringify(report, null, 2)); };
-const readyUp = page => page.getByRole('button', { name: /Ready$/ }).first().click({ timeout: 8000 }).catch(() => {});
+const OUT = process.env.XR_OUT ?? 'output/astra-xr/somethings-off';
+const trial = process.env.SO_TRIAL === '1', tail = process.env.SO_TAIL !== '0';
+let mira;
+const report = { steps: [], errors: [] };
+const note = (step, detail = {}) => { report.steps.push({ step, ...detail }); console.log(step, JSON.stringify(detail)); };
+const save = captions => {
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(`${OUT}/captions.json`, JSON.stringify(captions, null, 1));
+  writeFileSync(`${OUT}/demo-report.json`, JSON.stringify(report, null, 2));
+};
+const ready = page => page.getByRole('button', { name: /Ready$/ }).first().click({ timeout: 8000 });
+const bay = index => [4, 3, 5, 1, 0, 2, 7, 6, 8].map(slot => index * PER_BAY + slot);
+const choose = (secret, slots, kind) => slots.find(slot =>
+  !secret.changes.some(change => change.a === slot || change.b === slot) && !whyNot(kind, secret.base[slot]));
 
 export default {
-  game: 'somethings-off', title: 'Something’s Off', phones: ['Sam', 'Bo'], headsetViewport: { width: 960, height: 540 }, phoneEvery: 2,
-  subtitle: 'XR prototype · scripted demo · stand-in headset',
-  /** Real time, in the lobby: the host's settings sheet, then Mira joins without a screen. */
+  game: 'somethings-off', title: 'Something’s Off', phones: ['Sam', 'Bo'],
+  headsetViewport: { width: 960, height: 540 }, phoneEvery: 2,
+  subtitle: 'One detective in a stand-in headset · Everyone else meddles on phones',
   async lobby({ tv, headset, phones, click, base, code }) {
-    await click(tv, 'Settings'); await click(tv, 'Game rules'); await tv.getByLabel('The hunt lasts').selectOption('30'); await tv.getByLabel('This TV shows who changed what').selectOption('all'); await click(tv, 'Apply settings');
-    // New rules ask everyone to say ready again.
-    await tv.locator('.pxr-lobby').waitFor(); await readyUp(headset); for (const phone of phones) await readyUp(phone.page);
-    mira = await new Puppet(base, code, 'Mira').joined; mira.ready(); note('lobby', { code, people: ['Sam', 'Bo', 'Mira'], hunt: 30, tv: 'all' });
+    await click(tv, 'Settings'); await click(tv, 'Game rules');
+    await tv.getByLabel('The hunt lasts').selectOption('30');
+    await tv.getByLabel('Exhibition').selectOption('3');
+    await click(tv, 'Apply settings');
+    await tv.locator('.pxr-lobby').waitFor();
+    await ready(headset);
+    for (const phone of phones) await ready(phone.page);
+    mira = await new Puppet(base, code, 'Mira').joined;
+    mira.ready(); note('lobby', { code, people: ['Sam', 'Bo', 'Mira'], hunt: 30 });
   },
   async play(ctx) {
-    const { tv, headset, phones, fps } = ctx, [sam, bo] = phones, captions = [], cues = [];
-    let recorded = 0, recording = false, clock = 0;
+    const { tv, headset, phones, fps } = ctx, [sam, bo] = phones, captions = [];
+    let recorded = 0, recording = false, frame = 0;
     const record = on => { recording = on; ctx.record(on); };
-    /** One video frame. Cues (a phone's tap, a caption) fire when their moment on the scenario's clock has come. */
-    const step = async (count = 1) => { for (let i = 0; i < count; i++) { await ctx.frame(); clock += 1 / fps; if (recording) recorded++; while (cues.length && clock >= cues[0].at) await cues.shift().run(); } };
-    const seconds = s => step(Math.round(s * fps)), at = (delay, run) => { cues.push({ at: clock + delay, run }); cues.sort((a, b) => a.at - b.at); };
-    const until = async (test, what, max = 60) => { for (let i = 0; i < max * fps; i++) { const value = await test(); if (value) return value; await step(); } throw new Error(`Ran out of time waiting for ${what}.`); };
-    const caption = text => { captions.push({ frame: recorded, text }); note('caption', { at: (recorded / fps).toFixed(1), text }); };
-    const view = async () => (await sent(tv))?.view ?? null, results = () => tv.locator('.kp-round-results').count();
-    const phase = (wanted, max) => until(async () => { const seen = await view(); return seen && wanted.includes(seen.phase) ? seen : null; }, `phase ${wanted}`, max);
-    const stage = (wanted, max) => until(async () => { const seen = await view(); return seen && (seen.phase !== 'live' || seen.stage === wanted) ? seen : null; }, `the ${wanted}`, max);
-    const wearer = new Wearer(headset, () => step()), nameOf = (seen, id) => seen.roster.find(seat => seat.id === id)?.name ?? '?';
-    /** The rule the game stands on, checked every time the script looks: the glasses' page is never sent the secret. */
-    const secrets = async label => { const told = { glasses: !!(await sent(headset))?.secret, tv: !!(await sent(tv))?.secret, sam: !!(await sent(sam.page))?.secret, bo: !!(await sent(bo.page))?.secret }; note(`secrets: ${label}`, told); if (told.glasses) report.errors.push(`${label}: the glasses were sent the secret`); return told; };
-    /** Whoever has the glasses passes: from their own phone, or over Mira's socket. */
-    const pass = async seen => { const name = nameOf(seen, seen.wearer), phone = phones.find(item => item.name === name);
-      if (phone) { await until(() => ctx.rect(phone.page, 'Skip my turn'), `${name}’s Skip button`, 20); await ctx.tap(phone.page, 'Skip my turn'); } else mira.act({ kind: 'skip', turn: seen.turn });
-      await until(async () => { const next = await view(); return !next || next.turn !== seen.turn || next.phase === 'finale'; }, 'the turn to pass', 20); note('passed', { name, turn: seen.turn }); };
-    /**
-     * A phone picks: tap a thing in its 3D view, tap what to do, then back out to the whole cabinet. Three moments on the
-     * clock, so the wearer keeps moving meanwhile. The thing is chosen from what the phone was sent, when it taps.
-     */
-    const bay = index => Array.from({ length: PER_BAY }, (_, i) => index * PER_BAY + i), mid = slot => slot % PER_BAY >= 3 && slot % PER_BAY < 6;
-    const choose = (secret, slots, kind) => [...slots.filter(mid), ...slots].find(slot => !secret.changes.some(change => change.a === slot || change.b === slot) && !whyNot(kind, secret.now[slot]) && !THINGS[secret.now[slot][0]].silly);
-    const meddle = (delay, phone, slots, kind) => {
-      at(delay, async () => { const secret = (await sent(phone.page)).secret, slot = choose(secret, slots, kind); note('tapped', { name: phone.name, slot, thing: lookName(secret.now[slot]) }); await tapSlot(phone.page, slot); });
-      at(delay + 1.6, async () => note('chose', { name: phone.name, kind, pressed: await press(phone.page, KIND[kind].label) }));
-      at(delay + 3, () => press(phone.page, '‹'));
+    const f = s => Math.max(0, Math.round(s * fps));
+    const step = async (count = 1) => {
+      if (count < 1) return;
+      await ctx.frame(count);
+      frame += count;
+      if (recording) recorded += count;
     };
-
+    const seconds = s => step(f(s)), until = async (test, what, max = 10) => {
+      for (let i = 0; i < max * fps; i++) {
+        const value = await test();
+        if (value) return value;
+        await step();
+      }
+      throw Error(`Timed out waiting for ${what}`);
+    };
+    const caption = text => { captions.push({ frame: recorded, text }); note('caption', { at: (recorded / fps).toFixed(1), text }); };
+    const view = async () => (await sent(tv))?.view;
+    const wait = (test, what, max) => until(async () => { const seen = await view(); return seen && test(seen) ? seen : null; }, what, max);
+    const stage = name => wait(seen => seen.phase === 'live' && seen.stage === name, name, 40);
+    const wearer = new Wearer(headset, step);
+    const secrets = async label => {
+      const [display, glasses, a, b] = await Promise.all([tv, headset, sam.page, bo.page].map(sent));
+      assert.equal(glasses?.secret, null); assert.equal(display?.secret, null); assert.equal(mira.secret, null);
+      assert.equal(!!a?.secret, label !== 'ready'); assert.equal(!!b?.secret, label !== 'ready');
+      note(`private projections checked · ${label}`);
+    };
+    const pass = async seen => {
+      const name = seen.roster.find(seat => seat.id === seen.wearer)?.name, phone = phones.find(item => item.name === name);
+      assert(phone, 'Only Sam and Bo pass');
+      await until(() => press(phone.page, 'Skip my turn'), 'Skip');
+      note('passed', { name, turn: seen.turn });
+      return wait(next => next.turn !== seen.turn || next.phase === 'finale', 'next wearer');
+    };
+    const meddle = async (phone, index, kind) => {
+      const { secret } = await sent(phone.page), slot = choose(secret, bay(index), kind);
+      await tapSlot(phone.page, slot); await seconds(1.54);
+      assert(await tapKind(phone.page, kind), `${phone.name} could not choose ${kind}`);
+      await until(async () => (await sent(phone.page))?.secret?.pick?.a === slot, 'accepted trick');
+      note('picked', { player: phone.name, kind, slot, object: lookName(secret.base[slot]) });
+      return slot;
+    };
+    const point = async (slot, pause = .45) => {
+      assert(await wearer.pointAt(slot, f(.73)), `Aim missed ${slot}`);
+      await seconds(pause); await wearer.pinch(); await wearer.rest();
+    };
     try {
       record(false);
-      await ctx.tap(tv, 'Start game'); let seen = await phase(['handoff', 'ready'], 240); note('round started', { turns: seen.turns });
-      // Pass the glasses along until Mira has them: Sam and Bo both meddle in what is recorded.
-      for (let passes = 0; seen.wearer !== mira.id; passes++) { if (passes > 3) throw new Error('Mira never got the glasses.'); await pass(seen); seen = await phase(['handoff', 'ready'], 30); }
-      await wearer.look(0, 0, 2); seen = await phase(['ready'], 30); await until(() => headset.evaluate(() => !!window.__soWearer?.start()), 'the Start button in the glasses', 20);
-      const idOf = name => seen.roster.find(seat => seat.name === name).id, samId = idOf('Sam'), boId = idOf('Bo');
-      note('Mira has the glasses', { turn: seen.turn, of: seen.turns, meddlers: seen.saboteurs }); await secrets('ready'); await seconds(1);
+      await ctx.tap(tv, 'Start game');
+      let seen = await wait(v => ['ready', 'handoff'].includes(v.phase), 'round start', 240);
+      for (let i = 0; seen.wearer !== mira.id; i++) {
+        assert(i < 2, 'Mira never wore the glasses');
+        seen = await pass(seen);
+      }
+      await wearer.look(0, 0, 2);
+      await wait(v => v.phase === 'ready', 'ready');
+      await until(() => headset.evaluate(() => !!window.__soWearer?.start()), 'in-world start');
+      await seconds(.65); await secrets('ready');
 
-      // ---- Recorded from here.
       record(true);
-      caption('One player wears the XR glasses. A cabinet of 27 curiosities stands around them, behind blinds.');
-      await seconds(TRIAL ? 1 : 4.5);
-      caption('Pinch to start. They get 20 seconds to memorise it: point at a thing to see its name.');
-      await seconds(1.2); if (!(await wearer.start())) throw new Error('The Start button never came up in the glasses.');
-      await phase(['live'], 20); await until(async () => (await sent(sam.page))?.secret, 'Sam’s phone to be sent the cabinet', 10); note('study', { turn: (await view()).turn });
-      if (TRIAL) { meddle(1.5, sam, bay(1), 'flip'); await wearer.look(.6, -.05, 45); await seconds(4); record(false); save(captions); mira.close(); return; }
-      at(2.2, () => caption('Meanwhile each phone secretly picks one thing and what to do to it. Bold changes are worth 1, subtle ones 3.'));
-      meddle(3, sam, bay(1), 'flip'); meddle(8.6, bo, bay(2), 'paint');
-      at(10.5, () => caption('The phones see the room from above and behind the wearer: their head, their hands, where they are looking.'));
-      // The wearer reads the shelves: left case, a thing or two pointed at, the middle, the right.
-      await wearer.look(.72, .04, 40); await seconds(.8); await wearer.pointAt(1, 16); await seconds(1.2); await wearer.pointAt(7, 16); await seconds(1); await wearer.rest();
-      await wearer.look(.1, .05, 36); await seconds(1); await wearer.pointAt(13, 14); await seconds(1.2); await wearer.rest(); await wearer.look(-.1, -.3, 26); await seconds(.8);
-      await wearer.look(-.72, .02, 40); await seconds(1); await wearer.pointAt(22, 14); await seconds(1); await wearer.rest(); await wearer.look(-.6, -.3, 26); await wearer.look(0, -.05, 40);
-      await secrets('study');
+      caption('Mira is the detective. Sam and Bo will secretly change the exhibits on their phones.');
+      await seconds(trial ? 1 : 4.5);
+      assert(await wearer.start(), 'Start sign missing');
+      await stage('study');
+      await until(async () => (await sent(sam.page))?.secret, 'Sam’s cabinet');
+      const began = frame;
+      caption('Mira has 20 seconds to study three cases. A pinch marks a shelf to count changes later.');
+      await seconds(.32);
+      const flip = await meddle(sam, 1, 'flip');
+      await point(flip);
+      await wait(v => v.seals.length === 1, 'first shelf mark');
+      if (trial) { await seconds(2); return; }
+      await wearer.look(.72, .03, f(1.35));
+      await seconds(.85); await point(7, .65);
+      await wait(v => v.seals.length === 2, 'second shelf mark');
+      caption('A bold trick pays more if it goes unnoticed. Sam has turned something upside down.');
+      await wearer.look(.26, .03, f(1.65)); await wearer.look(0, -.32, f(1.2));
+      await wearer.look(-.75, -.13, f(1.45));
+      // The computer always chooses by 13.5 seconds, so it cannot take Bo’s target mid-tap.
+      await step(began + f(13.65) - frame);
+      caption('Bo goes for a replacement. The TV can follow Mira without giving away the answers.');
+      const prank = await meddle(bo, 2, 'prank');
+      await wearer.pointAt(prank, f(.65)); await seconds(.5);
+      await wearer.rest(); await wearer.look(0, 0, f(1.35)); await secrets('study');
 
-      seen = await stage('dark', 25); note('dark', { locked: seen.locked, of: seen.saboteurs }); cues.length = 0;
-      caption('Lights out. Every change makes its own noise, so the wearer hears what kind of mischief: not where.');
-      at(3.2, () => caption('This TV is in on it, because in VR the wearer cannot see it. With see-through glasses it keeps the secrets.'));
-      await wearer.look(.25, 0, 30); await wearer.look(-.2, .05, 40); await wearer.look(0, 0, 30); await secrets('dark');
+      seen = await stage('dark');
+      assert.equal(seen.locked, 3); assert.equal(seen.scene, null);
+      caption('Shutters down! Listen for each trick. Phones predict how many Mira will catch.');
+      await seconds(.9); assert(await forecast(sam.page, 1)); await seconds(1.25); assert(await forecast(bo.page, 2));
+      await seconds(.8); await secrets('dark');
+      assert.equal((await sent(sam.page)).secret.forecast, 1);
+      assert.equal((await sent(bo.page)).secret.forecast, 2);
 
-      seen = await stage('hunt', 25); const secret = (await sent(bo.page)).secret, made = secret.changes, busy = new Set(made.flatMap(change => [change.a, change.b]));
-      const sams = made.find(change => change.by === samId), bos = made.find(change => change.by === boId), bait = [...bay(0).filter(mid), ...bay(0)].find(slot => !busy.has(slot));
-      note('hunt', { heard: seen.heard.map(kind => KINDS[kind]), changes: made.map(change => `${nameOf(seen, change.by)} ${KINDS[change.kind]} ${change.a}`), bait: THINGS[secret.now[bait][0]].name });
-      caption('Lights on. The wearer hunts: point at what changed, and pinch to accuse it.');
-      // Bo sets bait: an innocent thing rattles, and the wearer falls for it.
-      at(3.6, async () => { await tapSlot(bo.page, bait); caption('The phones stay busy: Bo rattles an innocent thing as bait…'); });
-      at(5.2, async () => note('bait', { rattled: await press(bo.page, 'Bait') }));
-      await wearer.look(-.5, -.05, 40); await wearer.look(-.15, -.25, 34); await wearer.look(.3, .05, 40);
-      await until(async () => (await view()).events.some(event => event.k === 'rattle'), 'the rattle', 6); await seconds(.5);
-      await wearer.pointAt(bait, 20); await seconds(.4); await wearer.pinch(6); await wearer.rest();
-      seen = await until(async () => { const now = await view(); return now.tally.wrong ? now : null; }, 'the wrong accusation', 4); note('wrong', { event: seen.events.at(-1), left: seen.left });
-      caption('…and the wearer falls for it. A wrong guess costs 4 seconds and pays every phone; Bo’s bait pays extra.');
-      await press(bo.page, '‹'); await seconds(3.4);
-      // Sam's change is found.
-      await wearer.look(bearing(sams.a).yaw * .7, -.05, 30); await seconds(.5); const aimed = await wearer.pointAt(sams.a, 18); await seconds(.7); await wearer.pinch(6); await wearer.rest();
-      seen = await until(async () => { const now = await view(); return now.tally.found ? now : null; }, 'the find', 4).catch(() => null); note('found', { aimed, found: seen?.tally.found ?? 0 }); if (!seen) report.errors.push('Pointing and pinching at Sam’s change did not find it.');
-      caption(`Got one! Sam ${deed(KINDS[sams.kind], secret.base[sams.a], secret.now[sams.a], sams.b === undefined ? undefined : secret.base[sams.b])}. Points to the wearer, none to Sam.`);
-      await seconds(3.6);
-      // Bo's change is stared at, and survives.
-      caption('A phone knows when the wearer is looking right at its change. Bo keeps a straight face…');
-      const to = bearing(bos.a); await wearer.look(to.yaw, to.pitch, 34); await seconds(2.4);
-      note('stare', { hot: await bo.page.evaluate(() => document.querySelector('.so-phone')?.dataset.hot ?? null) }); await secrets('hunt');
-      await wearer.look(to.yaw + .25, to.pitch - .2, 24); await wearer.look(.55, -.2, 44); await seconds(1); await wearer.look(.2, .05, 40);
-
-      seen = await phase(['recap'], 30); const items = seen.reveal.items; note('recap', { items: items.map(item => `${nameOf(seen, item.by)} ${KINDS[item.kind]} ${item.found ? 'found' : 'survived'} +${item.pay}`), gains: seen.reveal.gains, wrongs: seen.reveal.wrongs });
-      caption('Time! The cabinet goes back to how it was, then every change happens again: who did it, and whether it got away.');
-      // The wearer turns to each change as it is replayed.
-      await wearer.look(0, -.05, 30); await seconds(2.2 - 30 / fps);
-      for (const [index, item] of items.entries()) { const where = bearing(item.a); if (index && index === items.length - 2) caption('The glasses get the same reveal: what was caught, and what the wearer walked right past.'); await wearer.look(where.yaw * .9, where.pitch * .8, 28); await seconds(3.2 - 28 / fps); }
-      caption('The sums: subtle changes that survive pay the most, and so does a wrong guess you baited.');
-      await wearer.look(0, -.05, 36); seen = await until(async () => { const now = await view(); return now && now.phase !== 'recap' ? now : null; }, 'the reveal to end', 20);
-      caption(seen.phase === 'finale' ? 'Everyone has worn the glasses: final scores, then play again.' : 'Then the glasses pass to the next player, with a new cabinet.');
-      await seconds(4.5); note('after the turn', { phase: seen.phase, turn: seen.turn, scores: seen.scores });
-      record(false); save(captions); note('recording stopped', { seconds: (recorded / fps).toFixed(1) });
-    } catch (error) { report.errors.push(String(error?.stack ?? error)); save(captions); throw error; }
-
-    // ---- Not recorded: the rest of the evening, on the same clock.
-    if (!TAIL) { mira.close(); return; }
-    try {
-      for (let passes = 0; passes < 4; passes++) { const seen = await phase(['handoff', 'ready', 'finale'], 30); if (seen.phase === 'finale') break; await pass(seen); }
-      const finale = await phase(['finale'], 30); note('finale', { scores: finale.scores, names: finale.roster.map(seat => seat.name) });
-      await until(results, 'the platform results', 40); note('results', { text: (await tv.locator('.kp-round-results').innerText()).replace(/\s+/g, ' ').slice(0, 300) });
-      await ctx.tap(tv, 'Play again'); await until(() => tv.locator('.pxr-lobby').count(), 'the lobby again', 30);
-      for (const phone of phones) { await until(() => ctx.rect(phone.page, 'I’m on a phone · Ready'), 'a phone’s Ready button', 20); await ctx.tap(phone.page, 'I’m on a phone · Ready'); }
-      mira.ready(); await until(() => ctx.rect(headset, 'Ready'), 'the glasses’ Ready button', 20); await ctx.tap(headset, 'Ready');
-      await until(() => tv.getByRole('button', { name: 'Start game', exact: true }).isEnabled(), 'Start enabled again', 30); await ctx.tap(tv, 'Start game');
-      const second = await phase(['handoff', 'ready'], 240); note('second round started', { phase: second.phase, turn: second.turn, scores: second.scores });
-    } catch (error) { report.errors.push(String(error?.stack ?? error)); console.error('AFTER THE RECORDING:', error); }
-    finally { for (const [name, page] of [['tv', tv], ['glasses', headset], ['Sam', sam.page], ['Bo', bo.page]]) for (const message of page.errors ?? []) report.errors.push(`${name}: ${message}`); save(null); mira.close(); console.log(report.errors.length ? `DEMO CHECKS FAILED\n${report.errors.join('\n')}` : 'DEMO CHECKS PASSED'); }
+      await stage('hunt'); await seconds(.65);
+      const { secret } = await sent(bo.page), trick = secret.changes.find(change => change.a === flip);
+      const bait = choose(secret, bay(0), 'paint');
+      assert.equal(trick.kind, KINDS.indexOf('flip'));
+      caption('An open hand or a pinch on Scan counts the changed objects still in each case.');
+      assert(await wearer.scan()); await wait(v => v.scan, 'scan');
+      await wearer.look(.42, -.14, f(1.3));
+      await tapSlot(bo.page, bait); await seconds(.84);
+      caption(`Bo rattles the ${THINGS[secret.now[bait][0]].name} as bait. Will Mira fall for it?`);
+      assert(await press(bo.page, 'Bait')); await wait(v => v.events.some(e => e.k === 'rattle' && e.s === bait), 'rattle');
+      await seconds(.7); await point(bait, .65); await wait(v => v.tally.wrong === 1, 'wrong accusation');
+      await seconds(.44); assert.equal((await sent(bo.page)).secret.bait, 3);
+      caption('A miss costs Mira four seconds and a point. Bo earns three points for the decoy.');
+      await wearer.look(.24, -.25, f(1.05)); await seconds(.9);
+      await point(flip, .72);
+      await wait(v => v.found.some(found => found.a === flip), 'Sam caught');
+      caption(`Caught! Sam ${deed('flip', secret.base[flip], secret.now[flip])}. Mira’s marked shelf updates as she catches it.`);
+      await seconds(1.1); await wearer.look(-.48, .04, f(1.18));
+      await tapSlot(bo.page, prank); await seconds(.65);
+      assert(await press(bo.page, 'Dare')); await until(async () => (await sent(bo.page))?.secret.dared, 'dare');
+      caption('Now Bo dares Mira by rattling the replacement itself. A surviving dare earns an extra point.');
+      const target = bearing(prank);
+      await wearer.look(target.yaw, target.pitch, f(.96)); await seconds(2.5);
+      assert.equal(await bo.page.locator('.so-phone').getAttribute('data-hot'), 'true');
+      await secrets('hunt');
+      caption('Bo’s phone warned that Mira was looking straight at the trick. She lets it slide.');
+      await wearer.look(target.yaw + .25, target.pitch - .23, f(1.06));
+      await wearer.look(.63, -.18, f(1.98)); await seconds(.95);
+      await wearer.look(.13, .04, f(1.5));
+      await wearer.look(-.14, -.27, f(1.1)); await seconds(.85);
+      await wearer.look(0, 0, f(1.3));
+      seen = await wait(v => v.phase === 'recap', 'recap', 20);
+      const items = seen.reveal.items;
+      assert.equal(seen.tally.found, 1); assert.equal(seen.reveal.wrongs, 1);
+      note('reveal', { items, receipts: seen.reveal.receipts, gains: seen.reveal.gains });
+      caption('Time! The cabinet rewinds. Each trick plays again, with its culprit and their reward.');
+      const recapAt = frame;
+      for (const [index, item] of items.entries()) {
+        await step(recapAt + f(2.2 + 3.2 * index) - frame);
+        const where = bearing(item.a);
+        await wearer.look(where.yaw * .9, where.pitch * .8, f(.9));
+      }
+      await step(recapAt + f(12.1) - frame);
+      caption('The reveal breaks down points for the hunt, hidden tricks, bait, dares and predictions.');
+      await wearer.look(0, 0, f(1.1));
+      seen = await wait(v => v.phase !== 'recap', 'sums');
+      record(false);
+      for (let i = 0; seen.phase !== 'finale'; i++) {
+        assert(i < 2, 'Unexpected extra turns');
+        seen = await pass(seen);
+      }
+      await seconds(.32);
+      record(true);
+      caption('Final scores! Play again to pass the glasses on and explore another collection.');
+      await seconds(4.5); record(false);
+      note('recorded', { fps, seconds: recorded / fps, scores: seen.scores });
+      if (!tail) return;
+      await until(() => tv.locator('.kp-round-results').count(), 'platform results', 40);
+      await ctx.tap(tv, 'Play again');
+      await until(() => tv.locator('.pxr-lobby').count(), 'return to lobby');
+      for (const phone of phones) {
+        await until(() => ctx.rect(phone.page, 'I’m on a phone · Ready'), 'phone ready');
+        await ctx.tap(phone.page, 'I’m on a phone · Ready');
+      }
+      mira.ready();
+      await until(() => ctx.rect(headset, 'Ready'), 'glasses ready'); await ctx.tap(headset, 'Ready');
+      await until(() => tv.getByRole('button', { name: 'Start game', exact: true }).isEnabled(), 'start enabled');
+      await ctx.tap(tv, 'Start game');
+      const second = await wait(v => v.phase === 'ready', 'replay', 240);
+      assert(second.scores.every(n => n === 0)); note('replayed', { phase: second.phase, scores: second.scores });
+    } catch (error) {
+      report.errors.push(String(error?.stack ?? error));
+      throw error;
+    } finally {
+      record(false);
+      for (const page of [tv, headset, sam.page, bo.page]) report.errors.push(...(page.errors ?? []));
+      report.errors.push(...mira.errors);
+      save(captions); mira.close();
+    }
+    assert.deepEqual(report.errors, []);
   },
 };

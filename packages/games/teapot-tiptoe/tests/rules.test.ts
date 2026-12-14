@@ -5,7 +5,7 @@ import { rules } from '../src/server';
 import { CUES, OWN, RECIPES, cue } from '../src/audio';
 import type { Fx } from '../src/model';
 import { Group, Vector3 } from 'three';
-import { HOUSES, doorstep, floorOf, houseOf, roomAt, route } from '../src/houses';
+import { HOUSES, doorstep, floorOf, guideTo, houseOf, roomAt, route } from '../src/houses';
 import { DRILL, GAZE, HOUSE_IDS, HX, HZ, KINDS, KIND_NAMES, RATTLE, RULES, SCALE, SPEED, TALL, TUNE_KEYS, TUNE_SPEC, aimAt, catchPoints, framePlace, gazeAngle, gazeFootprint, gazeLevel, gazeOf, inSight, inTorch, lookAt, onHouse, players, pull, readCrumbs, readDust, readMice, readProps, readTune, scalePose, settle, standable, stock, tableOver, tuned, turnStick, twoHands, type Hold } from '../src/model';
 import { NORTH, SOUTH, SPECS, game, type Game } from './harness';
 
@@ -79,8 +79,8 @@ test('holding the house: a slide, a turn and a resize keep the held point under 
   twoHands(far, { held: [0, 0], wide: .1, turn: 0, yaw: 0, scale: .45 }, [0, 0], 5, 0); assert.equal(far.scale, SCALE.max); twoHands(far, { held: [0, 0], wide: 1, turn: 0, yaw: 0, scale: .45 }, [0, 0], .01, 0); assert.equal(far.scale, SCALE.min);
 });
 
-test('three houses, each sound: every room joined, every spot free floor a mouse can walk to, enough of everything for a full room', () => {
-  assert.deepEqual(HOUSES.map(house => [house.id, house.rooms.length]), [['dollhouse', 7], ['castle', 9], ['toyshop', 7]]); assert.equal(KINDS.length, 20); assert.equal(KIND_NAMES.length, 20);
+test('four houses, each sound: every room joined, every spot free floor a mouse can walk to, enough of everything for a full room', () => {
+  assert.deepEqual(HOUSES.map(house => [house.id, house.rooms.length]), [['dollhouse', 7], ['castle', 9], ['toyshop', 7], ['hotel', 11]]); assert.equal(KINDS.length, 20); assert.equal(KIND_NAMES.length, 20);
   for (const h of HOUSES) {
     const floor = floorOf(h), under = (x: number, z: number) => tableOver(h.furniture, x, z) >= 0, full = stock(31, h.rooms.length, false);
     assert.equal(h.gadgets.length, h.rooms.length, `${h.name}: a gadget a room`); assert(h.holes.length >= 5 && h.rattles.length >= 8 && h.doors.length >= 7, h.name);
@@ -90,6 +90,7 @@ test('three houses, each sound: every room joined, every spot free floor a mouse
     assert(full.props >= 54 && floor.props.length >= full.props + 40, `${h.name}: ${floor.props.length} prop spots`); assert(floor.crumbs.length >= stock(31, h.rooms.length, true).crumbs, `${h.name}: ${floor.crumbs.length} crumb spots`);
     for (const room of h.rooms.keys()) { assert(floor.props.filter(spot => spot[2] === room).length >= 6, `props in the ${h.rooms[room].name}`); assert(floor.crumbs.filter(([x, z]) => roomAt(h, x, z) === room).length >= 3, `crumbs in the ${h.rooms[room].name}`); }
     for (const [x, z, room] of floor.props) { assert(standable(h, x, z, true, .05), `prop spot ${x},${z}`); assert.equal(roomAt(h, x, z), room); assert(h.doors.every(door => Math.hypot(door.x - x, door.z - z) > .16), 'no prop stands in a doorway'); }
+    for (const queue of floor.starts) assert(queue.length * h.holes.length >= 31, `${h.name}: any hole can go first with 31 mice`);
     for (const [x, z] of floor.crumbs) { assert(standable(h, x, z, false), `crumb spot ${x},${z}`); assert(h.holes.every(hole => Math.hypot(hole.x - x, hole.z - z) >= .45), 'no crumb lies on a doorstep'); }
     for (const [spots, gap] of [[floor.props, .2], [floor.crumbs, .26]] as const) for (const [i, a] of spots.entries()) for (const b of spots.slice(i + 1)) assert(Math.hypot(a[0] - b[0], a[1] - b[1]) >= gap - 1e-9, `${a} and ${b} are too close`);
     assert(floor.crumbs.filter(([x, z]) => under(x, z)).length >= 8, 'a good few crumbs are under tables and beds');
@@ -140,6 +141,8 @@ test('aim is forgiving: the suspect nearest the ray, a table only when the ray i
   const ray = (x: number, z: number, y = .03) => { const d = [x - SOUTH[0], y - SOUTH[1], z - SOUTH[2]], l = Math.hypot(...d); return { o: SOUTH, d: [d[0] / l, d[1] / l, d[2] / l] as Vec3 }; };
   assert.equal(aimAt(ray(1.32, .51), suspects)?.id, 1); assert.equal(aimAt(ray(1.42, .5), suspects)?.id, 2, 'the nearer of two'); assert.equal(aimAt(ray(.66, 1.06), suspects)?.id, 3, 'a wobbly aim still lands');
   assert.equal(aimAt(ray(.2, -.3), suspects), null); assert.equal(aimAt(ray(0, 0), []), null);
+  assert.equal(aimAt(ray(1.42, .5), suspects, undefined, 1)?.id, 1, 'keep the lit ring when two suspects cross during a pinch');
+  assert.equal(aimAt(ray(.2, -.3), suspects, undefined, 1), null, 'sliding off still cancels');
   assert.equal(aimAt(ray(.66, 1.06), suspects, 0), null, 'with no aim help the same wobble misses');
   for (const house of HOUSES) assert.equal(house.rattles.length, house.furniture.filter(box => box.y0 > 0 && box.y0 < .15).length);
   assert.equal(aimAt(ray(table.x, table.z), [...suspects, ...D.rattles])?.id, table.id, 'on the garden table'); assert.equal(aimAt(ray(table.x, table.z), [...suspects, { id: 4, x: table.x + .05, z: table.z, tall: .09 }, ...D.rattles])?.id, 4, 'a prop by the table wins');
@@ -171,8 +174,11 @@ test('seats: the glasses are a device, people rotate as seeker, computer mice fi
 test('the fullest room: 32 phones hide 31 mice in each house, on free floor, and a snapshot stays small', () => {
   for (const house of HOUSE_IDS) {
     const g = game({ phones: 32, settings: { seconds: 45, house } }); g.start(); assert.equal(g.state.hiders.length, 31); assert.equal(g.state.props.length, 54); assert.equal(g.state.crumbs.length, 37);
-    for (const hider of g.state.hiders) assert(standable(g.state.house, hider.x, hider.z, false, .0279), `${house}: a mouse starts at ${hider.x},${hider.z}`);
-    assert(new Set(g.state.hiders.map(hider => `${hider.x.toFixed(2)},${hider.z.toFixed(2)}`)).size >= 24, `${house}: they queue along the wall, not on one spot`);
+    for (const { x, z, slot } of g.state.hiders) {
+      assert(standable(g.state.house, x, z, true, .053), `${house}: a mouse can disguise at ${x},${z}`);
+      assert(g.state.hiders.every(p => p.slot === slot || Math.hypot(x - p.x, z - p.z) >= .15), `${house}: separated mice`);
+      assert(g.state.props.every(p => Math.hypot(x - p.x, z - p.z) >= .108), `${house}: no prop overlap`);
+    }
     assert.equal(catchPoints(31), 1, 'a catch pays less in a crowd, where there are far more to catch'); assert.deepEqual([4, 8, 16].map(catchPoints), [3, 2, 1]);
     if (house !== 'castle') continue;
     // One whole turn with every stick pushed: the recap reveals everything, which is the largest snapshot there is.
@@ -369,6 +375,20 @@ test('rattling a table, bed or bench spots whoever is under it; an empty one cos
   assert.equal(g.view().left, before - RULES.rattleMs); assert.equal(fxOf(g, 'rattle').at(-1)!.tier, 0);
 });
 
+test('rattling the same occupied cover preserves the catch target and pays once per mouse', () => {
+  const g = game({ phones: 3, settings: { hiders: 0 } }); g.hunt();
+  const [a, b] = g.state.hiders;
+  put(a, ...TENT); put(b, TENT[0] + .1, TENT[1] + .1);
+  const rattle = () => g.act(SPECS, { t: 'poke', turn: 1, id: RATTLE + tent });
+  rattle();
+  const id = a.id, end = a.exposedUntil;
+  g.advance(RULES.pokeMs + 50); rattle();
+  assert.equal(a.id, id); assert.equal(a.exposedUntil, end);
+  for (let i = 0; i < 6; i++) { g.advance(RULES.pokeMs + 100); rattle(); }
+  assert(a.exposedUntil > end);
+  assert.equal(g.state.seekPoints, 2 * RULES.points.spot);
+});
+
 test('a wrong poke in the last seconds ends the turn', () => {
   const g = game({ phones: 2, settings: { hiders: 0, seconds: 45 } }); g.hunt(); g.until(() => g.view().left < 5000);
   g.look(SOUTH, [0, 0, 0]); g.advance(100); g.act(SPECS, { t: 'poke', turn: 1, id: readProps(g.view().props)[0].id }); g.advance(66);
@@ -413,6 +433,45 @@ test('house rules: with the lights out the seeker’s screens get only what the 
   const feast = game({ phones: 2, settings: { hiders: 0, rule: 'feast' } }); feast.start(); assert.equal(feast.state.crumbs.length, RULES.crumbs * 2); assert.equal(feast.state.stock.crumbMs, RULES.crumbMs / 2);
 });
 
+test('Velvet paws is private, requires two distinct pads and a disguise, and spends only full-speed hunt time', () => {
+  const g = game({ phones: 3, settings: { hiders: 0 } }); g.start();
+  const start = g.now, [hider, other] = g.state.hiders, id = hider.person.id, me = () => g.own(id)!.me!;
+  const pad = (i: number) => { const { x, z } = D.gadgets[i]; put(hider, x, z); g.advance(99); };
+  pad(0); pad(0); assert.equal(me().scouted, 1); assert.equal(me().quiet, 0);
+  put(hider, ...TENT); g.refuses(id, { t: 'disguise', turn: 1, on: true }, /No room/); assert(!me().tried);
+  pad(1); assert.equal(me().quiet, 0); put(hider, ...OPEN);
+  g.act(id, { t: 'disguise', turn: 1, on: true }); assert.equal(me().quiet, 5000); assert(me().tried);
+  assert.equal(g.own(other.person.id)!.me!.quiet, 0);
+  assert(!/quiet|scouted|tried/.test(JSON.stringify(g.view())));
+  assert.deepEqual([hider.points, hider.done, fxOf(g, 'prank').length, g.state.dust.length], [0, 0, 0, 0]);
+  g.look(null); g.advance(6000); g.look(SOUTH, [1.5, 0, 1]);
+  g.until(() => g.state.sub === 'hunt'); assert(g.now - start >= HIDE + 3000);
+  const move = (speed: number) => { put(hider, -.25, .1); g.stick(id, 0, speed); g.until(() => hider.z > .42); g.stick(id, 0, 0); };
+  move(1); assert.equal(me().quiet, 5000);
+  g.act(id, { t: 'disguise', turn: 1, on: false }); move(.5); assert.equal(me().quiet, 5000);
+  move(1); const left = me().quiet; assert(left > 0 && left < 5000 && !me().dusty); g.advance(6000); assert.equal(me().quiet, left);
+  assert.equal(g.state.dust.length + fxOf(g, 'door').length, 0);
+  while (me().quiet > 0) move(1);
+  move(1); assert(g.state.dust.length && fxOf(g, 'door').length);
+});
+
+test('phone route guides every spawn to two reachable pads in succession and back to a hole', () => {
+  for (const house of HOUSES) for (const hole of house.holes) {
+    let [x, z] = doorstep(hole), mask = 0;
+    for (let i = 0; i < 3; i++) {
+      for (const [px, pz] of guideTo(house, x, z, i === 2 ? null : mask)) {
+        assert(standable(house, px, pz, false)); assert(Math.hypot(x - px, z - pz) < .1);
+        x = px; z = pz;
+      }
+      if (i === 2) assert(house.holes.some(h => Math.hypot(h.x - x, h.z - z) < RULES.drop));
+      else {
+        const pad = house.gadgets.findIndex(g => Math.hypot(g.x - x, g.z - z) < RULES.reach);
+        assert(pad >= 0 && !(mask >> pad & 1)); mask |= 1 << pad;
+      }
+    }
+  }
+});
+
 test('leads: a running mouse swings doors and trails dust the seeker sees only in sight; a tiptoe or a disguise leaves neither', () => {
   const g = game({ phones: 2, settings: { hiders: 0 } }), AWAY: Vec3 = [1.5, 0, 1]; g.start(); g.look(SOUTH, AWAY);
   const [hider] = g.state.hiders, id = hider.person.id, cross = (push: number) => { put(hider, -.25, .1); g.stick(id, 0, push); g.until(() => hider.z > .42); g.stick(id, 0, 0); g.advance(1600); };
@@ -453,10 +512,51 @@ test('squeaks pay more the bolder they are, are blurred for the seeker, and need
   assert.equal(hider.heat, 0, 'squeaking is not moving');
 });
 
+test('losing sight of the wearer cannot open the hunt during hiding, even inside the grace period', () => {
+  for (const gap of [1400, 13000]) {
+    const g = game({ phones: 2, settings: { hiders: 0 } }); g.start();
+    const [mouse] = g.state.hiders, id = mouse.person.id, turn = g.state.turns.turn;
+    g.advance(HIDE - 1200); g.look(null); g.advance(100);
+    const hide = g.view().hide;
+    g.stick(id, 1, 0); const before = [mouse.x, mouse.z];
+    g.advance(gap);
+    assert.deepEqual([g.view().sub, g.view().hide, mouse.x, mouse.z], ['hide', hide, ...before]);
+    assert(hide > 1000 && hide <= 1200);
+    g.refuses(id, { t: 'squeak', turn }, /glasses/i);
+    assert.equal(mouse.points, 0);
+    g.stick(id, 0, 0); g.look(SOUTH); g.until(() => g.view().phase === 'live');
+    g.until(() => g.view().sub === 'hunt', 1800);
+    assert(g.view().left <= 90000 && g.view().left > 89800);
+  }
+});
+
+test('squeaks, shake warnings and action deadlines use only time in play across repeated pauses', () => {
+  const g = game({ phones: 2, settings: { hiders: 0 } }); g.hunt();
+  const [mouse] = g.state.hiders, id = mouse.person.id, turn = g.state.turns.turn;
+  g.act(id, { t: 'squeak', turn }); g.act(SPECS, { t: 'shake', turn });
+  const timers = () => [g.view().left, g.view().quake, g.own(id)!.me!.squeak].map(Math.round);
+  for (const gap of [700, 16000, 3800]) {
+    g.look(null); g.advance(100); const held = timers();
+    g.advance(gap);
+    assert.deepEqual(timers(), held);
+    g.refuses(id, { t: 'disguise', on: true, turn }, /glasses/i);
+    g.look(SOUTH); g.until(() => g.view().phase === 'live', 1500);
+    assert.deepEqual(timers(), held);
+    assert(Number.isFinite(mouse.speed));
+    g.refuses(id, { t: 'squeak', turn }, /breath/);
+  }
+  g.advance(RULES.squeakMs); g.act(id, { t: 'squeak', turn });
+  const latest = fxOf(g, 'squeak').at(-1)!;
+  assert.equal(latest.at, g.now);
+  assert.equal(g.view().quake, 0);
+});
+
 test('a dropped headset pauses the room and gives the time back', () => {
   const g = game({ phones: 2, settings: { hiders: 0 } }); g.hunt(); g.advance(5000);
   const [hider] = g.state.hiders, id = hider.person.id; put(hider, ...OPEN); g.stick(id, 1, 0); g.look(null); g.advance(3000);
-  assert.equal(g.view().phase, 'paused'); assert.equal(g.view().pose, null); const left = g.view().left, x = hider.x; g.advance(10000); assert.equal(g.view().left, left); assert.equal(hider.x, x, 'nobody moves while paused');
+  assert.equal(g.view().phase, 'paused'); assert.equal(g.view().pose, null); const left = g.view().left, x = hider.x; assert.equal(x, OPEN[0], 'the mouse never moved in the grace period');
+  g.stick(id, 0, 0); // The disabled phone pad releases even if the thumb is still down.
+  g.advance(10000); assert.equal(g.view().left, left); assert.equal(hider.x, x, 'nobody moves while paused');
   assert.deepEqual([g.view().mice, g.view().props, g.view().dust], [[], [], []], 'no head, no sight');
   g.look(SOUTH); g.advance(1000); assert.equal(g.view().phase, 'live'); assert(Math.abs(g.view().left - left) < 500); g.stick(id, -1, 0); g.advance(300); assert(hider.x < x);
   rules.onPresenceChange(g.state, SPECS, false, g.now); g.advance(3000); assert.equal(g.view().phase, 'paused', 'a disconnected seat counts as off even if input lingers');
@@ -487,15 +587,15 @@ test('passing the glasses on: the named wearer may, anybody may once their phone
 });
 
 test('a tour plays a different house each turn; a chosen house stays', () => {
-  const g = game({ phones: 3, settings: { house: 'tour', hiders: 0 } }), seen = [g.view().house];
+  const g = game({ phones: HOUSES.length, settings: { house: 'tour', hiders: 0 } }), seen = [g.view().house];
   g.start(); for (const prop of g.state.props) assert(standable(g.state.house, prop.x, prop.z, true, .05)); g.state.turns.phase = 'handoff'; g.state.sub = 'wait';
-  for (const turn of [1, 2]) { g.act(SPECS, { t: 'pass', turn }); seen.push(g.view().house); }
-  assert.deepEqual([...seen].sort(), [0, 1, 2], `the three houses in turn (${seen})`);
+  for (let turn = 1; turn < HOUSES.length; turn++) { g.act(SPECS, { t: 'pass', turn }); seen.push(g.view().house); }
+  assert.deepEqual([...seen].sort(), HOUSES.map(h => h.index), `the houses in turn (${seen})`);
   const fixed = game({ phones: 3, settings: { house: 'toyshop' } }); fixed.act(SPECS, { t: 'pass', turn: 1 }); assert.equal(fixed.view().house, 2); assert.equal(fixed.state.house.id, 'toyshop');
 });
 
 test('computer mice play a whole solo turn in every house: they stay on the floor, use the whole house, hide from a stare, and nothing unseen is sent', () => {
-  for (const [i, seed] of [3, 5, 8].entries()) {
+  for (const [i, seed] of [3, 5, 8, 13].entries()) {
     const g = game({ phones: 0, seed, settings: { house: HOUSE_IDS[i] } }), h = g.state.house; g.start(); let disguised = 0, ticks = 0; const rooms = new Set<number>();
     // A seeker who circles the house, sweeping the gaze across the floor, shaking it once and poking whatever is in the middle of the gaze now and then.
     g.until(() => {

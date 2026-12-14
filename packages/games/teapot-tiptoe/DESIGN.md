@@ -6,15 +6,16 @@ Nothing here has run on real glasses. What was tested, and how, is in the [READM
 
 ## The houses
 
-Every house is 4.2 m by 3.0 m in its own measure, with 26 cm walls that stop movement and sight and doorways that are gaps in them. `src/houses.ts` holds the three plans; all three go through the same rules, routes and builders.
+Every house is 4.2 m by 3.0 m in its own measure, with 26 cm walls that stop movement and sight and doorways that are gaps in them. `src/houses.ts` holds all four plans. They share rules, routes and builders.
 
 | House | Rooms | Doorways | Mouse holes | Gadgets (one a room) |
 | --- | --- | --- | --- | --- |
 | **The Dollhouse**: seven snug rooms and a garden | Kitchen, Parlour, Bedroom, Hallway, Bathroom, Nursery, Garden | 10 | 5 | kettle, gramophone, alarm clock, cuckoo clock, tap, jack-in-the-box, birdbath |
 | **Cheddar Keep**: eight chambers round an open courtyard | Scullery, Great Hall, Armoury, Chapel, Courtyard, Bedchamber, Dungeon, Gatehouse, Treasury | 12 | 6 | cauldron, gong, anvil, bell, well, harp, chains, portcullis, treasure |
 | **Tick-Tock Toys**: an open shop floor, aisles, a window and a back room | Stockroom, Workshop, Office, Tearoom, Toy Aisle, Game Aisle, Window | 7 | 6 | jack-in-the-box, robot, telephone, music box, drum, train, till |
+| **Grand Macaron**, a hotel with two wings | Bakehouse, Honeymoon suite, Nursery, Spa, Parcel office, Grand lobby, Reading room, Palm court, Tea lounge, Music hall, Ballroom | 16 | 7 | kettle, alarm clock, music box, tap, till, bell, cuckoo clock, birdbath, telephone, harp, gramophone |
 
-The three play differently because of their sight lines: the Dollhouse is many small rooms, the Keep is rooms round an open middle the seeker can always see, the toy shop is long aisles with shelves to stand behind. **House tour** (the default) plays a different house each turn.
+Each house has distinct sight lines. The Dollhouse has many small rooms, the Keep has an open middle the seeker can always see, and the toy shop has long aisles with shelves to stand behind. In Grand Macaron you can risk a beeline through the lobby or weave through connected suites out of sight. **House tour** (the default) plays a different house each turn and cycles after four.
 
 Twenty kinds of prop stand about (teapot, books, plant, cooking pot, rubber duck, toy blocks, boot, watering can, lamp, loo rolls, goblet, helmet, candle, keg, crown, toy robot, ball, drum, teddy, rocket); each room has the kinds that belong in it, at least three props a room, more in a crowd (24 to 54). Tables, beds, benches, carts, tents and the like are **canopies**: a mouse fits under one, a disguise does not, and it hides what is under it from above.
 
@@ -31,7 +32,7 @@ Twenty kinds of prop stand about (teapot, books, plant, cooking pot, rubber duck
 The hide is the longest stretch in which the wearer cannot play the real game, so it is their lesson, and it is the mice's planning time.
 
 - **The wearer warms up on the dust sheet.** Dust bunnies sit on it one at a time. The first is in the middle, in easy reach: look, point, pinch. The later ones are anywhere, so the wearer has to slide the house to reach them. Three pops earn a second **Shake** for the hunt and seven a third, so the practice pays. Sliding, **Size** and **Turn** all work under the sheet, and the sign prompts whichever of pop, slide and size the wearer has not done yet. A first-time wearer has poked, slid and resized before the hunt starts, in well under half a minute, without reading anything.
-- **The mice scout.** Crumbs cannot be picked up during the hide, so the time is for finding a spot, the mouse holes and the gadget pads. The phone counts the seconds, says what to look for, and says how many Shakes the giant has earned so far: their warm-up is the mice's threat.
+- **The mice scout.** Try a disguise and visit two separate gadget pads in either order to earn Velvet paws. Only your phone gets that progress and a route to the next pad. The hunt starts with five seconds of silent running if you earned it. Actual sprinting consumes the time and suppresses dust and swinging doors. Crumbs, gadgets, exposure, the gaze and Shake still work normally. The warm-up gives no points and never shortens the hide.
 - **The TV** says "No peeking", counts down, and counts the wearer's pops. In AR the wearer can see the TV: it shows the sheet.
 
 ## Searching a big house from a chair
@@ -85,7 +86,7 @@ The server judges sight from the head pose **in the house's own frame and measur
 - **Lights out.** The house is dark. The seeker's screens are sent only what stands within 62 cm of the middle of the gaze: a torch. Dust, doors and noises matter far more.
 - **Crumb feast.** Twice the crumbs, twice as often: a scramble that favours bold mice.
 
-**Scores.** Seeker: a catch pays 3 in a small house and less in a crowd (12 divided by the number of hiders, between 1 and 3), 5 more for catching everyone, 1 a spotting. Hider: 3 a crumb, 9 the golden one, 2 a gadget, 5 for all of them, 1, 2 or 3 a squeak (from cover, in sight, inside the gaze), 3 for fooling the seeker as a ghost, 5 for surviving. Scores belong to people; the glasses are a device seat with no score.
+**Scores.** Seeker: a catch pays 3 in a small house and less in a crowd (12 divided by the number of hiders, between 1 and 3), 5 more for catching everyone, 1 for the first spotting of each mouse. The glow lasts three seconds. Rattling again during the glow keeps the same target and time limit. Hider: 3 a crumb, 9 the golden one, 2 a gadget, 5 for all of them, 1, 2 or 3 a squeak (from cover, in sight, inside the gaze), 3 for fooling the seeker as a ghost, 5 for surviving. Scores belong to people; the glasses are a device seat with no score.
 
 **Computer mice** fill the house up to a chosen number of hiders (0 to 6, 4 by default; always at least one when nobody else hides). They are quarry and company, not rivals: they score nothing, the TV lists them without a number, and they have no row in the final standings or the results. One seat alone is told how many it caught. They do one or two jobs a turn, run out of sight, tiptoe in it, freeze when the gaze comes near, are sometimes too greedy to stop, and haunt a prop now and then once caught.
 
@@ -99,7 +100,7 @@ A big room cannot give everyone the glasses in one game. **Turns with the glasse
 
 - **A phone that sleeps, locks or drops.** After 3 seconds without it, its mouse is minded by the computer (it hides and freezes; it fetches nothing and scores nothing) until the phone is back in its seat. The player's score and mouse are untouched.
 - **A phone that reloads** comes back to the same seat and the same mouse.
-- **The glasses come off, or the session ends.** The turn's clock stops after 2.5 seconds and the screens say so; it carries on when the glasses are worn again. A session can be ended and entered again mid-evening: the house is put down again and the turn carries on. Ninety seconds unworn in a turn ends that turn.
+- **The glasses come off, or the session ends.** The clock, house and mouse abilities freeze at the first missed sample. The screens show Paused. An interruption over 2.5 seconds requires a steady headset for 600 ms to resume. A session can be ended and entered again mid-evening: the house is put down again and the turn carries on. Ninety seconds unworn in a turn ends that turn.
 - **Somebody refuses their turn.** "Not this time: pass the glasses on" is on the wearer's own phone before the turn starts. If their phone is gone, or 20 seconds have gone by without the turn starting, anybody's phone can skip it ("… is not coming?").
 - **Late joiners** watch the game in progress (the platform tells them "You are watching this round") and play from the next game. **Leavers**: their mouse carries on by itself for the turn and their turn with the glasses is skipped. Before **Play again** the platform's lobby asks the host to remove a leaver's seat.
 - **Long names and small screens.** A name of sixteen wide letters wraps or is cut short on every screen, never pushing anything off it. A phone's view starts under the platform's bar even when a long name wraps that bar onto two rows. The results put 32 names in four columns on a TV; the finale shows the top nine and says the rest are on the phones, where each phone leads with its own place.
@@ -130,7 +131,7 @@ The rule is tested on every tick of every rule test (`tests/harness.ts` `check()
 
 ## A hider's phone
 
-The mouse is followed from 0.9 m behind (in the house's measure) and above, looking down at it. Dragging the picture turns the camera and tilts it; tilted low it looks up over the walls. **The stick is relative to the camera**: up the screen is away from it. Anything between the camera and the mouse is cut away in a dithered disc around the mouse. Floor the seeker cannot see lies under a soft shadow, the gaze is a pool of light with its cone, and the seeker is drawn as a giant from the mirrored head pose: head in glasses, shoulders, hands, pointing ray.
+The camera follows the mouse from 0.61 m behind and above. It eases back to 0.83 m while the giant watches. A cutaway centered on the moving mouse keeps it visible under furniture. A gold arrow on the minimap follows the camera. Dragging the picture turns the camera and tilts it; tilted low it looks up over the walls. **The stick is relative to the camera**: up the screen is away from it. Anything between the camera and the mouse is cut away in a dithered disc around the mouse. Floor the seeker cannot see lies under a soft shadow, the gaze is a pool of light with its cone, and the seeker is drawn as a giant from the mirrored head pose: head in glasses, shoulders, hands, pointing ray.
 
 Under the gaze the status bar says Freeze, the border flashes, the phone buzzes, and when the stick is let go the camera drops behind the mouse and looks up at the giant. A small map sits in the corner. The map is the whole view where WebGL is missing, where the 3D view fails to start, or when the player chooses **Map view**.
 
@@ -151,7 +152,7 @@ Simulation 30 Hz, snapshots 30 Hz. The headset's held input is `{ pose, scale }`
 | File | Role |
 | --- | --- |
 | `src/model.ts` | Shared, pure: measures, rules' numbers, the tuning table, sight and cone maths, aim, holding the house, view types and their unpackers. |
-| `src/houses.ts` | The three plans (rooms, walls, doorways, furniture, holes, gadgets), the floor grid, routes through the doorways. |
+| `src/houses.ts` | The four plans (rooms, walls, doorways, furniture, holes, gadgets), the floor grid, routes through the doorways. |
 | `src/sim.server.ts` | State, a turn, movement, sight, spotting, leads, ghosts, the Shake, scoring, the public and private projections. |
 | `src/bot.ts` | Computer mice, their ghosts, and the mind that hides a person's mouse while their phone is away. |
 | `src/server.ts` | `GameRules` wiring and input, action and settings validation. |
@@ -159,7 +160,7 @@ Simulation 30 Hz, snapshots 30 Hz. The headset's held input is `{ pose, scale }`
 | `src/hud.tsx` | Words every screen shares (headline, news, standings) and the TV's HUD. |
 | `src/phone.tsx`, `src/phone3d.tsx`, `src/map.ts` | The hider's controller: the third-person view (lazy), the corner map and map fallback, stick, Disguise, Squeak, Haunt. |
 | `src/scene.tsx` | One scene for both roles: `mountXrHeadset` for the glasses (placing, sliding, turning, sizing, aim and poke, the sign, Tune), `mountXrMirror` for the TV. |
-| `src/build.ts`, `src/house.ts`, `src/giant.ts` | Every model, built in code: walls, furniture, the twenty props, mice, the dust bunny; the house as three draw calls and instances; the seeker as a giant. No downloaded assets. |
+| `src/build.ts`, `src/house.ts`, `src/giant.ts`, `src/night.ts` | Every model, built in code: walls, furniture, the twenty props, mice, the dust bunny; the house as three draw calls and instances; the seeker as a giant. No downloaded assets. |
 | `src/audio.ts` | Synthesized effects and the music bed (party-xr's `XrSfx`). |
 | `dev/` | The real scene and rules in a page with no room server (`sandbox.tsx`), and the page that draws the catalogue cover (`cover.tsx`). |
 | `tools/` | Browser drivers, the stepped-clock rig, the acceptance flow, a socket phone for big rooms, the balance and triangle counts, the sound check, the cover and the demo recorder. |

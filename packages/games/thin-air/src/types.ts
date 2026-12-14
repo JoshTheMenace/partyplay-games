@@ -32,6 +32,7 @@ export const PACKS = [
   ['travel', 'Getting there'], ['play', 'Fun and games'], ['wearing', 'Dressing up'], ['places', 'Out and about'], ['pretend', 'Make-believe'],
   ['signs', 'Body and mind'], ['sayings', 'Figures of speech'], ['actions', 'Doing words'], ['work', 'Nine to five'], ['party', 'Party night'],
   ['science', 'Mad science'], ['sport', 'Good sports'], ['spooky', 'Things that go bump'], ['winter', 'Deep midwinter'], ['grownups', 'Adulting'], ['stories', 'Once upon a time'],
+  ['depths', 'Into the deep'], ['orbit', 'Outer space'],
 ] as const;
 export type PackId = typeof PACKS[number][0];
 export const packName = (id: string) => id === 'hat' ? 'From the room' : PACKS.find(pack => pack[0] === id)?.[1] ?? 'Everything';
@@ -153,6 +154,8 @@ export type PublicView = {
   pen: Omit<Pen, 'on'> | null;
   /** Share of the ink budget already used, 0–1. */
   used: number;
+  /** Nobody in the rotation can take the glasses for a rematch yet. */
+  needsArtist?: true;
   lastCall: boolean;
   /** Words waiting in the hat. Absent when the room has switched the hat off. */
   hat?: number;

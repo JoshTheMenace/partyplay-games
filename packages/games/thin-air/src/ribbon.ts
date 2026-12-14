@@ -6,11 +6,13 @@
  */
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, Mesh, ShaderMaterial, Vector3 } from 'three';
 import type { ResourceScope } from '../../../party-runtime/src/resources';
-import type { P3 } from './ink';
+import { INK, type P3 } from './ink';
+import type { Line } from './sketch';
+export type { Line } from './sketch';
 import { COLORS } from './types';
 
 const SIDES = 5, TINTS = COLORS.map(color => new Color(color));
-export type Line = { c: number; pts: readonly P3[] };
+
 
 const VERTEX = `
 attribute vec3 tint; uniform float uWidth; uniform float uGrow; uniform float uFloor; varying vec3 vTint; varying vec3 vNormal; varying vec3 vView;
@@ -63,7 +65,8 @@ export class Ribbon {
   readonly center = new Vector3(); radius = 0; low = 0; points = 0;
   private geometry = new BufferGeometry();
   private position: Float32Array; private normal: Float32Array; private tint: Float32Array;
-  constructor(scope: ResourceScope, materials: InkMaterials, private maxPoints: number) {
+  // A one-point stroke needs a second ring to draw its dot. Reserve one spare per stroke.
+  constructor(scope: ResourceScope, materials: InkMaterials, private maxPoints = INK.points + INK.strokes) {
     const vertices = (maxPoints + 2) * SIDES;
     this.position = new Float32Array(vertices * 3); this.normal = new Float32Array(vertices * 3); this.tint = new Float32Array(vertices * 3);
     for (const [name, array] of [['position', this.position], ['normal', this.normal], ['tint', this.tint]] as const) this.geometry.setAttribute(name, new BufferAttribute(array, 3));

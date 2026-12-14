@@ -10,10 +10,10 @@ import { Phone } from './phone';
 import { TunePanel } from './tune';
 import './style.css';
 
-// Phones never mount the scene, so three.js stays out of their download.
+// Load the seeker scene only on the TV and glasses. Hiders load a smaller third-person view.
 const House = lazy(() => import('./scene'));
 const DEFAULTS: Settings = { seconds: 90, hide: 45, hiders: 4, house: 'tour', rule: 'classic', seekers: 8, music: true, tune: {} };
-const houseName = (id: Settings['house']) => id === 'tour' ? 'a tour of all three houses' : HOUSES.find(house => house.id === id)!.name;
+const houseName = (id: Settings['house']) => id === 'tour' ? 'a tour of four houses' : HOUSES.find(house => house.id === id)!.name;
 
 function Settings({ settings, onChange, disabled }: SettingsViewProps<Settings>) {
   const now = { ...DEFAULTS, ...settings }, set = (patch: Partial<Settings>) => onChange({ ...now, ...patch }), changed = Object.keys(now.tune).length;
@@ -42,14 +42,15 @@ function Settings({ settings, onChange, disabled }: SettingsViewProps<Settings>)
 const Instructions = ({ role }: InstructionsViewProps) => <>
   <h2>One seeker in the glasses. Everyone else is a mouse.</h2>
   <ul>
-    <li><b>Seeker:</b> sit down and put the house on the floor. While the mice hide under the dust sheet, pop dust bunnies: point and pinch. Pinch the floor and pull to slide the house; both hands turn and stretch it. Then hunt: pinch anything that looks wrong. A real prop costs {RULES.missMs / 1000} seconds. Pinch a table or a bed to rattle out whoever is under it, and <b>Shake</b> the house to show up everything still moving.</li>
-    <li><b>Mice:</b> carry crumbs to a mouse hole (the golden one is worth {RULES.points.gold}) and set off the gadget in every room. Disguise as something that belongs where you stand. Walls and tables hide you: the dark floor on your screen is where the giant cannot see.</li>
+    <li><b>Seekers</b> sit down and place the house on the floor. Pinch dust bunnies for extra Shakes while the mice hide. Pull the floor to slide the house. Use both hands to turn and stretch it. When the sheet lifts, pinch anything that looks wrong. A real prop costs {RULES.missMs / 1000} seconds. Pinch a table or a bed to rattle out whoever is under it, and <b>Shake</b> the house to show up everything still moving.</li>
+    <li><b>Mice</b> can follow the dots to two purple pads and try a disguise while hiding. That earns Velvet paws, five seconds of quiet running during the hunt.</li>
+    <li>Carry crumbs home (gold earns {RULES.points.gold}) and set off the gadget in every room. Disguise as a nearby prop. The dark floor on your screen is where the giant cannot see.</li>
     <li><b>Tiptoe.</b> Push the stick gently and you leave no trace. Run flat out and you kick up dust and bang doors.</li>
     <li><b>Freeze when watched,</b> and when the house shakes. Keep moving in the pool of light and you are spotted. A teapot that holds still is just a teapot.</li>
-    <li><b>Squeak</b> for points: the nearer the light, the more it pays, and the seeker hears where it came from.</li>
-    <li><b>Caught?</b> You come back as a ghost. Float to a real prop and haunt it: if the seeker pokes it, that is {RULES.points.fool} points to you.</li>
+    <li><b>Squeak</b> for points. The closer the light, the more it pays. The seeker hears where it came from.</li>
+    <li><b>Caught?</b> You come back as a ghost. Haunt a real prop. Tricking the seeker into poking it earns {RULES.points.fool} points to you.</li>
   </ul>
-  <p className="kp-muted">{role === 'display' ? 'This screen shows what the seeker sees, and nothing they may not know. The glasses go round: everyone hides while one seeks.' : 'Stick to scurry, drag the picture to turn the camera, Disguise and Squeak under your other thumb.'}</p>
+  <p className="kp-muted">{role === 'display' ? 'This screen shows what the seeker sees, and nothing they may not know. Pass the glasses after each turn.' : 'Stick to scurry, drag the picture to turn the camera, Disguise and Squeak under your other thumb.'}</p>
 </>;
 function Results({ outcome, publicView: view, playerId }: ResultsViewProps<View>) {
   const people = view ? players(view) : [], who = (id: string) => people.find(person => person.id === id), mice = people.filter(person => person.role === 'hide'), mine = outcome.rows.find(row => row.playerId === playerId);
@@ -65,11 +66,11 @@ function Results({ outcome, publicView: view, playerId }: ResultsViewProps<View>
 function Lobby(props: LobbyViewProps<Settings>) {
   const now = { ...DEFAULTS, ...props.settings }, rule = RULE_IDS.indexOf(now.rule);
   return <XrLobbyView {...props} title="Teapot Tiptoe" prefer="ar" phones="People on phones are the mice." note={null}>
-    <div className="tt-lobby"><Art/><div>
+    <div className="tt-lobby">
       <h2>One giant in the glasses. A house full of mice.</h2>
-      <ul><li>The <b>giant</b> hunts through the glasses: pinch anything that looks wrong.</li><li>The <b>mice</b> hide on their phones: disguise, tiptoe, and freeze when watched.</li><li>The glasses go round. Caught mice come back as ghosts. Alone? Computer mice fill the house.</li></ul>
-      <p className="tt-tonight">Tonight: <b>{houseName(now.house)}</b> · {RULE_NAMES[rule]} · {now.hide} seconds to hide, {now.seconds} to hunt. Change it in Settings → Game rules.</p>
-    </div></div>
+      <ul><li>The <b>giant</b> pinches anything suspicious.</li><li>The <b>mice</b> use their phones to tiptoe, disguise and freeze when watched.</li><li>The glasses go round. Caught mice come back as ghosts. Alone? Computer mice fill the house.</li></ul>
+      <p className="tt-tonight"><b>{houseName(now.house)}</b> · {RULE_NAMES[rule]} · {now.hide} seconds to hide, {now.seconds} to hunt. Change it in Settings → Game rules.</p>
+    </div>
   </XrLobbyView>;
 }
 export const client: GameClientModule<Held, Action, Settings, View, Own | null> = {

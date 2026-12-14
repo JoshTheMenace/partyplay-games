@@ -5,10 +5,10 @@
  */
 export type Tunable = { key: string; label: string; unit: string; min: number; max: number; step: number; value: number; raise: string; lower: string };
 export const TUNABLES = [
-  { key: 'tilt', label: 'Flinch: head tip ignored', unit: '°/s', min: 5, max: 80, step: 1, value: 20, raise: 'calm looking about scores as a twitch', lower: 'a real jump scores under 30' },
-  { key: 'recoil', label: 'Flinch: recoil ignored', unit: 'cm/s', min: 2, max: 40, step: 1, value: 8, raise: 'shifting weight scores as a twitch', lower: 'stepping back from a scare scores nothing' },
-  { key: 'yaw', label: 'Flinch: head turn ignored', unit: '°/s', min: 60, max: 400, step: 10, value: 180, raise: 'a quick look round scores as a flinch', lower: 'spinning away from a scare scores nothing' },
-  { key: 'gain', label: 'Flinch: sensitivity', unit: '%', min: 40, max: 250, step: 5, value: 100, raise: 'a proper jump scores under 70', lower: 'everything scores 90 or more' },
+  { key: 'tilt', label: 'Flinch: head tip ignored', unit: '°/s', min: 5, max: 80, step: 1, value: 20, raise: 'calm looking about scores as a twitch', lower: 'a flinch scores under 30' },
+  { key: 'recoil', label: 'Flinch: recoil ignored', unit: 'cm/s', min: 2, max: 40, step: 1, value: 8, raise: 'shifting weight scores as a twitch', lower: 'a small recoil scores nothing' },
+  { key: 'yaw', label: 'Flinch: head turn ignored', unit: '°/s', min: 60, max: 400, step: 10, value: 180, raise: 'a quick look round scores as a flinch', lower: 'a startled turn scores nothing' },
+  { key: 'gain', label: 'Flinch: sensitivity', unit: '%', min: 40, max: 250, step: 5, value: 100, raise: 'a strong flinch scores under 70', lower: 'everything scores 90 or more' },
   { key: 'wisp', label: 'Wisp size', unit: '%', min: 60, max: 250, step: 10, value: 100, raise: 'wisps are hard to see or to hit', lower: 'wisps hide the room behind them' },
   { key: 'reach', label: 'Longest hop', unit: 'm', min: 4, max: 10, step: .2, value: 8.2, raise: 'crossing a room takes too many pinches', lower: 'far wisps are too small to pinch' },
   { key: 'cone', label: 'Aiming cone', unit: '%', min: 50, max: 220, step: 10, value: 100, raise: 'you point at a wisp or a gremlin and nothing lights up', lower: 'the wrong thing lights up when two are close together' },

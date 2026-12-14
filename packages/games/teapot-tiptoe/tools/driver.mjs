@@ -19,10 +19,16 @@ export class Seeker {
    * hold the head still. `hand`: the same, or a spot on the screen `[x, y]`, or null for a hand in the lap. `head`: where
    * the head is in the room (metres; seated is about 1.15 up).
    */
-  gaze = [0, 0, -1.2]; hand = null; head = [0, 1.15, 0]; seen = null;
+  gaze = [0, 0, -1.2]; hand = null; head = [0, 1.15, 0]; seen = null; follow = null;
   /** `frame(n)` lets n frames pass, ticking every driver. `drawn(n)` waits until the stand-in has drawn n more times: the same thing on a stepped clock, a wait of its own on a real one, where a busy machine draws a frame or two a second. */
   constructor(page, frame, drawn = frame) { this.page = page; this.frame = frame; this.drawn = drawn; }
   async tick() {
+    // Follow a running mouse only as long as it is in the glasses' public view.
+    if (this.follow !== null) {
+      const target = readMice(this.view?.mice ?? []).find(m => m.id === this.follow);
+      if (target) this.hand = this.gaze = [target.x, target.tall / 2, target.z];
+      else this.follow = null;
+    }
     this.seen = await this.page.evaluate(({ gaze, hand, head }) => {
       const game = window.__teapotTiptoe, head0 = window.__partyXrStandIn; if (!game || !head0) return null;
       const mix = (a, b, k) => a + (b - a) * k, at = head0.position.map((value, i) => mix(value, head[i], .1)); head0.lean(...at);
@@ -41,9 +47,19 @@ export class Seeker {
   async press(name, look = name) { this.hand = name; this.gaze = look; for (let i = 0; i < 4; i++) { await this.frame(4); await this.drawn(1); } await standIn(this.page, 'tap'); await this.drawn(3); await this.frame(); this.hand = null; }
   /** Look and point at a suspect; pinch once its ring is lit. Says whether the pinch was made. */
   async poke(suspect, patience = 36) {
+    const moving = suspect.slot !== undefined;
+    if (moving) this.follow = suspect.id;
     this.gaze = this.hand = [suspect.x, (suspect.y ?? 0) + suspect.tall / 2, suspect.z];
-    let lit = 0; for (let i = 0; i < patience && lit < 3; i++) { await this.drawn(1); await this.frame(); lit = this.seen?.aimed === suspect.id ? lit + 1 : 0; }
-    if (lit >= 3) await this.pinch(); this.hand = null; return lit >= 3;
+    let lit = 0;
+    try {
+      for (let i = 0; i < patience && lit < 3; i++) {
+        await this.drawn(1); if (!moving) await this.frame();
+        if (moving && this.follow === null) break;
+        lit = this.seen?.aimed === suspect.id ? lit + 1 : 0;
+      }
+      if (lit >= 3) await this.pinch();
+      return lit >= 3;
+    } finally { this.hand = this.follow = null; }
   }
   /** Pinch the floor at a point of the house `[x, z]` and pull it to a place on the screen: the house slides under the hand. Gives up if a ringed suspect is in the way (that pinch would be a poke). */
   async drag(from, to, frames = 30) {
@@ -96,6 +112,13 @@ export class Phone {
 }
 /** Tap a button by its label, or failing that the start of it, with a real pointer and no waiting on animation frames. False when it is absent or disabled. */
 export async function tap(page, label) {
-  const at = await page.evaluate(text => { const buttons = [...document.querySelectorAll('button')].filter(node => !node.disabled && node.getClientRects().length), button = buttons.find(node => node.textContent.trim() === text) ?? buttons.find(node => node.textContent.trim().startsWith(text)); if (!button) return null; const box = button.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; }, label).catch(() => null);
+  const at = await page.evaluate(text => {
+    const buttons = [...document.querySelectorAll('button')].filter(node => !node.disabled && node.getClientRects().length);
+    const button = buttons.find(node => node.textContent.trim() === text) ?? buttons.find(node => node.textContent.trim().startsWith(text));
+    if (!button) return null;
+    button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const box = button.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  }, label).catch(() => null);
   if (at) await page.mouse.click(...at); return !!at;
 }

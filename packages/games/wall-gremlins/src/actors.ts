@@ -6,12 +6,47 @@ type Rgb = readonly [number, number, number];
 const BRASS = rgb('#d0a850'), STEEL = rgb('#9aa4ba'), DARK = rgb('#15111a'), WOOD = rgb('#8a5c3c'), WOOD_D = rgb('#4e3224'), CREAM = rgb('#efe3c4'), RED = rgb('#e0483e');
 const WHITE: Rgb = [1.25, 1.25, 1.12], BLACK: Rgb = [.02, .02, .03], EMBER: Rgb = [1.7, .25, .15];
 
-/** A gremlin, forty centimetres across the ears, facing +z. Pale, so each takes its player's colour; the face is unlit and shows in the dark. */
+/** Each gremlin inherits its pack's tint but keeps the same little white teeth and glassy eyes in the dark. */
 export function gremlin(k: Kit) {
-  const skin: Rgb = [.95, .95, .95], paw: Rgb = [.6, .6, .6];
-  k.ball('plain', skin, 0, 0, 0, .2, .92, 1.05, .95).cone('plain', skin, -.24, .13, 0, .075, .3, 6, 0, 1.15).cone('plain', skin, .24, .13, 0, .075, .3, 6, 0, -1.15).cone('plain', paw, 0, .22, -.02, .05, .14, 5)
-    .tube('plain', paw, -.15, -.13, .12, .035, .04, .2, 5, 1.1).tube('plain', paw, .15, -.13, .12, .035, .04, .2, 5, 1.1).ball('plain', paw, -.15, -.16, .22, .05).ball('plain', paw, .15, -.16, .22, .05).ball('plain', paw, 0, -.01, .19, .035)
-    .lit(WHITE, -.08, .06, .15, .062).lit(WHITE, .08, .06, .15, .062).lit(BLACK, -.075, .06, .197, .028).lit(BLACK, .075, .06, .197, .028).slab([.05, .02, .04], 0, -.085, .178, .17, .05, .03).slab(WHITE, -.04, -.07, .19, .035, .035, .02).slab(WHITE, .045, -.072, .19, .035, .035, .02);
+  const fur: Rgb = [.97, 1, .96], paw: Rgb = [.65, .71, .59], pink: Rgb = [.75, .21, .29];
+  k.ball('plain', fur, 0, -.006, 0, .2, .95, 1.08, .95)
+    .ball('plain', paw, 0, -.135, -.079, .16, 1.06, 1.15, .95);
+  for (const side of [-1, 1]) {
+    // Leaf-shaped ears, swept tufts, little curling horns and three toes on the grille.
+    k.cone('plain', fur, side * .252, .124, 0, .107, .34, 9, 0, -side * 1.01, .5)
+      .cone('plain', pink, side * .258, .12, .028, .077, .251, 8, 0, -side * 1.01, .33)
+      .cone('plain', CREAM, side * .133, .18, -.03, .043, .142, 8, -.3, side * .28);
+    for (let i = 0; i < 3; i++) {
+      k.cone('plain', i % 2 ? paw : fur, side * (.18 - i * .011), .008 - .04 * i, .035, .053, .145, 5, 0, -side * (1.72 + i * .2));
+      k.ball('plain', fur, side * (.124 + .031 * i), -.18, .24, .021, 1.38);
+    }
+    k.tube('plain', paw, side * .15, -.128, .121, .036, .043, .21, 6, 1.1)
+      .ball('plain', fur, side * .152, -.154, .207, .059, .81, 1, 1.15)
+      .lit(WHITE, side * .077, .052, .155, .078, 0, 0, side > 0 ? 1.05 : .95)
+      .lit(BLACK, side * .052, .045, .219, .033, 0, 0, 1.18)
+      .lit(WHITE, side * .052 - .009, .058, .249, .009)
+      .cone('plain', CREAM, side * .078, -.069, .196, .02, .057, 6, Math.PI, side * .16);
+  }
+  for (let i = -1; i <= 1; i++) k.cone('plain', fur, i * .047, .165, .043, .053, .137 - .025 * i, 6, -.28, -.41 + i * .18);
+  k.lit([.09, .013, .045], 0, -.069, .155, .088, 0, 0, .56)
+    .lit(pink, .014, -.094, .225, .047, 0, 0, .43)
+    .ball('plain', paw, 0, -.022, .211, .035, .64, 1.14);
+}
+
+/** One half of a moonflower gate. Its brass surround slides behind the jamb as the opposing gate closes. */
+export function petal(k: Kit, sign: number, width: number, height: number) {
+  const leaf = rgb('#35987d'), edge = sign < 0 ? rgb('#32635f') : rgb('#295569');
+  const x = width * sign / 4;
+  k.box('plain', edge, x, height / 2, 0, width * .5, height, .1);
+  for (const face of [-1, 1]) {
+    for (const y of [.12, height - .12]) k.box('plain', BRASS, x, y, face * .059, width * .5, .07, .04);
+    k.box('plain', BRASS, sign * .05, height / 2, face * .062, .07, height, .04);
+    for (let i = -2; i <= 2; i++) {
+      const angle = i * .58;
+      k.ball('plain', i % 2 ? leaf : BRASS, sign * .44 * Math.cos(angle), height / 2 + .44 * Math.sin(angle), face * .08, .145, .82, 2.45, .42, 0, sign * angle);
+    }
+    k.lit([1, .39, .21], sign * .09, height / 2, face * .138, .093);
+  }
 }
 /** A wind-up beetle on the floor, walking toward −z, with a key in its back. */
 export function bug(k: Kit) {
@@ -26,7 +61,14 @@ export function cog(k: Kit) {
   for (let i = 0; i < 8; i++) k.slab([.8, .52, .12], Math.cos(i * Math.PI / 4) * .2, Math.sin(i * Math.PI / 4) * .2, 0, .09, .09, .055, 0, 0, i * Math.PI / 4);
 }
 /** A vent's flap, hinged along its top edge at the origin. */
-export function flap(k: Kit) { k.box('plain', rgb('#b8923f'), 0, -.25, .01, .7, .5, .025); for (let i = 0; i < 4; i++) k.box('plain', DARK, 0, -.09 - i * .105, .026, .58, .045, .012); }
+export function flap(k: Kit) {
+  k.box('plain', rgb('#895832'), 0, -.25, .01, .7, .5, .025);
+  for (let i = 0; i < 4; i++) {
+    k.box('plain', DARK, 0, -.105 - i * .105, .026, .58, .068, .012)
+      .box('plain', BRASS, 0, -.079 - i * .105, .046, .6, .055, .019, 0, -.64);
+  }
+  for (const x of [-.32, .32]) for (const y of [-.04, -.46]) k.disc('plain', CREAM, x, y, .025, .017, 8, 0);
+}
 /** What a boo trap looks like before it springs: a crate, a lump under a dust sheet, a bundle of web on the ceiling. */
 export const crate = (k: Kit) => k.box('wood', WOOD, 0, .28, 0, .6, .56, .6).box('wood', WOOD_D, 0, .28, 0, .63, .08, .63).box('wood', WOOD_D, 0, .58, .02, .66, .06, .66, .15, 0, .07);
 export const lump = (k: Kit) => k.ball('plain', CREAM, 0, .32, 0, .42, .85).cone('plain', CREAM, .05, .78, 0, .26, .45, 8).ball('plain', CREAM, -.2, .12, .3, .25, .5);
@@ -61,12 +103,31 @@ export function wearerBody(k: Kit) {
   for (const side of [-1, 1]) k.tube('plain', stripes[0], side * .09, -1.36, 0, .075, .07, .34, 8).ball('plain', WOOD_D, side * .09, -1.56, -.04, .08, .5, 1, 1.5);
 }
 /** The wearer's boxing glove, punching toward +z, and one metre of the spring behind it (scaled to length). */
-export const glove = (k: Kit) => k.ball('plain', RED, 0, 0, .14, .13, 1.05, 1, 1.2).ball('plain', RED, -.1, -.02, .1, .06, 1, 1, 1.3).tube('plain', CREAM, 0, 0, 0, .09, .09, .1, 10, Math.PI / 2);
+export function glove(k: Kit) {
+  const berry = rgb('#93203f'), poppy = rgb('#ee4756');
+  // A spring-loaded mitten. From the wearer's end the cuff is a brass winding wheel.
+  k.ball('plain', berry, 0, -.015, .104, .124, .92, 1.1, 1.18)
+    .ball('plain', poppy, 0, .04, .15, .137, .86, 1.04, 1.08)
+    .ball('plain', RED, -.12, -.014, .119, .061, .97, .87, 1.39, .44)
+    .ball('plain', rgb('#ff9291'), -.04, .145, .116, .044, .24, 1.3, .81, .38)
+    .tube('plain', berry, 0, 0, .018, .101, .112, .091, 16, Math.PI / 2)
+    .tube('plain', BRASS, 0, 0, .003, .115, .115, .016, 16, Math.PI / 2)
+    .tube('plain', CREAM, 0, 0, -.029, .116, .121, .048, 16, Math.PI / 2)
+    .tube('plain', DARK, 0, 0, -.059, .118, .097, .018, 16, Math.PI / 2)
+    .ring('plain', BRASS, 0, 0, -.068, .081, .012, 0, 16)
+    .ball('plain', rgb('#27dcda'), 0, 0, -.067, .039, 1, 1, .52);
+  for (let i = 0; i < 8; i++) k.box('plain', CREAM, Math.sin(i * Math.PI / 4) * .056, Math.cos(i * Math.PI / 4) * .056, -.069, .009, .014, .006, 0, 0, -i * Math.PI / 4);
+}
 export function spring(k: Kit) { k.tube('plain', STEEL, 0, 0, .5, .02, .02, 1, 5, Math.PI / 2); for (let i = 0; i < 6; i++) k.ring('plain', STEEL, 0, 0, .08 + i * .16, .055, .012, 0, 8); }
 /** The lantern in the wearer's other hand, hanging from its handle at the origin. */
 export function lantern(k: Kit) {
-  k.ring('plain', BRASS, 0, -.03, 0, .035, .008, 0, 8).cone('plain', BRASS, 0, -.1, 0, .07, .06, 8).tube('plain', BRASS, 0, -.3, 0, .06, .07, .03, 8).lit([1.7, 1.25, .6], 0, -.21, 0, .04, .25, 0, 1.4);
-  for (const x of [-.05, .05]) for (const z of [-.05, .05]) k.tube('plain', BRASS, x, -.21, z, .006, .006, .17, 4);
+  k.ring('plain', BRASS, 0, -.03, 0, .038, .007, 0, 14)
+    .cone('plain', WOOD_D, 0, -.093, 0, .082, .07, 8)
+    .tube('plain', BRASS, 0, -.125, 0, .082, .085, .014, 8)
+    .tube('plain', WOOD_D, 0, -.302, 0, .083, .066, .035, 8)
+    .tube('plain', BRASS, 0, -.316, 0, .075, .07, .012, 8)
+    .lit([1.55, .91, .21], 0, -.218, 0, .035, .25, 0, 1.59);
+  for (const x of [-.05, .05]) for (const z of [-.05, .05]) k.tube('plain', WOOD_D, x, -.21, z, .008, .008, .17, 5);
 }
 export const pendulum = (k: Kit) => k.tube('plain', BRASS, 0, -.3, 0, .008, .008, .6, 4).tube('plain', BRASS, 0, -.62, 0, .075, .075, .02, 12, Math.PI / 2);
 export function orrery(k: Kit) {

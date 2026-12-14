@@ -1,12 +1,12 @@
 /**
  * The houses in 3D, shared by the glasses, the TV mirror and the phones' third-person view. The geometry is made in
  * build.ts; this file draws it. Budget: a house is three draw calls (floor, walls, furniture) and is built the first time it
- * is shown; props, mice, ghosts, crumbs, dust, doors and confetti are instanced; one spotlight is the gaze. No shadows.
+ * is shown; props, mice, ghosts, crumbs, dust, doors and confetti are instanced; one spotlight is the gaze. Contact shadows are baked or instanced.
  */
-import { BoxGeometry, type BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry, RingGeometry, SphereGeometry, SpotLight, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
+import { BoxGeometry, type BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry, RingGeometry, SphereGeometry, SpotLight, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import type { ResourceScope } from '../../../party-runtime/src/resources';
 import { forward } from '../../../party-xr/src/pose';
-import { CORAL, CREAM, GRAPE, INK, LIME, PROPS, SKY, SUN, bunny, floorTexture, furniture, lighter, merge, mouse, paint, slab, walls } from './build';
+import { CORAL, CREAM, GRAPE, INK, LIME, PROPS, SKY, SUN, bunny, details, doorLeaf, floorTexture, furniture, lighter, merge, mouse, paint, slab, walls } from './build';
 import { HOUSES } from './houses';
 import { CRUMB, DOOR, GAZE, GOLD, HX, HZ, RULES, TALL, WALL, gazeSpot, type Fx, type Gaze, type Head, type MouseView, type PropView, type Suspect } from './model';
 
@@ -20,46 +20,96 @@ export type Draw = {
   /** The warm-up target on the dust sheet, `[id, x, z]` in millimetres, and the milliseconds until a Shake lands (0: none coming). */
   drill?: readonly number[]; quake?: number;
   /** A phone's own: the gadgets this mouse has set off (a bit each; the rest get a pad on the floor), and whether it carries a crumb (the holes light up). */
-  done?: number; carrying?: boolean;
+  done?: number; carrying?: boolean; path?: [number, number][];
 };
 export type HouseView = ReturnType<typeof buildHouse>;
 export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toasts?: boolean } = {}) {
   const group = new Group(), body = new Group(), life = new Group(), cut = { at: { value: new Vector3(0, 0, -1) }, r: { value: 0 } };
-  // On a phone, whatever stands between the camera and the player's own mouse is cut away: a dithered hole around the mouse on screen, through anything nearer than it.
-  const lit = (more = {}) => {
+  // The cut runs through the mouse for tables and walls. Keep enough depth for its own disguise.
+  const lit = (more = {}, clearance = .048) => {
     const material = scope.own(new MeshLambertMaterial({ vertexColors: true, ...more }));
-    if (options.cut) material.onBeforeCompile = shader => { shader.uniforms.cutAt = cut.at; shader.uniforms.cutR = cut.r; shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec3 cutAt; uniform float cutR;\nvoid main() {\n\tif (vViewPosition.z < cutAt.z && distance(gl_FragCoord.xy, cutAt.xy) < cutR * (.8 + .2 * fract(dot(floor(gl_FragCoord.xy), vec2(.5, .25))))) discard;'); };
+    if (options.cut) material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, { cutAt: cut.at, cutR: cut.r, clearance: { value: clearance } });
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', `
+        uniform vec3 cutAt;
+        uniform float cutR, clearance;
+        void main() {
+          float fade = fract(dot(floor(gl_FragCoord.xy), vec2(.5, .25)));
+          if (vViewPosition.z < cutAt.z + clearance && distance(gl_FragCoord.xy, cutAt.xy) < cutR * (.84 + .16 * fade)) discard;
+      `);
+    };
     return material;
   };
-  const solid = lit(), open = lit({ side: DoubleSide }), tinted = scope.own(new MeshLambertMaterial({ vertexColors: true })), ghostly = scope.own(new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .62, depthWrite: false }));
+  const solid = lit(), open = lit({ side: DoubleSide }), china = options.cut ? lit({ side: DoubleSide }, -.111) : open;
+  const tinted = scope.own(new MeshLambertMaterial({ vertexColors: true })), ghostly = scope.own(new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .62, depthWrite: false }));
   // Each house is built the first time it is shown and kept: a tour comes back to it.
   const plane = scope.own(new PlaneGeometry(HX * 2, HZ * 2).rotateX(-Math.PI / 2)), built = new Map<number, { all: Group; floor: Mesh }>();
   let h = HOUSES[0], shown = -1, swings: number[] = [], torch = false, placing = false;
   const pool = <T extends BufferGeometry>(geometry: T, count: number, material: MeshLambertMaterial | MeshBasicMaterial = tinted, parent: Object3D = life) => { const mesh = new InstancedMesh(geometry, material, count); mesh.count = 0; mesh.frustumCulled = false; parent.add(mesh); scope.defer(() => mesh.dispose()); return mesh; };
   const flat = (color: string, more = {}) => scope.own(new MeshBasicMaterial({ color, transparent: true, depthWrite: false, toneMapped: false, ...more })), ringShape = scope.own(new RingGeometry(.78, 1, 32).rotateX(-Math.PI / 2));
-  const props = PROPS.map(build => pool(merge(scope, build()), 48, open)), mouseShape = merge(scope, mouse()), mice = pool(mouseShape, 40), ghosts = pool(mouseShape, 40, ghostly);
+  const accents = scope.own(new MeshLambertMaterial({ vertexColors: true }));
+  accents.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute float joint; attribute vec3 motion;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      if (abs(joint) == 1.0) {
+        transformed.z += joint * motion.x;
+        transformed.y += max(0.0, joint * motion.x) * .55;
+      } else if (joint == 2.0) transformed.y = .034 + (position.y - .034) * motion.y;
+      else if (joint == 3.0) transformed.x += motion.z * smoothstep(.015, .062, -position.z);
+    `);
+  };
+  const props = PROPS.map(build => pool(merge(scope, build()), 88, china)), mouseShape = merge(scope, mouse()), mice = pool(mouseShape, 40), faces = pool(merge(scope, details()), 40, accents), ghosts = pool(mouseShape, 40, ghostly);
+  const gait = new InstancedBufferAttribute(new Float32Array(faces.instanceMatrix.count * 3), 3);
+  faces.geometry.setAttribute('motion', gait);
+  const stamp = Object.assign(document.createElement('canvas'), { width: 48, height: 48 }), pen = stamp.getContext('2d')!;
+  const fade = pen.createRadialGradient(24, 24, 3, 24, 24, 24);
+  fade.addColorStop(0, '#ffffffaa'); fade.addColorStop(.58, '#ffffff63'); fade.addColorStop(1, '#ffffff00');
+  pen.fillStyle = fade; pen.fillRect(0, 0, 48, 48);
+  const shadows = pool(scope.own(new PlaneGeometry(.13, .116).rotateX(-Math.PI / 2)), 88, flat('#362145', { map: scope.own(new CanvasTexture(stamp)) }));
   const crumbShape = (color: string) => scope.own(paint(new CylinderGeometry(.016, .016, .014, 3), color)), crumbs = pool(crumbShape(CRUMB), 128), golds = pool(crumbShape(GOLD), 8);
   const dust = pool(scope.own(paint(new SphereGeometry(.02, 7, 5), '#efe3cc')), 192), confetti = pool(scope.own(paint(new BoxGeometry(.012, .012, .003), '#ffffff')), 96), rings = pool(ringShape, 64, flat('#ffffff', { opacity: .9 }));
   // Marks a phone alone is shown: a pad where a gadget is set off, and the holes while its mouse carries a crumb.
   const pads = pool(scope.own(new RingGeometry(.45, 1, 5).rotateX(-Math.PI / 2)), 24, flat('#ffffff', { opacity: .85 }));
+  const path = pool(scope.own(new RingGeometry(0, 1, 10).rotateX(-Math.PI / 2)), 20, flat('#fff77a'));
   // A door in every doorway, hinged on one jamb and standing open; a mouse that runs through sets it swinging.
-  const doors = pool(scope.own(paint(new BoxGeometry(DOOR - .02, .19, .012).translate((DOOR - .02) / 2, .1, 0), '#ffffff')), Math.max(...HOUSES.map(house => house.doors.length))), pools = [...props, mice, ghosts, crumbs, golds, dust, rings, pads, doors];
+  const doors = pool(merge(scope, doorLeaf()), Math.max(...HOUSES.map(house => house.doors.length)), solid), pools = [...props, mice, faces, ghosts, shadows, crumbs, golds, dust, rings, pads, path, doors];
   // The dust sheet over the house while the mice hide: the countdown and what to do with these seconds, written on top of it where the wearer is
   // looking anyway. The writing is a label of its own, turned by quarter turns to read the right way up from wherever the wearer sits.
   const canvasOf = (width: number, height: number) => { const canvas = Object.assign(document.createElement('canvas'), { width, height }), texture = scope.own(new CanvasTexture(canvas)); texture.colorSpace = SRGBColorSpace; return { c: canvas.getContext('2d')!, texture }; };
-  const spots = canvasOf(512, 366), words = canvasOf(512, 366); spots.c.fillStyle = SUN; spots.c.fillRect(0, 0, 512, 366); spots.c.fillStyle = '#ffe89a'; for (let i = 0; i < 40; i++) { spots.c.beginPath(); spots.c.arc(32 + i % 8 * 64, 30 + Math.floor(i / 8) * 76, 14, 0, Math.PI * 2); spots.c.fill(); }
+  const spots = canvasOf(768, 548), words = canvasOf(512, 366), cloth = spots.c;
+  // A gingham tea cloth with a stitched hem. It only needs uploading once.
+  cloth.fillStyle = '#ffcb62'; cloth.fillRect(0, 0, 768, 548);
+  cloth.fillStyle = 'rgba(255,249,217,.3)';
+  for (let i = 0; i < 14; i++) { cloth.fillRect(i * 56, 0, 28, 548); cloth.fillRect(0, i * 56, 768, 28); }
+  cloth.lineWidth = 12; cloth.strokeStyle = '#e67546'; cloth.strokeRect(10, 10, 748, 528);
+  cloth.setLineDash([6, 6]); cloth.lineWidth = 2; cloth.strokeStyle = CREAM; cloth.strokeRect(10, 10, 748, 528);
+  cloth.setLineDash([]); cloth.fillStyle = '#fff4cb';
+  for (let i = 0; i < 32; i++) {
+    const a = i * Math.PI / 16; cloth.beginPath(); cloth.arc(384 + Math.cos(a) * 145, 274 + Math.sin(a) * 145, 17, 0, 2 * Math.PI); cloth.fill();
+  }
+  cloth.beginPath(); cloth.ellipse(384, 274, 147, 147, 0, 0, 2 * Math.PI); cloth.fill();
+  cloth.lineWidth = 4; cloth.strokeStyle = '#ee9057'; cloth.stroke();
   const sheetSide = scope.own(new MeshLambertMaterial({ color: SUN, transparent: true })), sheetTop = scope.own(new MeshLambertMaterial({ map: spots.texture, transparent: true })), sheetWords = flat('#ffffff', { map: words.texture });
   const cover = new Mesh(scope.own(new BoxGeometry(HX * 2 + .12, TALL.sheet, HZ * 2 + .12).translate(0, TALL.sheet / 2, 0)), [sheetSide, sheetSide, sheetTop, sheetSide, sheetSide, sheetSide]), target = new Mesh(merge(scope, bunny()), tinted);
   const label = new Mesh(scope.own(new PlaneGeometry(HZ * 2, HZ * 2 * 366 / 512).rotateX(-Math.PI / 2).translate(0, TALL.sheet + .003, 0)), sheetWords);
-  let sheetShows = '', liftAt = 0; cover.visible = target.visible = false; cover.add(label);
-  const drawSheet = (count: string, hint: string) => {
-    if (count + hint === sheetShows) return; sheetShows = count + hint; const c = words.c;
-    c.clearRect(0, 0, 512, 366); c.fillStyle = INK; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 190px "Lilita One", system-ui, sans-serif'; c.fillText(count, 256, hint ? 150 : 196);
-    if (hint) { c.font = '900 34px Nunito, system-ui, sans-serif'; hint.split('\n').forEach((line, i) => c.fillText(line, 256, 282 + i * 42)); }
+  const trail = new Mesh(ringShape, flat(GRAPE)), shadow = new Mesh(scope.own(new RingGeometry(0, 1, 24).rotateX(-Math.PI / 2)), flat(INK, { opacity: .23 }));
+  trail.renderOrder = 5; shadow.renderOrder = 4;
+  let sheetShows = '', liftAt = 0, facing = 0; cover.visible = target.visible = false; cover.add(label, trail, shadow);
+  const drawSheet = (count: string, hint: string, popped: number) => {
+    const stars = RULES.drill[1], filled = Math.min(popped, stars);
+    if (count + hint + filled === sheetShows) return; sheetShows = count + hint + filled; const c = words.c;
+    c.clearRect(0, 0, 512, 366); c.fillStyle = INK; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 142px "Lilita One", system-ui, sans-serif'; c.fillText(count, 256, 143);
+    for (let i = 1; i <= stars; i++) {
+      const x = 256 + (i - 4) * 30, bonus = RULES.drill.some(p => p === i);
+      c.fillStyle = filled >= i ? GRAPE : '#e8a24e'; c.beginPath(); c.arc(x, 226, bonus ? 12 : 8, 0, Math.PI * 2); c.fill();
+      if (bonus) { c.font = '900 17px Nunito, system-ui, sans-serif'; c.fillStyle = CREAM; c.fillText('+', x, 226); }
+    }
+    c.fillStyle = INK;
+    if (hint) { c.font = '900 34px Nunito, system-ui, sans-serif'; hint.split('\n').forEach((line, i) => c.fillText(line, 256, 282 + i * 42, 504)); }
     words.texture.needsUpdate = true;
   };
   // Light: an even wash so nothing is dark on see-through glasses, and the gaze as a spotlight from the seeker's head.
-  const wash = new HemisphereLight('#ffffff', '#ffe2c4', 1.7), sun = new DirectionalLight('#ffffff', .9), beam = new SpotLight('#fff3c4', 0, 0, GAZE.near, .35, 0); sun.position.set(.5, 1.2, .7);
+  const wash = new HemisphereLight('#fff8f1', '#e4cffd', 1.5), sun = new DirectionalLight('#fff1d2', 1.23), beam = new SpotLight('#fff3c4', 0, 0, GAZE.near, .35, 0); sun.position.set(.5, 1.2, .7);
   // Markers: the ring under the aimed suspect, the hand on the floor, the pool of the gaze with the turn's clock ticking away around it, ripples, and "!" and "♪" over mice and gadgets.
   const over = { depthTest: false }, aimRing = new Mesh(ringShape, flat(LIME, over)), aimHalo = new Mesh(scope.own(new RingGeometry(.6, 1.18, 32).rotateX(-Math.PI / 2)), flat(LIME, { ...over, opacity: 0 })), grab = new Mesh(scope.own(new RingGeometry(.25, 1, 4, 1).rotateX(-Math.PI / 2)), flat(SKY, over));
   const eye = new Group(), poolRing = new Mesh(scope.own(new RingGeometry(.93, 1, 48).rotateX(-Math.PI / 2)), flat(SUN, { opacity: .8 })), poolHalo = new Mesh(scope.own(new RingGeometry(.84, 1.06, 48).rotateX(-Math.PI / 2)), flat(SUN, { opacity: 0 })), arcTone = flat(CREAM, over), arc = pool(scope.own(new BoxGeometry(.055, .004, .13)), TICKS, arcTone, eye), torchRing = new Mesh(scope.own(new RingGeometry(.975, 1, 64).rotateX(-Math.PI / 2)), flat(CREAM, { opacity: .55 }));
@@ -86,6 +136,8 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
   group.add(body, wash, sun, beam, beam.target, outline, filling); scope.defer(() => group.removeFromParent());
 
   const dummy = new Object3D(), tint = new Color(), smooth = new Map<number, { x: number; z: number; turn: number; pace: number; seen: number }>(), bits: { x: number; y: number; z: number; vx: number; vy: number; vz: number; born: number; tone: string; spin: number }[] = [];
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
+  let localSlot = -1, localKind = -1, changedAt = -1e9;
   let lastFx = -1, frameNo = 0, bold = 1, joltAt = -1e9;
   const put = (mesh: InstancedMesh, x: number, y: number, z: number, turn: number, scale: number, color?: string, tall = scale, tilt = 0) => {
     if (mesh.count >= mesh.instanceMatrix.count) return;
@@ -110,22 +162,23 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
     group, cut,
     /** Which house stands here (an index into HOUSES). A new one starts clean: nothing glides in from where the last house's things stood. */
     show(index: number) {
-      if (index === shown || !HOUSES[index]) return; shown = index; h = HOUSES[index]; swings = h.doors.map(() => -1e9); smooth.clear(); bits.length = 0;
+      if (index === shown || !HOUSES[index]) return; shown = index; h = HOUSES[index]; swings = h.doors.map(() => -1e9); smooth.clear(); bits.length = 0; localSlot = -1;
       if (!built.has(index)) { const all = new Group(), floor = new Mesh(plane, scope.own(new MeshLambertMaterial({ map: floorTexture(scope, h) }))); all.add(floor, new Mesh(merge(scope, walls(h)), solid), new Mesh(merge(scope, furniture(h)), open)); body.add(all); built.set(index, { all, floor }); }
       for (const [key, made] of built) { made.all.visible = key === index; made.floor.visible = !placing; }
     },
     /** How the house is lit. See-through glasses add light to the real room, so the wash stays up there; `glow` is the wearer's own brightness; lights out (`dark`) leaves a dim house and the torch. A phone keeps its lights on and is shown the torch's reach (`torch`). */
-    light({ additive = false, glow = 1, dark = false, ring = 1, torch: lit = dark }: { additive?: boolean; glow?: number; dark?: boolean; ring?: number; torch?: boolean }) { torch = lit; bold = ring; wash.intensity = (additive ? 2.1 : 1.7) * glow * (dark ? additive ? .5 : .3 : 1); sun.intensity = .9 * glow * (dark ? .25 : 1); },
+    light({ additive = false, glow = 1, dark = false, ring = 1, torch: lit = dark }: { additive?: boolean; glow?: number; dark?: boolean; ring?: number; torch?: boolean }) { torch = lit; bold = ring; wash.intensity = (additive ? 2.1 : 1.5) * glow * (dark ? additive ? .5 : .3 : 1); sun.intensity = 1.23 * glow * (dark ? .25 : 1); },
     /** Choosing where the house goes: its outline on the floor, and how far a steady look has got towards putting it down (0 to 1). */
     placing(on: boolean, progress = 0) { placing = on; outline.visible = on; life.visible = !on; const made = built.get(shown); if (made) made.floor.visible = !on; filling.visible = on && progress > 0; if (filling.visible) { filling.position.y = .014; filling.scale.setScalar(.15 + progress * .75); } },
     /** Where a mouse is drawn right now (smoothed), for a camera to follow. */
     where: (slot: number) => smooth.get(8000 + slot) ?? null,
     /** The dust sheet with the hide's countdown and a hint (read from `from`, the wearer's head in the house's frame), or null for the house: the sheet is whisked up and away as the hunt begins. */
-    sheet(text: { count: string; hint: string } | null, nowMs: number, from?: readonly number[]) {
+    sheet(text: { count: string; hint: string; popped: number } | null, nowMs: number, from?: readonly number[]) {
       if (text) {
-        cover.visible = true; life.visible = false; liftAt = 0; cover.position.y = 0; sheetSide.opacity = sheetTop.opacity = sheetWords.opacity = 1; drawSheet(text.count, text.hint);
+        cover.visible = true; life.visible = false; liftAt = 0; cover.position.y = 0; sheetSide.opacity = sheetTop.opacity = sheetWords.opacity = 1; drawSheet(text.count, text.hint, text.popped);
         // A wearer on a diagonal does not flip it back and forth: it turns only once they are well round the corner.
-        const side = from ? Math.atan2(from[0], from[2]) : label.rotation.y; if (Math.abs(Math.atan2(Math.sin(side - label.rotation.y), Math.cos(side - label.rotation.y))) > 1) label.rotation.y = Math.round(side / (Math.PI / 2)) * Math.PI / 2;
+        facing = from ? Math.atan2(from[0], from[2]) : label.rotation.y;
+        const side = facing; if (Math.abs(Math.atan2(Math.sin(side - label.rotation.y), Math.cos(side - label.rotation.y))) > 1) label.rotation.y = Math.round(side / (Math.PI / 2)) * Math.PI / 2;
         return;
       }
       if (!cover.visible) return; if (!liftAt) { liftAt = nowMs; life.visible = !placing; burst(0, 0, ['#efe3cc', CREAM, SUN], 40, nowMs, WALL); }
@@ -135,23 +188,44 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
       frameNo++; for (const mesh of pools) mesh.count = 0; let bang = 0;
       // A Shake coming: the whole house trembles harder until it lands with a jolt.
       const warn = d.quake ? 1 - Math.min(1, d.quake / RULES.quakeMs) : 0, jolt = Math.max(0, 1 - (nowMs - joltAt) / 450), shake = .004 + warn * .012 + jolt * .03;
-      if (d.quake || jolt) { body.position.set(Math.sin(nowMs / 23) * shake, 0, Math.cos(nowMs / 31) * shake); body.rotation.z = Math.sin(nowMs / 17) * shake * .5; } else { body.position.set(0, 0, 0); body.rotation.z = 0; }
+      if ((d.quake || jolt) && !(reduced && reduced.matches)) { body.position.set(Math.sin(nowMs / 23) * shake, 0, Math.cos(nowMs / 31) * shake); body.rotation.z = Math.sin(nowMs / 17) * shake * .5; } else { body.position.set(0, 0, 0); body.rotation.z = 0; }
       for (const prop of d.props) {
         // A prop on the move rocks as it goes, a real one in a ghost's grip and a pretend one alike.
         const at = prop.id ? glide(prop.id, prop.x, prop.z, prop.turn, dt) : { ...prop, pace: prop.haunted ? .12 : 0 };
+        put(shadows, at.x - .006, .002, at.z - .01, 0, 1);
         put(props[prop.kind] ?? props[0], at.x, 0, at.z, prop.turn, PROP, undefined, PROP, Math.sin(nowMs / 60 + prop.x * 40) * Math.min(.07, at.pace * .5));
         if (prop.haunted) put(rings, at.x, .007, at.z, 0, .085 + Math.sin(nowMs / 120) * .01, GRAPE, 1);
       }
       for (const item of d.mice) {
         const at = glide(8000 + item.slot, item.x, item.z, item.heading, dt), color = d.colors[item.slot] ?? '#ffffff', mine = item.slot === d.me, hop = Math.abs(Math.sin(nowMs / 70 + item.slot)) * Math.min(.012, at.pace * .05);
+        // A little puff on your own phone confirms the swap. Nobody else can use it to spot you.
+        let pop = 0;
+        if (mine && !item.caught) {
+          if (localSlot === item.slot && localKind !== item.kind && !(reduced && reduced.matches)) {
+            changedAt = nowMs; burst(at.x, at.z, [color, CREAM, SUN], 14, nowMs);
+          }
+          localSlot = item.slot; localKind = item.kind;
+          const t = Math.min(1, (nowMs - changedAt) / 370);
+          pop = Math.sin(t * Math.PI * 2) * (1 - t) * .28;
+        }
         // A caught mouse is a ghost: pale, see-through and afloat. Otherwise its disguise, or the mouse.
+        if (!item.caught) put(shadows, at.x - .006, .002, at.z - .01, 0, item.kind >= 0 ? 1 : .98 - hop * 9);
         if (item.caught) put(ghosts, at.x, .05 + Math.sin(nowMs / 380 + item.slot) * .014, at.z, at.turn, MOUSE * 1.1, lighter(color, .5), MOUSE * 1.1, Math.sin(nowMs / 520 + item.slot) * .16);
-        else if (item.kind >= 0) put(props[item.kind] ?? props[0], at.x, 0, at.z, at.turn, PROP * (mine ? 1 + Math.sin(nowMs / 160) * .03 : 1), undefined, PROP, Math.sin(nowMs / 60 + item.slot) * Math.min(.07, at.pace * .5));
-        else put(mice, at.x, hop, at.z, at.turn, MOUSE, color);
-        if (item.carry && !item.caught) put(item.carry === 2 ? golds : crumbs, at.x, .085 + hop, at.z, nowMs / 300, item.carry === 2 ? 1.6 : 1.2);
+        else if (item.kind >= 0) put(props[item.kind] ?? props[0], at.x, 0, at.z, at.turn, PROP * (mine ? 1 + Math.sin(nowMs / 160) * .03 - pop * .5 : 1), undefined, PROP * (1 + pop), Math.sin(nowMs / 60 + item.slot) * Math.min(.07, at.pace * .5));
+        else {
+          const cycle = nowMs / 70 + item.slot, run = Math.min(1, at.pace * 3);
+          const height = MOUSE * (1 + .027 * Math.sin(cycle / 5) + hop * 6 - .038 * run + pop);
+          const turn = at.turn + Math.sin(cycle) * run * .095, tilt = -.04 + .1 * run * Math.cos(cycle * 2);
+          put(mice, at.x, hop, at.z, turn, MOUSE, color, height, tilt);
+          const blink = Math.min(1, Math.abs((nowMs + item.slot * 1279) % 3720 - 75) / 75);
+          gait.setXYZ(faces.count, Math.cos(cycle) * run * .013, Math.max(.08, blink), .008 * Math.sin(cycle / 5) + .019 * run * Math.sin(cycle));
+          put(faces, at.x, hop, at.z, turn, MOUSE, undefined, height, tilt);
+        }
+        if (item.carry && !item.caught) put(item.carry === 2 ? golds : crumbs, at.x, .116 + hop, at.z, nowMs / 300, item.carry === 2 ? 1.6 : 1.2);
         if (d.rings && (mine || !item.caught)) put(rings, at.x, .006, at.z, 0, mine ? .075 : .052, color, 1);
         if (item.exposed && !item.caught && bang < bangs.length) { const sprite = bangs[bang++]; sprite.visible = true; sprite.position.set(at.x, .2, at.z); sprite.scale.setScalar(.085 + Math.sin(nowMs / 60) * .012); }
       }
+      if (faces.count) gait.needsUpdate = true;
       for (; bang < bangs.length; bang++) bangs[bang].visible = false;
       for (const [key, at] of smooth) if (at.seen !== frameNo) smooth.delete(key);
       for (const crumb of d.crumbs) {
@@ -162,13 +236,26 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
       for (const puff of d.dust) put(dust, puff.x, .014 + puff.age * .012, puff.z, puff.x * 40, (.7 + puff.age * .35) * Math.max(.15, 1 - puff.age / 4.6));
       if (d.done !== undefined) h.gadgets.forEach((gadget, i) => { if (!(d.done! >> i & 1)) put(pads, gadget.x, .005, gadget.z, nowMs / 900, .05 + Math.sin(nowMs / 300 + i) * .006, GRAPE, 1); });
       if (d.carrying) for (const hole of h.holes) put(pads, hole.x + hole.nx * .07, .005, hole.z + hole.nz * .07, -nowMs / 500, .07 + Math.sin(nowMs / 150) * .012, CRUMB, 1);
+      // A trail of light on the phone only. Leave enough of a gap to read the mouse's own ring.
+      if (d.path) for (let i = 2; i < Math.min(42, d.path.length); i += 2) {
+        const [x, z] = d.path[i]; put(path, x, .009, z, 0, .012 + .005 * Math.cos(i * .6 - nowMs / 155));
+      }
       h.doors.forEach((door, i) => {
         const since = (nowMs - swings[i]) / 1000, swing = since < 2.4 ? Math.exp(-since / .6) * Math.sin(since * 9) * .9 : 0, hinge = door.c - DOOR / 2 + .01;
         put(doors, door.along === 'x' ? hinge : door.at, 0, door.along === 'x' ? door.at : hinge, (door.along === 'x' ? 0 : -Math.PI / 2) + 1.2 + swing, 1, [CORAL, SKY, SUN, LIME, GRAPE][i % 5]);
       });
       // The warm-up target hops about on the sheet, looking the wearer's way.
       const [, bx, bz] = d.drill ?? []; target.visible = bx !== undefined && cover.visible && !liftAt;
-      if (target.visible) { target.position.set(bx / 1000, TALL.sheet + Math.abs(Math.sin(nowMs / 190)) * .035, bz / 1000); target.rotation.y = Math.sin(nowMs / 700) * .7; target.scale.set(BUNNY, BUNNY * (1 + Math.sin(nowMs / 95) * .06), BUNNY); }
+      trail.visible = shadow.visible = target.visible;
+      if (target.visible) {
+        const jump = Math.abs(Math.sin(nowMs / 190)), stretch = .93 + .14 * jump;
+        target.position.set(bx / 1000, TALL.sheet + jump * .035, bz / 1000);
+        target.rotation.y = facing + Math.sin(nowMs / 700) * .28;
+        target.scale.set(BUNNY / Math.sqrt(stretch), BUNNY * stretch, BUNNY);
+        trail.position.set(target.position.x, TALL.sheet + .009, target.position.z);
+        shadow.position.copy(trail.position); shadow.scale.setScalar(.095 - jump * .021);
+        trail.scale.setScalar(.125 + jump * .018);
+      }
       const live = bits.filter(bit => nowMs - bit.born < 1400); bits.length = 0; bits.push(...live); confetti.count = 0;
       for (const bit of bits) { const t = (nowMs - bit.born) / 1000; put(confetti, bit.x + bit.vx * t, Math.max(.008, bit.y + bit.vy * t - 2.2 * t * t), bit.z + bit.vz * t, bit.spin + t * 9, 1.5, bit.tone, 1.5, t * 7); }
       for (const mesh of [...pools, confetti]) { mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }

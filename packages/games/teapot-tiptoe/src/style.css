@@ -17,6 +17,10 @@
 .tt-score, .tt-pace { margin: 0; padding: .15em .6em; border-radius: 99px; background: rgba(5, 7, 26, .78); text-align: center; font-size: .85rem; } .tt-score b { font-size: 1.25rem; color: var(--kp-sun); } .tt-score em { color: var(--kp-sun); font-style: normal; }
 .tt-pace { font: 800 .72rem/1.3 Nunito, system-ui, sans-serif; } .tt-pace[data-run] { background: var(--kp-coral); color: var(--kp-ink); }
 .tt-right .kp-btn { width: 100%; min-height: 48px; touch-action: none; } .tt-right .tt-disguise { min-height: 60px; }
+.tt-prep { display: grid; align-content: center; gap: 2px; min-height: 48px; padding: 3px; border: 2px solid #c8a9ff; background: #281941ed; border-radius: 14px; color: var(--kp-cream); font: 800 .76rem/1.1 Nunito, system-ui, sans-serif; text-align: center; }
+.tt-prep strong { font: 400 1rem/1.12 'Lilita One', system-ui, sans-serif; color: #decaff; }
+.tt-prep[data-ready] { border-color: var(--kp-lime); }
+.tt-prep[data-ready] strong { color: var(--kp-lime); }
 .tt-phone[data-level=hide] { --tt-level: var(--kp-sky); } .tt-phone[data-level=watch1] { --tt-level: var(--kp-sun); } .tt-phone[data-level=watch2] { --tt-level: #ff9a3c; }
 .tt-phone[data-level=watch3], .tt-phone[data-level=spotted], .tt-phone[data-level=quake] { --tt-level: var(--kp-coral); } .tt-phone[data-level=ghost] { --tt-level: var(--kp-grape); }
 .tt-phone[data-level=watch3] .tt-view::after, .tt-phone[data-level=spotted] .tt-view::after, .tt-phone[data-level=quake] .tt-view::after { animation: tt-alarm .32s steps(2, jump-none) infinite; }
@@ -24,7 +28,7 @@
 @keyframes tt-alarm { from { box-shadow: inset 0 0 0 5px var(--kp-coral); } to { box-shadow: inset 0 0 0 12px var(--kp-cream); } }
 @media (orientation: portrait) { .tt-phone { --tt-deck: 208px; --tt-bar: 2.3rem; } .tt-right { width: min(50vw, 13.5rem); } .tt-left .kp-steer-pad { width: clamp(118px, 38vw, 170px); } }
 /* A phone on its side has no room for the score between the corner map and the buttons: it moves up into the end of the status bar, and the hint keeps to the rest of it. */
-@media (orientation: landscape) and (max-height: 430px) { .tt-left .kp-steer-pad { width: clamp(118px, 20vw, 150px); } .tt-status { padding-right: 44%; } .tt-pace { display: none; } .tt-mini { top: 6px; width: clamp(92px, 16vw, 140px); }
+@media (orientation: landscape) and (max-height: 430px) { .tt-left .kp-steer-pad { width: clamp(118px, 20vw, 150px); } .tt-right { width: min(29vw, 11rem); } .tt-right .kp-btn { min-height: 46px; padding: .36rem .45rem; font-size: 1rem; } .tt-status { padding-right: 44%; } .tt-pace { display: none; } .tt-mini { top: 6px; width: clamp(92px, 16vw, 140px); }
   .tt-score { position: fixed; top: var(--tt-top); right: 0; height: var(--tt-bar); padding: 0 max(10px, var(--safe-right)) 0 .8em; display: flex; align-items: center; gap: .3em; border-radius: 0 0 0 .9em; background: var(--kp-ink); } }
 @media (prefers-reduced-motion: reduce) { .tt-phone .tt-view::after, .tt-phone .tt-status { animation: none !important; } }
 /* Between turns on a phone. A full house is thirty-two names: the list scrolls inside the panel, under a line that says where this player stands. */
@@ -44,9 +48,8 @@
 @media (orientation: landscape) and (max-height: 430px) { .tt-results .tt-art { width: 6.5rem; } }
 /* The picture, the lobby's pitch on the TV, and the settings with their tuning table. */
 .tt-art { display: block; height: auto; border-radius: 1rem; }
-.tt-lobby { display: grid; grid-template-columns: minmax(9rem, 17rem) 1fr; gap: 1.2rem; align-items: center; margin-top: .8rem; } .tt-lobby .tt-art { width: 100%; } .tt-lobby h2 { margin: 0 0 .3rem; } .tt-lobby ul { margin: 0; padding-left: 1.2em; display: grid; gap: .2rem; }
+.tt-lobby { margin-top: .8rem; } .tt-lobby h2 { margin: 0 0 .3rem; } .tt-lobby ul { margin: 0; padding-left: 1.2em; display: grid; gap: .2rem; }
 .tt-tonight { margin: .5rem 0 0; padding: .4em .8em; border-radius: .8em; background: rgba(255, 246, 229, .1); }
-@media (max-width: 700px) { .tt-lobby { grid-template-columns: 1fr; } .tt-lobby .tt-art { max-width: 14rem; } }
 .tt-settings { display: grid; gap: .7rem; } .tt-check { display: flex; align-items: center; gap: .6em; font-weight: 800; } .tt-check input { width: 1.5rem; height: 1.5rem; min-height: 0; }
 .tt-tunebox { border: 2px solid rgba(255, 246, 229, .25); border-radius: .9rem; padding: .2rem .8rem; } .tt-tunebox summary { cursor: pointer; font-weight: 800; padding: .6rem 0; } .tt-tunebox > p { margin: 0 0 .6rem; }
 .tt-tune { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .5rem .9rem; padding-bottom: .7rem; }

@@ -39,6 +39,7 @@ try {
   const until = async (label, read, test, ms = 20000) => { let value; for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) { value = await read(); if (value && test(value)) return value; } throw new Error(`Timed out: ${label}. Last value: ${JSON.stringify(value)?.slice(0, 600)}`); };
   const device = (body, ...values) => glasses.evaluate(new Function('values', `const device = window.__xrDevice; ${body}`), values);
 
+  const lookDown = () => device('device.quaternion.set(Math.sin(-.43), 0, 0, Math.cos(-.43));');
   const code = await hostGame(tv, base, args.game, { viaPicker: args['via-picker'] });
   await joinSeat(glasses, headsetBase, code, 'Glasses'); await joinSeat(phone, base, code, 'Sam');
   check('the headset page is a secure context with navigator.xr', await glasses.evaluate(() => isSecureContext && !!navigator.xr), { origin: headsetBase });
@@ -71,6 +72,15 @@ try {
   if (args.probe) { report.probe = await glasses.evaluate(new Function(`return (${args.probe});`)); console.log('probe', JSON.stringify(report.probe)); }
   await sleep(500); await glasses.screenshot({ path: `${out}/05-in-session-stereo.png` });
 
+  if (args.game === 'teapot-tiptoe') {
+    // Stay level for longer than the default dwell, then deliberately pick a floor spot.
+    await sleep(1400);
+    check('looking straight ahead never places the house', (await headset()).pose.worn === false);
+    await lookDown();
+    const placed = await until('house placed by a steady look down', headset, value => value.pose.worn);
+    check('looking down places the house without a pinch', placed.input.selects === a.input.selects);
+    await glasses.screenshot({ path: `${out}/05b-house-placed.png` });
+  }
   await device('device.position.set(values[0], values[1], values[2]); device.quaternion.set(0, Math.sin(values[3] / 2), 0, Math.cos(values[3] / 2));', .3, 1.45, -.2, .6);
   const moved = await until('head pose follows the device', headset, value => Math.abs(value.input.head.p[0] - .3) < .02 && Math.abs(value.input.head.p[1] - 1.45) < .02);
   check('head pose from the XR frame reaches the game', true, { head: moved.input.head, worn: moved.pose.worn, mode: moved.pose.mode });
@@ -78,6 +88,13 @@ try {
   check('the TV mirrors the head pose through the room server', true, { sent: mirrored.sent.head.p, shown: mirrored.shown.head.p });
   await tv.screenshot({ path: `${out}/06-tv-mirror.png` });
 
+  if (args.game === 'tiny-town-tantrum') {
+    // Only the active giant sends hand actions through to the TV.
+    await click(phone, 'Start my turn');
+    await phone.locator('.ttt-phone[data-phase="live"]').waitFor();
+    await until('giant sees the live turn', () => glasses.evaluate(() => window.__tttView?.phase), phase => phase === 'live');
+    check('the giant starts the live turn from the phone', true);
+  }
   // Hands only: a pinch is the select, the ray comes from the hand, fingertips arrive.
   const hands = await until('hand tracked', headset, value => !!value.input.hands.right && value.input.rayFrom === 'hand');
   check('tracked hand: fingertip joints and a hand ray', true, { tip: hands.input.hands.right.tip, rayFrom: hands.input.rayFrom });
@@ -87,25 +104,42 @@ try {
   await until('TV sees the select', mirror, value => value.selects === pinched.input.selects); check('the select count reaches the TV', true);
   await device("device.hands.right.updatePinchValue(0);"); await until('pinch released', headset, value => !value.input.select); check('releasing the pinch releases the select', true);
 
+  await device("device.hands.left.updatePinchValue(1);");
+  const left = await until('left pinch selects', headset, value => value.input.select && value.input.selects !== pinched.input.selects);
+  check('the other hand takes over without a second press', left.input.selectHand === 'left' && left.input.selects === (pinched.input.selects + 1) % 256);
+  await device("device.hands.left.updatePinchValue(0);");
+  await until('left pinch released', headset, value => !value.input.select);
   await device("device.primaryInputMode = 'controller';");
   const stick = await until('controller present', headset, value => !value.input.hands.right && !value.input.hands.left);
   const count = stick.input.selects; await device("device.controllers.right.updateButtonValue('trigger', 1);");
   const pulled = await until('trigger selects', headset, value => value.input.select && value.input.selects !== count);
   check('a controller, if one appears, also selects', pulled.input.selectHand === null && pulled.input.rayFrom === 'hand', { rayFrom: pulled.input.rayFrom });
-  await device("device.controllers.right.updateButtonValue('trigger', 0); device.primaryInputMode = 'hand';");
-
+  // Hide during a held selection. No animation frame or release event is guaranteed before the device sleeps.
   await device("device.updateVisibilityState('hidden');");
   const hidden = await until('hidden session is not worn', async () => ({ sent: (await headset()).pose, shown: await mirror() }), value => value.sent.worn === false && value.shown?.worn === false);
   check('glasses off (session hidden): the pose says not worn, on the headset and on the TV', true, { worn: hidden.sent.worn });
+  check('hiding releases held input on both screens', !hidden.sent.select && !hidden.shown.select);
+  await device("device.controllers.right.updateButtonValue('trigger', 0); device.primaryInputMode = 'hand';");
+  if (args.game === 'teapot-tiptoe') await lookDown();
   await device("device.updateVisibilityState('visible');"); await until('visible again', headset, value => value.pose.worn === true); check('glasses back on: worn again', true);
 
+  await until('hands restored', headset, value => !!value.input.hands.right && !value.input.select);
+  await device("device.hands.right.updatePinchValue(1);");
+  const last = await until('hold during direct end', headset, value => value.input.select);
   await device('return device.activeSession.end();');
   const ended = await until('session ended', headset, value => value.state.link.status === 'idle' && value.pose.worn === false);
   check('session end returns to the 2D page, idle and not worn', !!ended.state.enters);
+  const released = await until('mirror releases on direct end', mirror, value => value && !value.worn && !value.select);
+  check('ending mid-pinch stops the old press and keeps the count', !ended.pose.select && released.selects === last.input.selects);
+  await device("device.hands.right.updatePinchValue(0);");
   await glasses.screenshot({ path: `${out}/07-after-exit.png` });
   await glasses.getByRole('button', { name: /^Enter (VR|AR)$/ }).click();
+  if (args.game === 'teapot-tiptoe') await lookDown();
   await until('re-entered', headset, value => value.state.link.status === 'presenting' && value.pose.worn === true); check('re-entry on the same page works', true);
-  await sleep(400); await glasses.screenshot({ path: `${out}/08-re-entered.png` }); await tv.screenshot({ path: `${out}/09-tv-after-re-entry.png` });
+  await sleep(400);
+  const resumed = await headset();
+  check('re-entering with open hands produces no extra pinch', !resumed.pose.select && resumed.pose.selects === last.input.selects);
+  await glasses.screenshot({ path: `${out}/08-re-entered.png` }); await tv.screenshot({ path: `${out}/09-tv-after-re-entry.png` });
   report.errors = { tv: tv.errors, glasses: glasses.errors, phone: phone.errors };
   check('no page errors', !tv.errors.length && !glasses.errors.length && !phone.errors.length, report.errors);
 } catch (error) { check('run completed', false, String(error?.message ?? error).slice(0, 900)); }

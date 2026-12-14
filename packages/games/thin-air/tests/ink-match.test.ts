@@ -43,7 +43,7 @@ test('simplification keeps ends and corners, drops points on a straight run, and
   for (const short of ['', packPoints([[0, 0, 0]]), packPoints([[0, 0, 0], [1, 1, 1]])]) assert.equal(simplify(short), short);
 });
 
-test('the word list: twenty packs, four difficulties, every word unique, typeable and judged right', () => {
+test('the word list: twenty-two packs, four difficulties, every word unique, typeable and judged right', () => {
   assert(WORDS.length >= 1500, String(WORDS.length));
   assert.equal(new Set(WORDS.map(item => fold(item.word).compact)).size, WORDS.length, 'no word twice, however it is spelt');
   assert.deepEqual([...new Set(WORDS.map(item => item.cat))], PACKS.slice(1).map(pack => pack[0]), 'every pack on the settings screen has words, and no others');

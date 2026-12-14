@@ -16,35 +16,48 @@ export class XrStage {
   private source: XRHitTestSource | null = null;
   private asked: XRSession | null = null;
   private anchor: XRAnchor | null = null;
-  constructor(scope: ResourceScope) { scope.defer(() => { this.source?.cancel?.(); this.group.removeFromParent(); }); }
+  private placement = 0;
+  constructor(scope: ResourceScope) { scope.defer(() => { this.asked = null; this.releaseAnchor(); this.source?.cancel(); this.group.removeFromParent(); }); }
+  private releaseAnchor() { this.placement++; this.anchor?.delete(); this.anchor = null; }
   /** Put the stage at a point, turned to `yaw`. All values are in the parent's space (the rig's tracking space). */
-  placeAt(p: Vec3, yaw: number) { this.group.position.set(...p); this.group.rotation.set(0, yaw, 0); this.placed = true; this.anchor = null; }
+  placeAt(p: Vec3, yaw: number) { this.releaseAnchor(); this.group.position.set(...p); this.group.rotation.set(0, yaw, 0); this.placed = true; }
   /** No surface needed: `distance` ahead of the head along the floor, at `height`, facing the same way as the wearer. */
   placeAhead(head: { p: Vec3; q: Quat }, distance = .8, height = .75) {
     const yaw = yawOf(head.q); this.placeAt([head.p[0] - Math.sin(yaw) * distance, height, head.p[2] - Math.cos(yaw) * distance], yaw);
   }
   /**
    * Where the wearer's gaze meets a real surface, when the session granted `hit-test`; otherwise null (use `placeAhead`).
-   * Call every XR frame while placing. The first call asks for the hit-test source.
+   * Call every XR frame while placing. Filter by position and the surface normal's vertical component if needed.
    */
-  surface(link: XrLink, frame: XRFrame | null): { p: Vec3; hit: XRHitTestResult } | null {
+  surface(link: XrLink, frame: XRFrame | null, accepts?: (p: Vec3, up: number) => boolean): { p: Vec3; hit: XRHitTestResult } | null {
     const session = link.session, space = link.space;
     if (!session || !space || !frame || !link.state.features.includes('hit-test') && !session.requestHitTestSource) return null;
     if (this.asked !== session) {
-      this.asked = session; this.source = null;
-      void session.requestReferenceSpace('viewer').then(viewer => session.requestHitTestSource?.({ space: viewer })).then(source => { if (this.asked === session) this.source = source ?? null; }).catch(() => {});
+      this.source?.cancel(); this.asked = session; this.source = null;
+      void session.requestReferenceSpace('viewer').then(viewer => session.requestHitTestSource?.({ space: viewer })).then(source => {
+        if (this.asked === session) this.source = source ?? null;
+        else source?.cancel();
+      }).catch(() => {});
     }
-    const hit = this.source ? frame.getHitTestResults(this.source)[0] : undefined, pose = hit?.getPose(space);
-    return hit && pose ? { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], hit } : null;
+    if (this.source) for (const hit of frame.getHitTestResults(this.source)) {
+      const pose = hit.getPose(space); if (!pose) continue;
+      const { position, orientation: q } = pose.transform, p: Vec3 = [position.x, position.y, position.z];
+      if (!accepts || accepts(p, 1 - 2 * (q.x * q.x + q.z * q.z))) return { p, hit };
+    }
+    return null;
   }
   /** Place on a hit-test result and, where the session has anchors, pin it there so tracking corrections do not slide it. */
   placeOn(found: { p: Vec3; hit: XRHitTestResult }, head: { p: Vec3; q: Quat }) {
     const away = forward(head.q); this.placeAt(found.p, Math.atan2(-away[0], -away[2]));
-    void found.hit.createAnchor?.()?.then(anchor => { if (this.placed) this.anchor = anchor; }).catch(() => {});
+    const placement = this.placement;
+    void found.hit.createAnchor?.()?.then(anchor => {
+      if (this.placed && placement === this.placement) this.anchor = anchor;
+      else anchor.delete();
+    }).catch(() => {});
   }
   /** Follow the anchor, if there is one. Call every XR frame. */
   track(link: XrLink, frame: XRFrame | null) {
-    if (!this.anchor || !frame || !link.space) return;
+    if (!this.placed || !this.anchor || !frame || !link.space) return;
     try { const pose = frame.getPose(this.anchor.anchorSpace, link.space); if (pose) this.group.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z); } catch { this.anchor = null; }
   }
 }

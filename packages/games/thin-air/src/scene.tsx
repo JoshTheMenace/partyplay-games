@@ -9,8 +9,10 @@ import { ResourceScope } from '../../../party-runtime/src/index';
 import { PoseTrack, XrHeadsetPanel, XrMirrorFrame, XrSfx, XrStage, isStandInSeat, mountXrHeadset, mountXrMirror, neutralStage, setLayer, unpackPose, useSlowed, type XrHeadset } from '../../../party-xr/src/client';
 import { SOUNDS } from './audio';
 import { Sparks } from './fx';
+import { skyline } from './skyline';
 import { TvHud } from './hud';
-import { INK, addTail, unpackPoints, type Growing } from './ink';
+import { INK, unpackPoints } from './ink';
+import { lines, LiveLine } from './sketch';
 import { Ribbon, inkMaterials, type Line } from './ribbon';
 import { TILE_MS, finaleBeat } from './show';
 import { TuningPanel } from './tune';
@@ -25,13 +27,13 @@ const BACKDROP = '#070a22', ease = (dt: number, tau: number) => 1 - Math.exp(-dt
 /** The room sits three metres from a screen: the TV draws the same lines nearly twice as thick as the glasses do. */
 const TV_INK = 1.8;
 const TINTS = COLORS.map(color => new Color(color)), MOTE = new Color('#3f59b8'), MISS = new Color('#ff5748');
-const lines = (ink: readonly string[]): Line[] => ink.map(stroke => ({ c: Number(stroke[0]), pts: unpackPoints(stroke.slice(1)) }));
 
 /** The shared ink of a scene: closed strokes follow the snapshot cache revision, the open stroke grows from its tail. */
 function buildInk(scope: ResourceScope, parent: Group, depthCue: number, local: boolean, pool: boolean) {
-  const materials = inkMaterials(scope, depthCue, pool), closed = new Ribbon(scope, materials, INK.points), open = new Ribbon(scope, materials, INK.strokePoints * 3);
+  const materials = inkMaterials(scope, depthCue, pool), closed = new Ribbon(scope, materials), open = new Ribbon(scope, materials, INK.strokePoints * 3);
   parent.add(closed.group, open.group);
-  let rev = -1, live: Growing & { t: number; k: number; c: number } = { t: 0, k: 0, c: 0, d: '', lost: 0 }, shown = '';
+  const live = new LiveLine();
+  let rev = -1, shown: Line | null = null;
   return {
     materials, closed, open,
     /** After something else borrowed the ribbons (the gallery): draw from the view again. */
@@ -40,11 +42,8 @@ function buildInk(scope: ResourceScope, parent: Group, depthCue: number, local: 
       if (view.rev !== rev) { rev = view.rev; closed.set(lines(view.ink)); }
       // The glasses draw their own open stroke from local points; every other screen assembles it from the relayed tail.
       if (local) return;
-      const pen = view.pen;
-      if (!pen) { if (shown) { shown = ''; live = { ...live, k: 0, d: '', lost: 0 }; open.set([]); } return; }
-      if (pen.t !== live.t || pen.k !== live.k) live = { t: pen.t, k: pen.k, c: pen.c, d: '', lost: pen.i };
-      addTail(live, pen.i, pen.d, INK.strokePoints);
-      if (live.d !== shown) { shown = live.d; open.set([{ c: live.c, pts: unpackPoints(live.d) }]); }
+      const line = live.read(view.pen);
+      if (line !== shown) { shown = line; open.set(line ? [line] : []); }
     },
   };
 }
@@ -69,6 +68,7 @@ function plate(scope: ResourceScope) {
 function mountTv(scope: ResourceScope, canvas: HTMLCanvasElement, scene: Scene, sfx: XrSfx, track: PoseTrack, props: () => Props, ready: () => void, fail: (error: unknown) => void) {
   const stage = new Group(), ink = buildInk(scope, stage, .5, false, true), disc = plate(scope), motes = new Sparks(scope, 110, 7, .3, .006), sparks = new Sparks(scope, 280, 15, 1.6, -.3);
   const floor = neutralStage(scope, 2.6).floor; floor.material.color.set('#6f6f8c');
+  floor.material.transparent = true; floor.material.opacity = .58; floor.material.depthWrite = false;
   stage.add(floor, disc, motes.points, sparks.points); scene.add(stage, new HemisphereLight('#ffffff', '#3b4a9c', 2.6)); scene.background = new Color(BACKDROP);
   const tip = new Mesh(scope.own(new SphereGeometry(.009, 12, 8)), scope.own(new MeshBasicMaterial({ color: COLORS[0], toneMapped: false, fog: false }))); tip.visible = false; stage.add(tip);
   const eye = new Vector3(0, 1.58, 0), focus = new Vector3(0, 1.3, -.55), target = new Vector3(), scratch = new Vector3(), tipTarget = new Vector3(), from = new Vector3(0, 1.9, 1.2), at = new Vector3(0, 1.3, -.55), tint = new Color();
@@ -105,8 +105,8 @@ function mountTv(scope: ResourceScope, canvas: HTMLCanvasElement, scene: Scene, 
       if (span > .08) { const to = Math.atan2(dx, dz); heading += Math.atan2(Math.sin(to - heading), Math.cos(to - heading)) * ease(dt, .9); }
       // Never still: a slow sway turns depth into parallax. The reveal takes one full turn around the drawing; the gallery sweeps past each one.
       const angle = reduced.matches ? .2 : view?.phase === 'recap' ? .2 + smooth((since / 1000 - .9) / 7.6) * Math.PI * 2 : show && item >= 0 ? (show.at / show.each - .5) * 1.5 : .2 + Math.sin(seconds * .5) * .15;
-      const distance = Math.max(Math.hypot(span, eye.y - focus.y) + .12, radius / .24), flat = Math.cos(elevation) * distance;
-      from.set(focus.x + Math.sin(heading + angle) * flat, focus.y + Math.sin(elevation) * distance, focus.z + Math.cos(heading + angle) * flat); at.copy(focus); ink.materials.focus(distance);
+      const distance = Math.max(.69, radius / .253), flat = Math.cos(elevation) * distance;
+      from.set(focus.x + Math.sin(heading + angle) * flat, focus.y + Math.sin(elevation) * distance, focus.z + Math.cos(heading + angle) * flat); at.copy(focus); at.y += distance * .048; ink.materials.focus(distance);
       const low = points ? Math.min(a.points ? a.low : Infinity, b.points ? b.low : Infinity) - .1 : focus.y - .34;
       plateY += (low - plateY) * ease(dt, .5); disc.position.set(focus.x, plateY, focus.z); disc.scale.setScalar(radius * 2.6 + .3); ink.materials.ground(plateY + .004);
       flare = Math.max(0, flare - dt / 1.3); ink.materials.pulse(flare * flare);
@@ -178,7 +178,10 @@ export default function Sky(props: Props) {
   useEffect(() => { const next = props.publicView; if (next && props.snapshotTime !== null) track.current.push(props.snapshotTime, next.pose ? unpackPose(next.pose) : null, performance.now()); }, [props.publicView, props.snapshotTime]);
   useEffect(() => {
     const scope = new ResourceScope(props.signal), scene = new Scene(), sfx = new XrSfx(SOUNDS), ready = () => latest.current.onReady(), fail = (error: unknown) => latest.current.onError(error);
-    window.__thinAirView = () => latest.current.publicView;
+    scene.add(skyline(scope));
+    const peek = () => latest.current.publicView;
+    window.__thinAirView = peek;
+    scope.defer(() => { if (window.__thinAirView === peek) delete window.__thinAirView; });
     scope.defer(() => { sfx.dispose(); scene.clear(); track.current.clear(); });
     if (!wearer) mountTv(scope, canvas.current!, scene, sfx, track.current, () => latest.current, ready, fail);
     else {
@@ -200,6 +203,6 @@ export default function Sky(props: Props) {
   }, [props.roundId, props.signal]);
   const name = view?.roster.find(seat => seat.id === view.wearer)?.name, finale = view?.phase === 'finale';
   return <><canvas ref={canvas} aria-label={wearer ? 'Your drawing space' : 'The drawing, mirrored from the glasses'}/>{wearer
-    ? <XrHeadsetPanel headset={headset} title="Thin Air"><details className="ta-tune-fold"><summary>Tune the glasses</summary><TuningPanel/></details></XrHeadsetPanel>
+    ? <XrHeadsetPanel headset={headset} title="Thin Air" controls="Aim and hold to draw. Right-drag or use the arrow keys to look down for colours, Undo and Done. Look up to draw again."><details className="ta-tune-fold"><summary>Tune the glasses</summary><TuningPanel/></details></XrHeadsetPanel>
     : <XrMirrorFrame label={finale ? 'The evening’s best' : view?.phase === 'live' && name ? `${name} is drawing` : 'Thin Air'} inset={!finale} insetLabel="From the side" live={!!view?.pose}>{view && <TvHud view={view} nowMs={props.serverNowMs()}/>}</XrMirrorFrame>}</>;
 }

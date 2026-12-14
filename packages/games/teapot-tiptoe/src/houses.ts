@@ -139,6 +139,58 @@ const PLANS: readonly Plan[] = [
       gadget('music box', 'The music box tinkles!', 1.5, .18, [1.5, .1, .5]), gadget('drum', 'Rat-a-tat on the drum!', -1.76, .38, [-1.96, .12, .38]), gadget('train', 'The toy train toots!', .15, .37, [.15, .1, 0]), gadget('till', 'Ker-ching goes the till!', .62, 1.13, [.62, .16, .94]),
     ],
   },
+  {
+    id: 'hotel', name: 'Grand Macaron', blurb: 'Eleven rooms and a bell desk. Sneak through the suites or cross the open lobby.', ground: '#f69c67',
+    rooms: [
+      room('Bakehouse', -HX, -HZ, -1, -.5, [3, 0, 12], '#ffe9bb', '#bae9cf', 'smalltiles'),
+      room('Honeymoon suite', -1, -HZ, 0, -.5, [0, 12, 8], '#efb4c6', '#ffd6bd', 'diamonds'),
+      room('Nursery', 0, -HZ, 1, -.5, [5, 16, 18], '#aad9f2', '#ffd9a8', 'dots'),
+      room('Spa', 1, -HZ, HX, -.5, [4, 9, 2], '#87ddcd', '#fdf6cf', 'check'),
+      room('Parcel office', -HX, -.5, -.93, .5, [1, 6, 8], '#eda984', '#c2dfa8', 'planks'),
+      room('Grand lobby', -.93, -.5, .93, .5, [8, 2, 6, 1], '#ebc88e', '#e4f2dc', 'diamonds'),
+      room('Reading room', .93, -.5, HX, .5, [1, 2, 12], '#e5cc93', '#9dceb6', 'planks'),
+      room('Palm court', -HX, .5, -1, HZ, [0, 7, 2], '#a3d8b7', '#ffedb9', 'tiles'),
+      room('Tea lounge', -1, .5, 0, HZ, [0, 10, 8], '#ffd1af', '#d2eaaf', 'diamonds'),
+      room('Music hall', 0, .5, 1, HZ, [17, 10, 14], '#f6c391', '#efbad6', 'planks'),
+      room('Ballroom', 1, .5, HX, HZ, [14, 12, 10], '#f9e3bc', '#efbc92', 'diamonds'),
+    ],
+    // Two parallel corridors linked by cross doors. No dead ends.
+    lines: [
+      ...SHELL, ['x', -.5, -HX, HX, WALL, -1.65, -.58, .54, 1.49], ['x', .5, -HX, HX, WALL, -1.41, -.43, .48, 1.75],
+      ['z', -1, -HZ, -.5, WALL, -.93], ['z', 0, -HZ, -.5, WALL, -.8], ['z', 1, -HZ, -.5, WALL, -1.12],
+      ['z', -.93, -.5, .5, WALL, .11], ['z', .93, -.5, .5, WALL, -.06],
+      ['z', -1, .5, HZ, WALL, .87], ['z', 0, .5, HZ, WALL, 1.14], ['z', 1, .5, HZ, WALL, .92],
+    ],
+    furniture: [
+      box('counter', '#ed7e74', -2.05, -1.45, -1.54, -1.28, .17), box('table', '#e6b866', -1.49, -1.18, -1.19, -.94, .11, .05),
+      box('bed', '#ee7685', -.69, -1.43, -.15, -1.09, .13, .05), box('side', '#8e547d', -.89, -1.44, -.72, -1.27, .12),
+      box('cot', '#f48262', .08, -1.45, .48, -1.2, .14, .05), box('side', '#4b89ad', .53, -1.44, .68, -1.29, .12), box('chest', '#fba82c', .79, -.76, .95, -.56, .12),
+      box('bath', '#fff8d8', 1.35, -1.45, 1.88, -1.21, .14), box('sink', '#4bbdb7', 1.9, -.97, 2.05, -.74, .15), box('bench', '#a65466', 1.05, -.75, 1.28, -.55, .1, .05),
+      box('desk', '#b55754', -2.05, -.43, -1.92, .04, .16), box('luggage', '#42a9b5', -1.24, -.36, -1.04, -.11, .28), box('table', '#ffba6c', -1.94, .18, -1.63, .42, .11, .055),
+      box('desk', '#b1324f', -.29, -.44, .29, -.24, .16), box('bench', '#238279', -.87, -.43, -.76, -.11, .095, .05),
+      box('luggage', '#cb6379', .66, .18, .86, .4, .28), box('bench', '#238279', -.78, .31, -.61, .44, .085, .05),
+      box('bookcase', '#8f5643', 1.91, -.46, 2.05, -.03, .29), box('table', '#c07347', 1.21, .18, 1.55, .4, .11, .05), box('clock', '#c47c4d', 1.04, -.44, 1.15, -.31, .34),
+      box('planter', '#e98666', -2.04, .59, -1.83, .78, .1), box('birdbath', '#e0edfe', -1.64, 1.11, -1.48, 1.27, .13),
+      box('bench', '#63bfc1', -1.32, 1.23, -1.05, 1.43, .1, .05), box('planter', '#df7c69', -2.05, 1.24, -1.85, 1.44, .11),
+      box('table', '#ef838d', -.71, .86, -.34, 1.15, .12, .05), box('side', '#4ba184', -.25, 1.29, -.08, 1.43, .13), box('chair', '#217f80', -.55, 1.18, -.43, 1.28, .12),
+      box('harp', '#ecaa42', .66, 1.19, .9, 1.43, .25), box('piano', '#73436e', .05, .58, .32, .75, .21), box('bench', '#b34562', .09, .8, .28, .91, .095, .05),
+      box('table', '#f28166', 1.17, 1.07, 1.47, 1.37, .1, .05), box('desk', '#aa4960', 1.8, 1.27, 2.05, 1.44, .14), box('planter', '#efa875', 1.13, .56, 1.3, .72, .12),
+    ],
+    holes: [hole(-HX, -.85), hole(.82, -HZ), hole(HX, -1.15), hole(-HX, 1.05), hole(-.78, HZ), hole(.36, HZ), hole(HX, .88)],
+    gadgets: [
+      gadget('kettle', 'Steam in the bakehouse!', -1.86, -1.16, [-1.86, .17, -1.37]),
+      gadget('alarm clock', 'Wake-up call!', -.8, -1.16, [-.8, .12, -1.35]),
+      gadget('music box', 'A lullaby in the nursery!', .6, -1.17, [.6, .12, -1.36]),
+      gadget('tap', 'Water in the spa!', 1.78, -.86, [1.97, .15, -.86]),
+      gadget('till', 'A parcel for the penthouse!', -1.78, -.18, [-1.98, .16, -.18]),
+      gadget('bell', 'Someone rang for service!', 0, -.1, [0, .16, -.34]),
+      gadget('cuckoo clock', 'Quiet in the reading room!', 1.25, -.33, [1.095, .34, -.375]),
+      gadget('birdbath', 'A splash in Palm Court!', -1.73, 1.18, [-1.56, .13, 1.19]),
+      gadget('telephone', 'The tea lounge is calling!', -.25, 1.21, [-.16, .13, 1.36]),
+      gadget('harp', 'Listen to the harp!', .61, 1.1, [.78, .25, 1.31]),
+      gadget('gramophone', 'Strike up the band!', 1.79, 1.13, [1.93, .14, 1.36]),
+    ],
+  },
 ];
 
 export const HOUSES: readonly House[] = PLANS.map((plan, index) => {
@@ -165,10 +217,10 @@ export const doorstep = (o: Hole, out = .07): [number, number] => [o.x + o.nx * 
 const CELL = .04, NX = Math.round(HX * 2 / CELL), NZ = Math.round(HZ * 2 / CELL);
 export const cellX = (i: number) => -HX + (i % NX + .5) * CELL, cellZ = (i: number) => -HZ + (Math.floor(i / NX) + .5) * CELL;
 const cell = (x: number, z: number) => Math.max(0, Math.min(NX - 1, Math.floor((x + HX) / CELL))) + Math.max(0, Math.min(NZ - 1, Math.floor((z + HZ) / CELL))) * NX;
-type Floor = { open: boolean[]; reach: boolean[]; props: [number, number, number][]; crumbs: [number, number][] };
+type Floor = { open: boolean[]; reach: boolean[]; starts: [number, number][][]; props: [number, number, number][]; crumbs: [number, number][] };
 const FLOORS = new Map<House, Floor>();
-function spread(open: readonly boolean[], start: number, visit: (next: number, from: number) => boolean) {
-  const queue = [start];
+function spread(open: readonly boolean[], start: number | number[], visit: (next: number, from: number) => boolean) {
+  const queue = typeof start === 'number' ? [start] : [...start];
   for (let head = 0; head < queue.length; head++) {
     const at = queue[head], ax = at % NX, az = Math.floor(at / NX);
     // Diagonals never cut a corner.
@@ -186,8 +238,9 @@ export function floorOf(h: House): Floor {
   reach[start] = true; spread(open, start, next => !reach[next] && (reach[next] = true));
   let seed = 4099 + h.index * 977; const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const cells = reach.flatMap((ok, i) => ok ? [i] : []); for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
-  const clear = (list: readonly (readonly number[])[], x: number, z: number, gap: number) => list.every(p => Math.hypot(p[0] - x, p[1] - z) >= gap);
-  const pads = [...h.gadgets.map(g => [g.x, g.z]), ...h.holes.map(o => doorstep(o)), ...h.doors.map(d => [d.x, d.z])], props: Floor['props'] = [], crumbs: Floor['crumbs'] = [];
+  const clear = (list: readonly (readonly number[])[], x: number, z: number, gap: number) => list.every(p => Math.abs(p[0] - x) >= gap || Math.abs(p[1] - z) >= gap || Math.hypot(p[0] - x, p[1] - z) >= gap);
+  const holes = h.holes.map(o => [o.x, o.z]), gadgets = h.gadgets.map(g => [g.x, g.z]);
+  const pads = [...gadgets, ...h.holes.map(o => doorstep(o)), ...h.doors.map(d => [d.x, d.z])], props: Floor['props'] = [], crumbs: Floor['crumbs'] = [];
   // A prop stands where a disguise could: clear of furniture, not in a doorway, and by choice against a wall or a piece of furniture. Rooms short of them get some in the open.
   for (const beside of [true, false]) for (const i of cells) {
     const x = cellX(i), z = cellZ(i), at = roomAt(h, x, z);
@@ -195,9 +248,42 @@ export function floorOf(h: House): Floor {
     props.push([x, z, at]);
   }
   // Crumbs lie anywhere a mouse can get to, under tables too, but never on a hole's doorstep.
-  for (const i of cells) { const x = cellX(i), z = cellZ(i); if (clear(h.holes.map(o => [o.x, o.z]), x, z, .45) && clear(h.gadgets.map(g => [g.x, g.z]), x, z, .12) && clear(crumbs, x, z, .26)) crumbs.push([x, z]); }
-  FLOORS.set(h, floor = { open, reach, props, crumbs }); return floor;
+  for (const i of cells) { const x = cellX(i), z = cellZ(i); if (clear(holes, x, z, .45) && clear(gadgets, x, z, .12) && clear(crumbs, x, z, .26)) crumbs.push([x, z]); }
+  // Fan out from each hole. Even the last mouse in a crowd can see its own coat
+  // and try a disguise without starting under a table or inside a teapot.
+  const starts = h.holes.map(hole => {
+    const [a, b] = doorstep(hole), room = roomAt(h, a, b), queue: [number, number][] = [];
+    const distance = (i: number) => (cellX(i) - a) ** 2 + (cellZ(i) - b) ** 2;
+    const near = cells.filter(i => distance(i) < .85 ** 2 && roomAt(h, cellX(i), cellZ(i)) === room);
+    for (const i of near.sort((p, q) => distance(p) - distance(q) || p - q)) {
+      const x = cellX(i), z = cellZ(i);
+      if (standable(h, x, z, true, .054) && clear(gadgets, x, z, .11) && clear(props, x, z, .108) && clear(queue, x, z, .15)) queue.push([x, z]);
+    }
+    return queue;
+  });
+  FLOORS.set(h, floor = { open, reach, props, crumbs, starts }); return floor;
 }
+/** A phone draws the shortest walk through open doors to a practice pad, or home with a crumb.
+ * Flood from all goals together, once per house and objective. Each subsequent step is a lookup. */
+const guides = new Map<House, Map<number, Int16Array>>();
+export function guideTo(h: House, x: number, z: number, visited: number | null): [number, number][] {
+  const key = visited ?? -1, { reach } = floorOf(h);
+  let maps = guides.get(h); if (!maps) guides.set(h, maps = new Map());
+  let next = maps.get(key);
+  if (!next) {
+    const goals = visited === null ? h.holes.map(hole => nearestOpen(reach, ...doorstep(hole)))
+      : h.gadgets.flatMap((g, i) => visited >> i & 1 ? [] : [nearestOpen(reach, g.x, g.z)]);
+    const steps = new Int16Array(reach.length).fill(-1);
+    for (const goal of goals) steps[goal] = goal;
+    spread(reach, goals, (i, from) => steps[i] === -1 && (steps[i] = from, true));
+    maps.set(key, next = steps);
+  }
+  const path: [number, number][] = [];
+  let at = cell(x, z); if (!reach[at]) at = nearestOpen(reach, x, z);
+  while (next[at] >= 0 && next[at] !== at) { at = next[at]; path.push([cellX(at), cellZ(at)]); }
+  return path;
+}
+
 /** Breadth-first route across the floor, through the doorways, as waypoints ending at the exact target. */
 export function route(h: House, fromX: number, fromZ: number, toX: number, toZ: number): [number, number][] {
   const { open } = floorOf(h), start = open[cell(fromX, fromZ)] ? cell(fromX, fromZ) : nearestOpen(open, fromX, fromZ), goal = nearestOpen(open, toX, toZ), from = new Int32Array(NX * NZ).fill(-1);

@@ -1,17 +1,35 @@
 /**
- * The contraptions: a row of levers, ropes, bottles or snapping plants on the bench, each thing in its paint with its
+ * The contraptions: eight different machines on the bench, each thing in its paint with its
  * badge, and what each does when it is taken hold of, done, or done wrongly. Also the machine's hazards that go with them:
  * its nose (the custard cannon) and the trapdoor. Given only what its screen may know: it never looks for the answer.
  */
-import { DoubleSide, Group, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Vector3, type BufferGeometry, type Camera, type MeshLambertMaterial, type Object3D } from 'three';
+import { DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, RingGeometry, Vector3, type BufferGeometry, type Camera, type MeshLambertMaterial, type Object3D } from 'three';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { BENCH, GRAB, KINDS, PAINT, optionYaw, type Kind, type Option } from '../model';
-import { BRASS, CORAL, CREAM, DARK_BRASS, DARK_LEAF, DARK_WOOD, INK, IRON, LEAF, LIME, PI, STEEL, SUN, WOOD, arc, at, badge, ball, box, clamp, cone, cyl, dome, ease, lathe, merge, pop, ring, shade, smooth, tint, type Part, type V3 } from './kit';
+import { BRASS, CORAL, CREAM, DARK_BRASS, DARK_LEAF, DARK_WOOD, INK, IRON, LEAF, PI, STEEL, SUN, WOOD, arc, at, badge, ball, box, clamp, cone, contactPatch, cyl, dome, ease, lathe, merge, pop, ring, shade, smooth, tint, type Part, type V3 } from './kit';
 
 type Built = { base: Part[]; a: Part[]; b: Part[]; pa: V3; pb: V3 };
 const LIP = BENCH.radius - BENCH.inner - .075;
 /** The plate at the front of the bench that says what a thing is, whatever it is: tilted up at the wearer. */
-const plate = (paint: string, sym: number): Part[] => badge(paint, sym, .074).map(([geometry, color]): Part => [at(geometry, [0, .05, LIP], [-.85, 0, 0]), color]);
+const plate = (paint: string, sym: number): Part[] => badge(paint, sym, .073).map(([geometry, color]): Part => [at(geometry, [.036, .064, LIP], [-.85, 0, 0]), color]);
+/** Numbered inspection plates follow the same left-to-right order as the phones. */
+function numberPlate(i: number): Part[] {
+  const segments = ['bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgcde'][i];
+  const tiles = [[0, 2], [1, 1], [1, -1], [0, -2], [-1, -1], [-1, 1], [0, 0]];
+  const base: Part[] = [[box(.075, .101, .014), BRASS], [at(box(.066, .092, .01), [0, 0, .007]), INK]];
+  for (const segment of segments) {
+    const [x, y] = tiles[segment.charCodeAt(0) - 97];
+    base.push([at(box(x ? .009 : .036, x ? .034 : .009, .004), [i ? x * .017 : 0, y * .017, .013]), CREAM]);
+  }
+  const post: Part[] = [[at(box(.19, .024, .061), [0, .014, LIP]), IRON], [at(box(.035, .063, .035), [-.083, .042, LIP - .012]), DARK_BRASS]];
+  return post.concat(base.map(([g, c]): Part => [at(g, [-.083, .078, LIP], [-.82, 0, 0]), c]));
+}
+const crest = (paint: string, sym: number, y: number, z: number) => badge(paint, sym, .047).map(([g, c]): Part => [at(g, [0, y, z], [-.18, 0, 0]), c]);
+const stand = (paint: string, sym: number): Part[] => [
+  ...plate(paint, sym), [at(cyl(.117, .124, .016), [0, .009, -.06]), '#192439'],
+  [at(cyl(.104, .115, .022), [0, .025, -.06]), BRASS], [at(cyl(.099, .102, .017), [0, .044, -.06]), IRON],
+  [at(ring(.095, .005), [0, .051, -.06], [PI / 2, 0, 0]), paint],
+];
 const BUILD: Record<Kind, (paint: string, sym: number) => Built> = {
   levers: (paint, sym) => ({
     base: [...plate(paint, sym), [at(box(.13, .09, .2), [0, .045, -.1]), IRON], [at(box(.15, .014, .22), [0, .094, -.1]), BRASS], [at(box(.135, .03, .205), [0, .03, -.1]), paint], [at(box(.03, .016, .16), [0, .1, -.1]), INK]],
@@ -40,10 +58,44 @@ const BUILD: Record<Kind, (paint: string, sym: number) => Built> = {
     // The top jaw is hinged on the bottom one: `pb` is measured from the stem's foot.
     pa: [0, .112, -.04], pb: [0, .17, -.044],
   }),
+  bells: (paint, sym) => ({
+    base: stand(paint, sym),
+    a: [[lathe([[0, 0], [.108, 0], [.109, .022], [.094, .036], [.081, .101], [.067, .13], [.046, .148], [0, .157]]), paint],
+      [at(cyl(.109, .112, .012), [0, .008, 0]), BRASS], [at(cyl(.034, .047, .025), [0, .158, 0]), DARK_BRASS],
+      [at(ball(.012, 8), [-.045, .117, .053]), CREAM], ...crest(paint, sym, .076, .092)],
+    b: [[cyl(.014, .014, .08, 8), STEEL], [at(cyl(.054, .052, .018), [0, .044, 0]), BRASS], [at(dome(.046), [0, .052, 0], [0, 0, 0], [1, .6, 1]), paint]],
+    pa: [0, .064, -.06], pb: [0, .26, -.06],
+  }),
+  hives: (paint, sym) => ({
+    base: stand(paint, sym),
+    a: [...[.1, .107, .097, .08, .055].map((r, i): Part => [at(cyl(r * .96, r, .044), [0, i * .046 + .022, 0]), shade(paint, i % 2 ? .82 : 1)]),
+      [at(ring(.032, .01, PI * 2, 12), [0, .248, 0]), BRASS], [at(cyl(.033, .033, .016), [0, .039, .1], [PI / 2, 0, 0]), INK],
+      ...crest(paint, sym, .137, .092)],
+    b: [[at(ball(.036, 8), [0, 0, 0], [0, 0, 0], [1.35, 1, 1]), SUN], [at(cyl(.037, .037, .016, 10), [0, 0, 0], [0, 0, PI / 2]), INK],
+      [at(ball(.024, 8), [.036, 0, 0]), INK], ...[-1, 1].map((side): Part => [at(ball(.033, 8), [0, .03, side * .023], [side * .8, 0, 0], [.65, 1.2, .22]), '#cdfaff'])],
+    pa: [0, .055, -.06], pb: [.094, .26, -.05],
+  }),
+  keys: (paint, sym) => ({
+    base: [...stand(paint, sym), [at(box(.174, .148, .14), [0, .126, -.06]), paint],
+      [at(box(.188, .019, .155), [0, .19, -.06]), BRASS], [at(box(.183, .022, .15), [0, .065, -.06]), DARK_BRASS],
+      [at(cyl(.044, .044, .021), [0, .124, .016], [PI / 2, 0, 0]), BRASS], [at(ball(.017, 8), [0, .135, .027]), INK], [at(box(.014, .03, .008), [0, .112, .029]), INK]],
+    a: [[at(cyl(.018, .018, .121, 10), [0, -.06, 0]), STEEL], ...[-1, 1].map((side): Part => [at(ring(.047, .015, PI * 2, 14), [side * .049, 0, 0]), BRASS]), ...crest(paint, sym, 0, .022)],
+    b: Array.from({ length: 5 }, (_, i): Part => [at(ring(.044, .008, PI * 2, 12), [0, i * .022, 0], [PI / 2, 0, .18]), STEEL]),
+    pa: [0, .312, -.06], pb: [0, .192, -.06],
+  }),
+  cakes: (paint, sym) => ({
+    base: stand(paint, sym),
+    a: [[cyl(.105, .076, .112), paint], [at(cyl(.11, .11, .019), [0, .051, 0]), shade(paint, .7)],
+      [at(cyl(.099, .106, .014), [0, .07, 0]), CREAM], [at(cyl(.083, .099, .032), [0, .093, 0]), '#b34943'],
+      [at(dome(.092), [0, .101, 0], [0, 0, 0], [1, .86, 1]), CREAM], ...crest(paint, sym, 0, .1),
+      ...Array.from({ length: 7 }, (_, i): Part => [at(box(.022, .008, .01), [Math.cos(i * .9) * .063, .156, Math.sin(i * .9) * .063], [0, i * 1.2, .3]), i % 2 ? paint : '#fc866a'])],
+    b: [[ball(.033, 10), '#d51549'], [at(cyl(.004, .004, .042, 6), [.01, .04, 0], [0, 0, -.45]), DARK_LEAF], [at(ball(.007, 6), [-.013, .018, .023]), CREAM]],
+    pa: [0, .112, -.06], pb: [0, .315, -.06],
+  }),
 };
 /** A rope rack's rail and posts, for a row of `count`. */
 function rail(count: number): Part[] {
-  const r = BENCH.radius + .12, y = BENCH.top + .6, end = optionYaw(count, 0) + .14, post = (yaw: number): Part => [at(cyl(.022, .026, .62, 8), [-Math.sin(yaw) * r, BENCH.top + .31, -Math.cos(yaw) * r]), DARK_BRASS];
+  const r = BENCH.radius + .12, y = .6, end = optionYaw(count, 0) + .14, post = (yaw: number): Part => [at(cyl(.022, .026, .62, 8), [-Math.sin(yaw) * r, .31, -Math.cos(yaw) * r]), DARK_BRASS];
   return [[at(arc(r - .014, r + .014, -end, end, 20, .028), [0, y, 0]), BRASS], post(end), post(-end), [at(ball(.03, 8), [-Math.sin(end) * r, y + .02, -Math.cos(end) * r]), BRASS], [at(ball(.03, 8), [Math.sin(end) * r, y + .02, -Math.cos(end) * r]), BRASS]];
 }
 /** One trapdoor flap, hinged along its outer edge at x = 0 and reaching toward +x, in hazard stripes. */
@@ -59,7 +111,7 @@ export type RigFrame = {
   done: readonly number[];
   /** Seconds since the contraption's own disaster began, or -1; and the thing it happens to. */
   fail: number; victim: number;
-  /** Rings a screen may draw: the answer once it is public, or what this phone was told. */
+  /** Rings for the public answer once a machine has finished. */
   rings: readonly { option: number; color: string }[];
   seconds: number; dt: number; camera: Camera;
 };
@@ -68,11 +120,13 @@ export function buildRigs(scope: ResourceScope, parent: Object3D, shared: MeshLa
   const group = new Group(), made: BufferGeometry[] = [], empty = scope.own(merge([[box(.001), INK]]));
   parent.add(group); scope.defer(() => { group.removeFromParent(); for (const geometry of made) geometry.dispose(); });
   const slots = Array.from({ length: 6 }, () => {
-    const node = new Group(), body = new Group(), base = new Mesh(empty, shared), a = new Mesh(empty, shared), b = new Mesh(empty, shared), halo = new Mesh(scope.own(new RingGeometry(.118, .146, 40, 1)), scope.own(new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: DoubleSide })));
-    halo.renderOrder = 800; halo.visible = false; body.add(base, a, b); node.add(body); node.visible = false; group.add(node, halo);
-    return { node, body, base, a, b, halo, yaw: 0, p: 0, d: 0, doneAt: -1, hot: 0, grab: new Vector3(), turned: 0 };
+    const node = new Group(), body = new Group(), a = new Mesh(empty, shared), b = new Mesh(empty, shared), halo = new Mesh(scope.own(new RingGeometry(.118, .146, 40, 1)), scope.own(new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: DoubleSide })));
+    halo.renderOrder = 800; halo.visible = false; body.add(a, b); node.add(body); node.visible = false; group.add(node, halo);
+    return { node, body, a, b, halo, yaw: 0, p: 0, d: 0, doneAt: -1, hot: 0, grab: new Vector3(), turned: 0 };
   });
-  const fixture = new Mesh(empty, shared); fixture.visible = false; group.add(fixture);
+  const shadows = scope.own(new InstancedMesh(scope.own(new PlaneGeometry(1, 1).rotateX(-PI / 2)), scope.own(new MeshBasicMaterial({ map: scope.own(contactPatch()), transparent: true, depthWrite: false })), 12));
+  shadows.visible = false; group.add(shadows);
+  const fixture = new Mesh(empty, shared); fixture.visible = false; fixture.position.y = BENCH.top; group.add(fixture);
   // The machine's nose is the custard cannon: it is always on its face, and comes out when a lever goes wrong.
   const nose = new Mesh(scope.own(merge([[at(cyl(.085, .1, .34, 14), [0, 0, .17], [PI / 2, 0, 0]), BRASS], [at(cyl(.11, .11, .05, 14), [0, 0, .33], [PI / 2, 0, 0]), DARK_BRASS], [at(cyl(.07, .07, .02, 14), [0, 0, .352], [PI / 2, 0, 0]), INK], [at(cyl(.12, .12, .04, 14), [0, 0, .02], [PI / 2, 0, 0]), DARK_BRASS]])), shared);
   nose.position.set(0, 2.0, -1.5); group.add(nose);
@@ -84,15 +138,24 @@ export function buildRigs(scope: ResourceScope, parent: Object3D, shared: MeshLa
   const build = (rig: NonNullable<RigFrame['rig']>) => {
     for (const geometry of made.splice(0)) geometry.dispose();
     kind = KINDS[rig.kind]; count = rig.options.length; const use = (parts: Part[]) => { if (!parts.length) return empty; const geometry = merge(parts); made.push(geometry); return geometry; };
+    const mounts: Part[] = kind === 'ropes' ? rail(count) : [];
     slots.forEach((slot, i) => {
       slot.node.visible = i < count; slot.p = slot.d = slot.hot = slot.turned = 0; slot.doneAt = -1; if (i >= count) { slot.halo.visible = false; return; }
       const [color, sym] = rig.options[i], made_ = BUILD[kind](PAINT[color], sym), yaw = optionYaw(count, i);
       slot.yaw = yaw; slot.node.position.set(-Math.sin(yaw) * BENCH.radius, BENCH.top, -Math.cos(yaw) * BENCH.radius); slot.node.rotation.set(0, yaw, 0);
-      slot.base.geometry = use(made_.base); slot.a.geometry = use(made_.a); slot.b.geometry = use(made_.b); slot.a.position.set(...made_.pa); slot.b.position.set(...made_.pb); slot.b.visible = made_.b.length > 0; (kind === 'plants' ? slot.a : slot.body).add(slot.b);
+      // A pair of soft shadows under the machine foot and number plate, batched across the entire bench.
+      const patch = (r: number, x: number, z: number) => new Matrix4().makeRotationY(yaw).scale(new Vector3(x, 1, z))
+        .setPosition(-Math.sin(yaw) * r, BENCH.top + .0065, -Math.cos(yaw) * r);
+      shadows.setMatrixAt(i * 2, patch(BENCH.radius + Math.min(.09, GRAB[kind][2]), .35, .29));
+      shadows.setMatrixAt(i * 2 + 1, patch(BENCH.radius - LIP + .015, .27, .146));
+      // Mounts and number plates stay fixed while grips move. One draw for the entire curved row.
+      for (const [part, paint] of [...made_.base, ...numberPlate(i)]) mounts.push([at(part, [slot.node.position.x, 0, slot.node.position.z], [0, yaw, 0]), paint]);
+      slot.a.geometry = use(made_.a); slot.b.geometry = use(made_.b); slot.a.position.set(...made_.pa); slot.b.position.set(...made_.pb); slot.b.visible = made_.b.length > 0; (kind === 'plants' ? slot.a : slot.body).add(slot.b);
       for (const part of [slot.a, slot.b, slot.body]) { part.rotation.set(0, 0, 0); part.scale.setScalar(1); }
       slot.grab.set(-Math.sin(yaw) * (BENCH.radius + GRAB[kind][2]), GRAB[kind][0], -Math.cos(yaw) * (BENCH.radius + GRAB[kind][2]));
     });
-    fixture.geometry = kind === 'ropes' ? use(rail(count)) : empty; fixture.visible = kind === 'ropes';
+    shadows.count = count * 2; shadows.instanceMatrix.needsUpdate = true; shadows.computeBoundingSphere();
+    fixture.geometry = use(mounts); fixture.visible = true;
   };
   return {
     group, nose,
@@ -104,6 +167,7 @@ export function buildRigs(scope: ResourceScope, parent: Object3D, shared: MeshLa
       if (!rig) { key = ''; for (const slot of slots) { slot.node.visible = false; slot.halo.visible = false; } fixture.visible = false; }
       else if (frame.key !== key) { key = frame.key; build(rig); }
       const up = rig ? clamp(frame.rise) : 0, ropes = !!rig && kind === 'ropes', levers = !!rig && kind === 'levers';
+      shadows.visible = up > .025; shadows.material.opacity = clamp(up * 2);
       // The nose: a little sniff when idle; out, back and bang when the levers go wrong.
       const out = levers && fail >= 0 ? smooth(fail / .45) * .3 - (fail > .5 && fail < .75 ? Math.sin((fail - .5) / .25 * PI) * .16 : 0) : 0; nose.position.z = -1.5 + out; nose.rotation.x = levers && fail >= 0 ? -smooth(fail / .45) * .2 : Math.sin(seconds * 1.3) * .03;
       hatchUp += ((ropes ? 1 : 0) - hatchUp) * ease(dt, .25); hatch.visible = hatchUp > .02; hatch.scale.setScalar(Math.max(.02, hatchUp));
@@ -129,6 +193,28 @@ export function buildRigs(scope: ResourceScope, parent: Object3D, shared: MeshLa
           // Up and over into its funnel; it pours for a moment and stands back up empty.
           const pour = since < 0 ? p : since < 1.1 ? 1 : Math.max(0, 1 - (since - 1.1) / .4), rattle = fail >= 0 && fail < .7 ? Math.sin(seconds * 50 + i) * .09 * Math.min(1, fail * 3) : 0, over = fail >= .7 ? smooth((fail - .7) / .25) * (i % 2 ? 1.35 : -1.35) : 0;
           a.position.y = .014 + pour * .11; a.rotation.z = -pour * 1.95 + rattle + over; b.visible = pour > .62 && (since < 0 || since < 1.2); b.scale.y = b.visible ? .6 + Math.sin(seconds * 30) * .08 : 1;
+        } else if (kind === 'bells') {
+          const bounce = since < 0 ? 0 : Math.exp(-since * 3) * Math.sin(since * 36);
+          a.rotation.z = .1 * bounce + (victim ? .22 * Math.sin(fail * 34) : 0);
+          b.position.y = .26 - .042 * p - .035 * bounce;
+          b.scale.setScalar(1 + .14 * slot.hot);
+        } else if (kind === 'hives') {
+          const lift = since < 0 ? p : 1 - smooth((since - .5) / .55);
+          a.position.y = .055 + .108 * lift; a.rotation.z = shake * .045 + (victim ? Math.sin(fail * 23) * .25 : 0);
+          const arc = seconds * 2.8 + i, chase = victim ? smooth(fail / .7) : 0;
+          b.position.set(Math.cos(arc) * .112, .235 + lift * .1 + Math.sin(arc * 2) * .039 + chase * .16, Math.sin(arc) * .105 - .06 + chase * .43);
+          b.rotation.y = -arc - PI / 2; b.rotation.z = Math.sin(seconds * 22) * .11;
+        } else if (kind === 'keys') {
+          const wind = since < 0 ? p : 1 + .045 * Math.sin(since * 14) * Math.exp(-since * 3);
+          const spring = victim ? .225 * smooth(fail / .23) * (.8 + .2 * Math.cos(fail * 19)) : 0;
+          a.position.y = .312 + spring; a.rotation.y = wind * PI * 2 + (victim ? fail * 18 : 0); b.scale.y = .74 + spring * 9;
+        } else if (kind === 'cakes') {
+          const squash = since < 0 ? p * .7 : 1 - .5 * smooth((since - .08) / .36);
+          a.scale.set(1 + squash * .25, 1 - .72 * squash, 1 + squash * .25);
+          a.position.y = .112 - .04 * squash;
+          const blast = victim ? clamp(fail / .52) : 0;
+          b.position.set(0, .315 - .183 * squash + .31 * Math.sin(blast * PI), -.06 + .75 * blast);
+          b.visible = blast < 1;
         } else {
           // A snapper: it sways, turns to whoever points at it and opens wide for a pinch; fed, it snaps shut and wriggles. Fed wrongly, see below.
           const idle = Math.max(0, Math.sin(seconds * 1.7 + i * 1.9)) ** 6, chomp = since >= 0 && since < .14, wriggle = since >= .14 && since < 1.4 ? Math.sin((since - .14) * 22) * .22 * (1 - (since - .14) / 1.26) : 0;
@@ -148,4 +234,3 @@ export function buildRigs(scope: ResourceScope, parent: Object3D, shared: MeshLa
     },
   };
 }
-export const RING = { answer: LIME, told: SUN };

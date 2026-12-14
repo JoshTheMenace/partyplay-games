@@ -27,12 +27,16 @@ The glasses are a device seat, not a person (`party-xr/src/seats.ts`). People ar
 
 ## What keeps it fresh
 
-- **Words** (`src/content.ts`, server only): 1,594 entries written for this game, in four tiers (219 easy, 395 medium, 422 tricky, 558 fiendish) and twenty packs; 860 are phrases or sayings. Each entry carries the alternatives that count as right and the near words that earn "close". A turn offers one card of each of three tiers, from different packs: medium, tricky, fiendish by default (the owner's note: harder than "house"); the Cards setting swaps in easy, medium, tricky. The Pack setting keeps a whole evening to one theme. A room does not see a word twice until it has used most of the list (kept per room, across rounds).
-- **The hat**: between turns any phone may write something for somebody else to draw (2–28 characters, three waiting per person, sixty in the hat). It is offered to a wearer as a fourth card, "written by the room", never to its own writer. The writer cannot guess that turn and scores with the artist. The hat survives Play again and a new round in the same room. Rude entries are refused.
+- **Words** (`src/content.ts`, server only): 1,763 entries written for this game, in four tiers (249 easy, 439 medium, 467 tricky, 608 fiendish) and 22 packs; 860 are phrases or sayings. Each entry carries the alternatives that count as right and the near words that earn "close". A turn offers one card of each of three tiers, from different packs: medium, tricky, fiendish by default (the owner's note: harder than "house"); the Cards setting swaps in easy, medium, tricky. The Pack setting keeps a whole evening to one theme. A room does not see a word twice until it has used most of the list (kept per room, across rounds).
+- **The hat**: between turns any phone may write something for somebody else to draw (2–28 characters, three waiting per person, sixty in the hat). It is offered to a wearer as a fourth card, "written by the room", never to its own writer. The writer scores with the artist and sits out the guessing. The hat needs two people on phones and at least one other guesser, who can be a computer player. A card waits in the hat if everyone who could guess it is away. The hat survives Play again and a new round in the same room. Rude entries are refused.
 - **Twists** (`twists: some | all | off`): one turn played by a different rule. One line (a new line wipes the last), vanishing ink (seven seconds a line), invisible ink (the artist cannot see their own drawing; the room can), rush job (half the clock). Under "some" a twist comes up on about a third of turns, never on the first, never twice running and never for somebody's first time in the glasses. The artist's points are multiplied by 1.5 on a twist turn.
 - **Teams** (four or more phones): sides alternate down the wearing order. The TV shows each side's average, so uneven sides are fair, and the better side wins together.
 - **The laugh vote**: at the reveal every phone may vote once for a wrong guess that is not its own; the favourite earns 150 and is shown while the glasses change heads.
 - **The gallery and the awards**: the evening ends with its best-guessed drawings (three at most) and the one nobody got, each drawn again line by line, in the order it was made, with its artist and its funniest wrong guess; then awards (Sharpest eyes, Lightning thumbs, Clearest hand, Abstract genius, Class clown, Ghostwriter, So close), then the final scores. Play again deals a new evening without anyone leaving XR; the platform's results follow when nobody does.
+
+## Looking at the ink
+
+The phone and TV decode the same closed strokes and relayed open tail. A phone uses a 2D canvas to project the 3D points from its own angle. Turning one sketch changes only that screen. The artist’s phone stays on the drawing instructions, including during Invisible Ink. Replay and export use the finished gallery already supplied by the server.
 
 ## Secrecy
 
@@ -111,11 +115,11 @@ Thirty cues synthesised at runtime through party-xr's `XrSfx`, one for every eve
 
 ## Surviving a party
 
-- **Glasses off, or the session ended**: the clock stops (`paused`) and starts again when the pose returns; guessing stays open. Nothing is lost by re-entering XR.
-- **A phone that locks, sleeps or reloads** comes back to its seat, its guesses and its draft. One gone for 20 seconds is marked away: it no longer holds a turn open, and if it was next to wear it is passed over and asked once more at the end.
+- **Taking off the glasses** pauses the clock. Guessing stays open. The drawing stays fixed while the wearer moves. After tracking restarts it appears in front of them again and the next pinch starts a fresh line.
+- **A phone that locks, sleeps or reloads** keeps its seat, guesses and draft. A disconnected phone shows as away at once and keeps its place for 20 seconds. After that it stops holding up the reveal and gets another chance to wear at the end. Correct guesses always count. The reveal fixes the guesser count and the artist’s score.
 - **Somebody who refuses their turn** passes from their own phone, or sets "leave me out". After 40 seconds without a start anybody may pass the glasses on.
 - **A pinch that will not register**: the wearer's own phone can start the turn with a surprise card.
-- **Late joiners** watch the evening and are dealt in at the next round (the roster of a platform round is fixed); a leaver (a phone that closes and never comes back; the platform has no goodbye) is marked away after 20 seconds and skipped. Before the next round the host removes that seat in the lobby, because the platform starts a round only with every seat connected.
+- **Late joiners** watch the evening and are dealt in at the next round (the roster of a platform round is fixed); a phone that stays disconnected for 20 seconds loses its place in the wearing order. Before the next round the host removes that seat in the lobby, because the platform starts a round only with every seat connected.
 - **Settings** change between rounds; Play again in the round keeps them.
 
 ## Computer guessers (`src/bot.ts`)

@@ -43,7 +43,7 @@ export class Mesher {
   vertex(kind: Kind, x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, tint: Rgb, rooms: readonly RoomId[] | null, shade = 1) {
     const bucket = this.bucket(kind);
     bucket.position.push(x, y, z); bucket.normal.push(nx, ny, nz); bucket.uv.push(u, v); bucket.tint.push(tint[0], tint[1], tint[2]);
-    if (rooms) { this.lightAt(rooms, x, y, z, nx, ny, nz, lit); bucket.baked.push(lit[0] * shade, lit[1] * shade, lit[2] * shade); } else { const top = shade * (.7 + .3 * ny); bucket.baked.push(top, top, top); }
+    if (rooms) { this.lightAt(rooms, x, y, z, nx, ny, nz, lit); bucket.baked.push(lit[0] * shade, lit[1] * shade, lit[2] * shade); } else { const top = shade * (.63 + .32 * ny - .18 * nx + .11 * nz); bucket.baked.push(top, top, top); }
   }
   /** Four corners in order round the quad, the way its visible side faces, a uv per corner and an optional shade per corner. */
   quad(kind: Kind, p: readonly [P3, P3, P3, P3], n: P3, uv: readonly [P2, P2, P2, P2], tint: Rgb, rooms: readonly RoomId[] | null, shade: readonly number[] = [1, 1, 1, 1]) {
@@ -91,7 +91,7 @@ void main() {
   vec3 n = normalize(mat3(placed) * normal);
   vec3 toLamp = lantern - world.xyz; float d = max(length(toLamp), .001);
   float lam = max(dot(n, toLamp / d), 0.0) * .75 + .25;
-  float fall = smoothstep(7.5, 2.5, d) / (1.0 + d * d * .2);
+  float fall = smoothstep(.08, .27, d) * (1.0 - smoothstep(2.5, 7.5, d)) / (1.0 + d * d * .2);
   vec3 colour = tint;
   #ifdef USE_INSTANCING_COLOR
     colour *= instanceColor;
@@ -242,6 +242,7 @@ export function buildShell(m: Mesher, house: House) {
   const STYLE = stylesOf(house);
   for (const room of house.rooms) {
     const look = STYLE[room.id], rooms = [room.id];
+    const trim = rgb(house.id === 'moonwick' ? '#26786d' : '#6e4432'), lip = rgb('#dbac59');
     room.poly.forEach((_, edge) => {
       const wall = wallFrame(room, edge), holes = openings(house, room, edge), n: P3 = [wall.nx, 0, wall.nz];
       const columns = cuts(wall.length, holes.flatMap(hole => [hole.from, hole.to]), .85), rows = cuts(room.h, [look.rail, ...(look.books ? [look.books] : []), ...holes.map(hole => hole.h)], 1.05);
@@ -253,6 +254,13 @@ export function buildShell(m: Mesher, house: House) {
         const shade = (s: number, h: number) => (.72 + .28 * smooth(0, .55, h)) * (1 - .24 * smooth(room.h - .9, room.h, h)) * (.86 + .14 * smooth(0, .5, Math.min(s, wall.length - s)));
         const at = (s: number, h: number): P3 => [wall.x + wall.ux * s, room.y + h, wall.z + wall.uz * s], base = low ? 0 : shelf ? look.rail : look.books ?? look.rail;
         m.quad(kind, [at(s0, h0), at(s1, h0), at(s1, h1), at(s0, h1)], n, [[s0 / tu, (h0 - base) / tv], [s1 / tu, (h0 - base) / tv], [s1 / tu, (h1 - base) / tv], [s0 / tu, (h1 - base) / tv]], tint, rooms, [shade(s0, h0), shade(s1, h0), shade(s1, h1), shade(s0, h1)]);
+        // The rails follow the dado through corners, stopping at every door.
+        if (Math.abs(h1 - look.rail) < .001 && look.dado !== 'stone') {
+          const rail = (s: number, h: number, d: number): P3 => [wall.x + wall.ux * s + wall.nx * d, room.y + h1 + h, wall.z + wall.uz * s + wall.nz * d];
+          const strip = (a: number, b: number, d0: number, d1: number, color: Rgb) => m.quad('plain',
+            [rail(s0, a, d0), rail(s1, a, d0), rail(s1, b, d1), rail(s0, b, d1)], n, [[0, 0], [1, 0], [1, 1], [0, 1]], color, rooms);
+          strip(-.11, -.045, 0, .046, trim); strip(-.045, -.016, .046, .046, lip); strip(-.016, .025, .046, 0, trim);
+        }
       }
     });
     const nearWall = (x: number, z: number) => { let d = Infinity; room.poly.forEach((a, i) => { d = Math.min(d, onSegment(x, z, a, room.poly[(i + 1) % room.poly.length]).d); }); return .7 + .3 * smooth(0, .7, d); };

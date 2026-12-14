@@ -61,6 +61,7 @@ test('a room needs exactly one pair of glasses; small rooms get computer guesser
   const solo = new Table(0).pub; assert.deepEqual(solo.roster.map(seat => [seat.id, seat.bot]), [['hs', false], ['bot-1', true], ['bot-2', true], ['bot-3', true]]); assert.equal(solo.wearer, 'hs');
   assert.deepEqual([1, 2, 3, 4, 8].map(people => new Table(people).pub.roster.filter(seat => seat.bot).length), [3, 2, 1, 0, 0]);
   assert.equal(new Table(3, { bots: 'off' }).pub.roster.length, 3);
+  for (const phones of [0, 1]) assert.throws(() => new Table(phones, { bots: 'off' }), /two phones.*computer guessers/);
   // Quick, standard, long: for a solo room, three people, eight, and a full house.
   assert.deepEqual((['quick', 'standard', 'long'] as const).map(length => [0, 3, 8, 63].map(people => new Table(people, { length }).pub.turns)), [[3, 3, 6, 6], [4, 4, 8, 12], [8, 8, 16, 24]]);
   assert.equal(turnCount('standard', 5), 5); assert.equal(turnCount('long', 5), 10);
@@ -165,6 +166,17 @@ test('strokes: built from overlapping tails, simplified on pen up, undone, clear
   table.hold({ t: turn, k: 4, c: 0, ...tailOf(all.slice(0, 120)), on: true }); table.run(100); assert.equal(table.pub.pen!.k, 4); table.inputs.set('hs', null); table.run(100); assert.equal(table.pub.pen, null); assert.equal(table.pub.ink.length, 1);
   for (const bad of [{}, { pose: packPose(restPose()), tip: 'x', pen: null }, { pose: [1, 2], tip: '', pen: null }, { pose: packPose(restPose()), tip: '', pen: { t: 1, k: 1, c: 6, i: 0, d: '', on: true } }, { pose: packPose(restPose()), tip: '', pen: { t: 1, k: 1, c: 0, i: 0, d: all.slice(0, (INK.tail + 1) * 6), on: true } }, { pose: packPose(restPose()), tip: '', pen: { t: 1, k: 1, c: 0, i: 0, d: 'ABC', on: true } }]) assert.throws(() => rules.parseInput(bad), JSON.stringify(bad).slice(0, 60));
   assert.equal(rules.parseInput(null), null);
+});
+
+test('120 separate dots fill the stroke budget and Undo restores it', () => {
+  const table = new Table(4, { twists: 'off' }); table.live();
+  for (let k = 1; k <= INK.strokes; k++) table.stroke(k, [[k * .01, 1, -.6]]);
+  assert.equal(table.pub.used, 1);
+  assert.equal(table.pub.ink.length, INK.strokes);
+  table.act('hs', { kind: 'tool', tool: 'undo' });
+  assert(table.pub.used < 1);
+  table.stroke(INK.strokes + 1, squiggle(10));
+  assert.equal(table.pub.ink.length, INK.strokes);
 });
 
 test('a full house: 63 phones, the largest drawing, every snapshot inside one message, and a screen that joins mid-turn gets all of it', () => {
@@ -309,6 +321,28 @@ test('the wearing order goes round the whole room before anyone draws twice, acr
   assert.equal(new Set(seen.slice(0, 8)).size, 8, 'eight different wearers before a repeat'); assert.deepEqual(seen.slice(8), seen.slice(0, 4));
 });
 
+test('an all-sitting rematch preserves the finale until an artist opts in, even beyond a quick rotation', () => {
+  const t = new Table(9, { length: 'quick', twists: 'off' });
+  const word = t.live();
+  t.stroke(1, squiggle(70));
+  t.act(t.guessers()[0], { kind: 'guess', text: word });
+  t.finishTurn();
+  for (const id of t.state.cycle) t.act(id, { kind: 'sit', on: true });
+  const before = t.pub, cursor = t.state.cursor;
+  assert.equal(before.phase, 'finale');
+  assert(before.needsArtist && before.gallery.length && before.scores.some(score => score > 0));
+  for (const id of ['hs', 'p1']) assert.match(t.why(id, { kind: 'again' }), /opt in/);
+  assert.deepEqual(t.pub, before);
+  assert.equal(t.state.cursor, cursor);
+  const artist = t.state.cycle[(cursor + before.turns) % t.state.cycle.length];
+  t.act(artist, { kind: 'sit', on: false });
+  assert(!t.pub.needsArtist);
+  t.act('p1', { kind: 'again' });
+  assert.equal(t.pub.phase, 'handoff');
+  assert.equal(t.pub.wearer, artist);
+  assert(t.pub.scores.every(score => score === 0) && !t.pub.gallery.length);
+});
+
 test('a new round in the same room does not deal the same words again', () => {
   const words = new Set<string>();
   for (let round = 0; round < 6; round++) {
@@ -363,15 +397,35 @@ test('refusing a turn: pass from your own phone, sit the evening out, or be pass
   shy.act(shy.pub.wearer!, { kind: 'sit', on: true }); assert.equal(shy.pub.phase, 'finale');
 });
 
+test('a brief reload by the last unsolved guesser keeps the drawing open and the artist’s average intact', () => {
+  for (const phones of [2, 3, 5, 63]) {
+    const table = new Table(phones, { bots: 'off', twists: 'off' }), word = table.live(), [last, ...others] = table.guessers(), artist = table.at(table.pub.wearer!);
+    for (const id of others) table.act(id, { kind: 'guess', text: word });
+    rules.onPresenceChange(table.state, last, false, table.now); table.run(500);
+    assert.equal(table.pub.of, phones - 1); assert.equal(table.pub.phase, 'live');
+    rules.onPresenceChange(table.state, last, true, table.now); table.act(last, { kind: 'guess', text: word }); table.run(100);
+    assert.equal(table.pub.phase, 'recap'); assert.equal(table.pub.got.length, phones - 1); assert.equal(table.pub.of, phones - 1);
+    assert.equal(table.pub.gains![artist], Math.round(table.state.turn.times.reduce((a, b) => a + b) / (phones - 1) / 10) * 10);
+  }
+  const timed = new Table(3, { bots: 'off', seconds: 45 }), word = timed.live(), [a, b] = timed.guessers(), artist = timed.at(timed.pub.wearer!);
+  timed.act(a, { kind: 'guess', text: word }); timed.run(44000);
+  rules.onPresenceChange(timed.state, b, false, timed.now); timed.run(1000);
+  assert.equal(timed.pub.phase, 'recap'); assert.equal(timed.pub.of, 2);
+  assert.equal(timed.pub.gains![artist], Math.round(timed.state.turn.times[timed.at(a)] / 20) * 10);
+});
+
 test('phones that drop: a gone guesser does not hold the turn open, and a gone wearer is passed over, then asked again at the end', () => {
   const table = new Table(3, { bots: 'off' }); const word = table.live(0), order = table.state.turns.order, [, b, a] = order;
   rules.onPresenceChange(table.state, b, false, table.now); assert.deepEqual(table.pub.away, [table.at(b)]); assert.equal(table.pub.next, table.at(b), 'gone a moment: still next');
-  table.stroke(1, squiggle(20)); table.run(12000); table.act(a, { kind: 'guess', text: word }); table.run(100); assert.equal(table.pub.phase, 'recap');
+  table.act(a, { kind: 'guess', text: word }); table.run(19900);
+  assert.equal(table.pub.phase, 'live'); assert.equal(table.pub.of, 2);
+  table.run(100); assert.equal(table.pub.phase, 'recap'); assert.equal(table.pub.of, 1);
   for (const id of ['hs', a, b]) assertSerializable(table.seat(id)); assertSerializable(table.pub);
   // `b` is next but has now been gone twenty seconds: the glasses go to `a` instead, and `b` is asked again at the end.
   table.run(9000); assert.equal(table.pub.next, table.at(a)); table.run(2100); assert.equal(table.pub.wearer, a); assert.equal(table.pub.turns, 5); assert.equal(order.at(-1), b);
   // Still gone at the end: the evening finishes without them.
   table.live(); table.finishTurn(); assert.equal(table.pub.wearer, order[3]); table.live(); table.finishTurn(); assert.equal(table.pub.phase, 'finale');
+  rules.onPresenceChange(table.state, b, true, table.now); assert.equal(table.pub.of, 1, 'a return after the game cannot change the last drawing’s result');
   // A phone that only blinked (a reload, a locked screen woken up) keeps its turn.
   const blink = new Table(3, { tutorial: false }), next = blink.state.turns.order[1]; blink.live(); while (blink.pub.phase === 'live') blink.run(500);
   rules.onPresenceChange(blink.state, next, false, blink.now); blink.run(11100); assert.equal(blink.pub.wearer, next); assert.equal(blink.pub.turns, 4);
@@ -379,6 +433,19 @@ test('phones that drop: a gone guesser does not hold the turn open, and a gone w
   const reload = new Table(3), answer = reload.live(), [c] = reload.guessers(); reload.act(c, { kind: 'guess', text: 'a bowl of fog' }); reload.run(500); reload.act(c, { kind: 'guess', text: answer });
   rules.onPresenceChange(reload.state, c, false, reload.now); reload.run(2000); rules.onPresenceChange(reload.state, c, true, reload.now);
   assert.deepEqual(reload.seat(c).mine.map(item => item.kind), ['wrong', 'correct']); assert(reload.seat(c).points! > 0); assert.deepEqual(reload.pub.away, []);
+});
+
+test('a word from the hat needs someone other than its writer and artist to guess it', () => {
+  const pair = new Table(2, { bots: 'off' });
+  assert.equal(pair.pub.hat, undefined); assert.match(pair.why(pair.guessers()[0], { kind: 'hat', text: 'a unicorn' }), /switched off/);
+  const table = new Table(3, { bots: 'off' }), [guesser, artist, writer] = table.state.turns.order;
+  table.act(writer, { kind: 'hat', text: 'a unicorn' }); table.act(guesser, { kind: 'skip' });
+  assert.equal(table.pub.wearer, artist); assert.equal(table.cards()[3].word, 'a unicorn');
+  rules.onPresenceChange(table.state, guesser, false, table.now); table.run(20000);
+  assert.equal(table.glasses.choices!.length, 3); assert.match(table.why('hs', { kind: 'pick', index: 3 }), /no such card/); assert.equal(table.pub.hat, 1);
+  rules.onPresenceChange(table.state, guesser, true, table.now); table.act('hs', { kind: 'pick', index: 3 });
+  assert.equal(table.pub.of, 1); table.act(guesser, { kind: 'guess', text: 'a unicorn' }); table.run(100);
+  assert.equal(table.pub.phase, 'recap'); assert(table.pub.gains![table.at(writer)] > 0);
 });
 
 test('the hat: words the room writes for each other, kept friendly, drawn by someone else, and worth points to their writer', () => {
@@ -391,13 +458,13 @@ test('the hat: words the room writes for each other, kept friendly, drawn by som
   assert.equal(rules.parseAction({ kind: 'hat', text: 'Café  Crème brûlée, obviously' }).kind, 'hat'); assert.deepEqual(rules.parseAction({ kind: 'hat', text: 'Café  Crème brûlée, obviously' }), { kind: 'hat', text: 'cafe creme brulee obviously' });
   for (const text of ['one', 'two', 'three']) table.act(order[0], { kind: 'hat', text: `karaoke face ${text}` });
   assert.equal(table.why(order[0], { kind: 'hat', text: 'a fourth' }), `You have ${HAT.mine} words waiting. They need drawing first.`);
-  table.act(order[0], { kind: 'unhat', text: 'Karaoke Face TWO' }); table.act(order[1], { kind: 'unhat', text: 'karaoke face one' }); assert.deepEqual(table.seat(order[0]).hat, ['karaoke face one', 'karaoke face three'], 'only your own come back out');
+  table.act(order[0], { kind: 'unhat', text: 'Karaoke Face TWO' }); assert.match(table.why(order[1], { kind: 'unhat', text: 'karaoke face one' }), /isn’t in your hat/); assert.deepEqual(table.seat(order[0]).hat, ['karaoke face one', 'karaoke face three'], 'only your own come back out');
   assert(!everything(table, [writer, order[0]]).includes('parking'), 'nobody else sees what is in the hat'); assert.equal(table.pub.hat, 3);
-  for (const id of order.filter(id => id !== writer)) for (const text of ['karaoke face one', 'karaoke face three']) table.act(id, { kind: 'unhat', text });
+  for (const text of ['karaoke face one', 'karaoke face three']) table.act(order[0], { kind: 'unhat', text });
   // Turn 1 was dealt before the hat had anything in it; turn 2's wearer is offered the card, the writer never is.
   assert.equal(table.cards().length, 3); table.act('hs', { kind: 'pick', index: 0 }); table.finishTurn();
   const cards = table.cards(); assert.deepEqual(cards.map(card => card.pack), [cards[0].pack, cards[1].pack, cards[2].pack, 'hat']); assert.equal(cards[3].word, "oskar's terrible parking"); assert.equal(cards[3].level, 2);
-  assert.equal(table.why(writer, { kind: 'unhat', text: "oskar's terrible parking" }), 'accepted'); assert.equal(table.pub.hat, 1, 'a card on offer cannot be pulled back out');
+  assert.match(table.why(writer, { kind: 'unhat', text: "oskar's terrible parking" }), /on a card/); assert.equal(table.pub.hat, 1, 'a card on offer cannot be pulled back out');
   table.act('hs', { kind: 'pick', index: 3 }); assert.equal(table.pub.hat, 0); assert.equal(table.pub.pack, 'hat', 'the room knows from the start that one of them wrote it'); assert.equal(table.pub.mask, "_____'_ ________ _______");
   assert.equal(table.seat(writer).authored, "oskar's terrible parking"); assert.equal(table.why(writer, { kind: 'guess', text: 'oskars terrible parking' }), 'You wrote this one. Sit back and enjoy it.');
   assert(!everything(table, [writer]).includes('parking')); table.stroke(1, squiggle(30));
@@ -409,6 +476,19 @@ test('the hat: words the room writes for each other, kept friendly, drawn by som
   table.run(11100); assert.equal(table.pub.wearer, writer); table.act(writer, { kind: 'hat', text: 'my own word' }); table.act(order[0], { kind: 'hat', text: 'grandma on a scooter' });
   table.act(table.pub.wearer!, { kind: 'skip' }); const last = table.cards(); assert.equal(last.length, 4); assert.equal(last[3].word, table.pub.wearer === order[0] ? 'my own word' : last[3].word);
   const off = new Table(3, { hat: false }); assert.equal(off.why('p1', { kind: 'hat', text: 'anything' }), 'The hat is switched off for this room.');
+});
+
+test('an unchosen hat word can be withdrawn after the artist picks another card or passes', () => {
+  for (const pass of [false, true]) {
+    const table = new Table(4), order = table.state.turns.order, writer = order[0], text = 'a magic carpet';
+    table.act(writer, { kind: 'hat', text });
+    for (const id of order.slice(0, -1)) table.act(id, { kind: 'skip' });
+    assert.equal(table.cards()[3].word, text);
+    if (pass) table.act(order.at(-1)!, { kind: 'skip' });
+    else table.act('hs', { kind: 'pick', index: 0 });
+    table.act(writer, { kind: 'unhat', text });
+    assert.equal(table.pub.hat, 0);
+  }
 });
 
 test('the hat survives into the next round of the same room, for the people still in it', () => {

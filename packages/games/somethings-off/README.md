@@ -1,105 +1,81 @@
-# Something's Off
+# Something’s Off
 
-Prototype (2026-12-05). A memory game turned into sabotage. One person wears XR glasses and gets 20 seconds to memorise a cabinet of 27 curiosities standing in an arc around them. The lights go out and every phone secretly changes one thing: flips it, shrinks it, repaints it, gives it googly eyes, swaps it. Lights on: the wearer hunts, pointing at what changed and pinching to accuse it, while the phones rattle innocent things as bait. Then every change is replayed with its culprit's name on it.
+One person wears XR glasses. Everyone else meddles on phones while the TV follows the detective. Study 27 exhibits, listen for a few telltale sounds, then catch the changes. A wobbly teapot might be bait. The Royal Duck might have grown wings.
 
-Design, rules, who is told what, and how the cabinet sits in AR: [DESIGN.md](DESIGN.md). Shared XR pieces (seats, turns, the stand-in headset, the mirror, in-world UI): [party-xr](../../party-xr/README.md).
+The game supports **one headset and 0–63 phones**. Everyone with a phone can score each turn, even when only a few people wear the glasses. With zero or one phone the detective plays against three computer meddlers. See [DESIGN.md](DESIGN.md) for scores, controls, privacy and tuning.
 
-Status: playable from join to results in a normal build, catalogued as **in progress**. **Never tried on real glasses or with real hands**: there is no XR hardware on the development machine. See [What is not verified](#what-is-not-verified).
+## Start a visit
 
-Demo: `output/xr-prototypes/somethings-off/demo.mp4`, stills in `output/xr-prototypes/somethings-off/shots/` (platform repository, not committed).
+1. Open Something’s Off on the TV. Choose **Play on this screen**.
+2. On the glasses, join with the room code using the secure address shown in the lobby. Choose **This device is the glasses** then **XR glasses**. A desktop browser can instead choose **Stand-in headset**.
+3. Friends join the same code on their phones and tap **I’m on a phone · Ready**. The host can choose a visit length, exhibition, 30/45/60 second hunt, VR shop or AR passthrough, and computer fill.
+4. Start the game. Enter VR or AR on the headset when prompted. Stay in place, seated or standing. After each recap, pass the glasses to the named detective.
 
-## How a turn plays
+For a short game, set **Visit length** to **One turn** and the hunt to **30 seconds**. The default mystery tour lasts up to four turns. A rematch from a phone gives waiting detectives priority.
 
-1. The TV names the wearer. They put the glasses on; the cabinet appears round them behind striped blinds, set to their own height and facing the way they face. They pinch **Start** (any pinch will do, or **Start my turn** on their own phone; it starts by itself after 30 seconds).
-2. **Study, 20 seconds.** The blinds go up. Pointing at a thing shows its name. Meanwhile every other phone taps one thing in its own 3D view of the room and chooses what to do to it: Replace or Flip (worth 1 if it survives), Grow, Shrink or Face (2), Repaint or Swap (3). Two phones cannot take the same thing.
-3. **Dark.** Blinds down, lights out (in see-through glasses only the blinds). The changes are made one at a time and each kind makes its own noise, so the wearer learns "a clunk, a splat, a boop" but not where.
-4. **Hunt, 45 seconds** (30 or 60 in Settings). The wearer points and pinches. Right: the change's value is theirs. Wrong: a point and 4 seconds gone, and every phone gets a point. Each phone has three rattles: bait on an innocent thing (2 more if the wearer accuses it within 8 seconds) or a dare on its own change (1 more if it still survives). A phone whose change is being stared at goes red.
-5. **Reveal.** The cabinet goes back to how it was, then each change happens again with its culprit's name: who did it, whether it got away, and how long the wearer looked straight at it. Then the sums.
-6. The glasses pass on. Everyone wears them once (twice in Settings; someone playing alone always gets two turns), then final scores (any phone can start a rematch from there) and the platform's results screen.
+The TV plays a music-box waltz during study. It falls quiet at lights out so the trick sounds are easy to hear. A faster variation follows during the hunt. The glasses and phones play their own cues.
 
-## Trying it
+### Your first turn
 
-All commands run from the platform root.
+- **Detective** · Pinch to start. Look left and right. During the 20-second study, point and pinch an exhibit to mark its entire shelf. You get two marks.
+- **Meddlers** · Tap an exhibit and a trick. You can revise until the shutters close. In a larger group your crew votes on a shared trick. Every voter can earn the survival reward.
+- **Lights out** · The sounds and captions tell the detective which tricks happened. Phones get one chance to predict the exact number of catches.
+- **Hunt** · Marked shelves show the number of unsolved objects. Raise an open hand for 0.9 seconds or pinch **Scan** to see a broader count. Point at an object and pinch to accuse it. A miss costs four seconds and one point.
+- **Rattles** · Each meddler gets two, five seconds apart. **Next rattle** counts down to the second use. Bait on an innocent object lasts eight seconds. Get one point if the detective points at it for 0.4 seconds, or three total if they accuse it. Once per hunt you can rattle your own hidden trick instead for one extra point if it survives.
+- **Reveal** · Watch the before and after replay. Check the phone for a breakdown of the score.
 
-**With no glasses at all** (one computer is enough):
+For a stand-in, right-drag or use the arrow keys to look around. Aim and click or tap to pinch. The TV displays the outside shot and an inset from the wearer’s viewpoint. No camera feed is sent.
 
-```sh
-npm start                       # or an isolated build: npm run build:isolated -- my-run && HOST=127.0.0.1 npm run serve:isolated -- my-run 4450
-```
+## Development
 
-Open the printed address, choose **Something's Off** and **Play on this screen**: that window is the TV. In a second window open the same address, **Join with a code**, name it, open **This device is the glasses** and choose **Stand-in headset (no XR)**. Press **Start game** on the TV. In the stand-in window the mouse is the pointing hand and a click is a pinch; right-drag or the arrow keys turn the head. With no phones, three computer meddlers do the meddling. To meddle yourself, join from a third window (a phone-sized one) and press **I'm on a phone · Ready**: you and the stand-in then take turns with the glasses.
-
-**With the glasses:** WebXR needs https, so start with `npm start -- --https` and open the https address the TV's lobby shows in the glasses' browser. Join with the code, tap **These are the glasses**, and when the game starts pinch **Enter VR** (or **Enter AR** if Settings say "Your own room"; each falls back to the other). Hand tracking is asked for; without it the ray is the gaze. Stand anywhere with room to turn: nothing needs walking to.
-
-**Sandbox** (the real rules and scenes in one page, no room):
+From the platform checkout, run the focused rules, geometry, projection and room tests.
 
 ```sh
-npx vite --config packages/games/somethings-off/dev/vite.config.mjs --host 127.0.0.1 --port 4451 --strictPort
-# http://127.0.0.1:4451/?view=stage&phones=3      view=headset|tv|phone|stage; more options at the top of dev/sandbox.tsx
+node --import tsx --test packages/games/somethings-off/tests/*.test.*
+node_modules/.bin/oxlint game-modules/packages/games/somethings-off
 ```
 
-## Roster
+The socket test runs its own loopback fixture. It checks every screen in a 64-seat round, acknowledgements, mode changes, privacy, scores and replay. The presentation tests exercise real React output and every model in every paint. The driver test uses the stand-in’s camera and hit testing to aim at both signs and all 27 exhibits with skipped frames. Canvas drawing, display fit and hardware frame time require separate checks.
 
-The glasses plus 0–8 phones (`players: 1–9`). The glasses are a device seat; people are the phone seats and take turns wearing them. Alone, the glasses' seat is the only person and three computer meddlers change things. With one to three people, computer meddlers top the meddlers up to three. With eight people seven things change every turn and there are no computers. Larger rooms are not supported.
+### Browser QA
 
-## Tests and tools
+Use the platform checkout’s isolated build workflow in `docs/party-platform/3D-READINESS.md` and a single browser owner. For an existing isolated server, run a mode from the platform root.
 
 ```sh
-node --import tsx --test packages/games/somethings-off/tests/*.test.ts    # rules, who is told what, and the fullest room over real sockets
-PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node --import tsx packages/games/somethings-off/tools/qa-room.mjs --port 4450 --mode solo   # or pass, phones, full
+export XR_OUT=output/astra-xr/somethings-off
+node --import tsx packages/games/somethings-off/tools/qa-room.mjs --port 4450 --mode full
 ```
 
-- `tests/rules.test.ts`: the deal, every kind of change, a turn's shape and length, choosing, the dark, the hunt, rattles, stares, pauses, solo, one phone, eight phones, skipping, settings.
-- `tests/secrets.test.ts`: fails if a secret reaches the wearer's device. Two rooms that differ only in who did what, or only in which thing changed, must send the glasses byte-identical views; the glasses' seat and the wearer's own phone get no private view; the TV gets one only when the wearer cannot see it.
-- `tests/room.test.ts`: a TV, the glasses and eight phones over real sockets through the platform's room server, checking every snapshot each of them is sent.
-- `tools/drive.mjs`: drives seats for scripts: the stand-in headset as a person (eased head turns, the ray brought onto a thing, a pinch), a phone tapped where it drew a thing, and a person with no browser.
-- `tools/qa-room.mjs`: a real browser room in real time (`solo`, `pass`, `phones`, `full`). Pointing and baiting need a machine that draws the stand-in at five frames a second or better; below that the steps it could not fit into a hunt are reported as warnings.
-- `tools/demo.mjs`: the scenario for `packages/party-xr/tools/record-demo.mjs`: a real isolated room on a stepped clock. It records the demo and then plays the rest of the evening on the same clock (`SO_TAIL=0` stops after the recorded part).
-- `tools/compose.mjs`: lays the recorded panes out as one captioned 1920×1080 video and cuts the stills (`--stills 3:ready,17:study`).
-
-No asset files: every model, texture and sound is made in code (`src/render/things.ts`, `src/render/room.ts`, `src/audio.ts`).
-
-## What was tested
-
-2026-12-05, on the development machine: Linux, no XR hardware, no physical phones. Every browser was headless Chromium drawing with software WebGL, and every phone an emulated one. Every browser run below used the isolated build `so-c`, served on 127.0.0.1. One type annotation and the QA tools changed after it was built; a rebuild of the final source (`so-d`) was compared with it file by file and is identical.
-
-**Automated**
-
-| Check | Result |
+| Mode | Coverage |
 | --- | --- |
-| `node --import tsx --test packages/games/somethings-off/tests/*.test.ts` | 21 of 21 pass: 16 rules, 4 secrets, 1 room on real sockets (a TV, the glasses, eight phones) |
-| `node --import tsx --test packages/party-xr/tests/*.test.ts` | 12 of 12 pass |
-| `npm run test:platform` | 139 pass, 0 fail, 1 skipped (it needs a packaged Mac app) |
-| `npx tsc --noEmit` (the whole project) | clean |
-| `npx oxlint game-modules/packages/games/somethings-off` | clean |
+| `solo` | Headset, computer opponents, an accusation using only the two public cabinets |
+| `phones` | Two browser phones, a phone start, pause and resume, a handoff, an in-world start |
+| `full` | 63 phones with 16-character names, two browser phones plus 61 sockets, five different crew tricks, 62 predictions, 62 decoys, a catch and standings |
+| `pass` | Skip turns, trigger the in-round phone rematch and skip again |
 
-**Real isolated rooms**
+All modes check results and the platform’s **Play again** flow. `--quick` selects a single turn for a shorter check. `--out PATH` overrides `$XR_OUT/qa-<mode>`. Set `PLAYWRIGHT_CORE` as documented in [party-xr](../../party-xr/README.md) if needed.
 
-- **The demo take, on a stepped clock** (`packages/party-xr/tools/record-demo.mjs` with `tools/demo.mjs`, port 4452). A TV at 1280×720, the stand-in glasses, two phone pages and a third person on a bare socket. The host's settings sheet (hunt 30 s, this TV "always"), join, mark the glasses, ready up. Turn 1 passed. Turn 2 played by the stand-in, moved like a person: two phones chose through their own 3D views (a flip, a repaint) and a computer meddler made the third change; the dark; a baited wrong accusation; one change found by pointing and pinching; a long look at an unfound one, which turned that phone red; the reveal; the sums. Turn 3 passed, final scores, the platform's results, **Play again**, and a second round as far as its first hand-on with every score at zero. At each stage the script read what the glasses' page had been sent: never a secret. The video is turn 2.
-- **Alone, in real time** (`tools/qa-room.mjs --mode solo`, port 4450). One person as the stand-in and three computer meddlers: two turns, final scores, results, Play again, a second round. Neither the glasses nor the TV held a secret at ready, study, dark or hunt (a stand-in is not VR, so "auto" keeps the TV in the dark too). The stand-in drew 2 to 5 frames a second, so nothing was accused and all six changes survived.
-- **Two phones, in real time** (`--mode phones`, port 4450). Join, settings, two turns in rotation (one started from the wearer's phone, one by a pinch), a phone choosing in each, final scores, results ("Bo wins!"), Play again, a second round. In turn 1 the wearer found a phone's change by pointing and pinching at 3.5 frames a second. Three warnings, all the machine's speed: both baits ran out of hunt, and turn 2's pointing never reached its target at 2.9 frames a second. The secrets held throughout: glasses and TV none, the wearer's phone none, the meddler's phone all. The first attempt at this run stopped in the script's bait step after the hunt had ended; the script now reports that as a warning.
-- **Skipping every turn, in real time** (`--mode pass`, port 4450). One phone: two turns passed, final scores, a rematch started from the final scores, two more passed, the platform's results, Play again, a second round.
-- **Emulated WebXR** (`packages/party-xr/tools/emulated-xr.mjs --port 4454 --https-port 4455 --game somethings-off`; the emulator is IWER's Quest 3, fetched from a CDN when the script runs). 19 of 19 checks on the first run: https and `navigator.xr`, "These are the glasses", a refused permission, entering VR with hand tracking, two eyes drawn, the head pose into the game and on to the TV, a pinch as the select, glasses off and on, leaving and re-entering, no page errors.
+The harness uses real-time room deadlines. The headset marks a shelf while the phones vote. A gesture waits for a new frame and a matching hit on the actual sign or exhibit. The report records target, rendered frame count, time remaining, accepted moves, scene metrics and layout. Inspect the screenshots for readability and animation timing. Check 320×568 and 390×844 phones, landscape, the small TV stage and 1080p.
 
-Each real-time run also checked the TV at 1280×720 (and a phone at 390×844 or 844×390) for sideways scroll and clipped text at every stage: none.
+### Stepped demonstration
 
-**Layouts, looked at one by one** (the sandbox running the real rules with its clock held)
+```sh
+export XR_OUT=output/astra-xr/somethings-off
+node --import tsx packages/party-xr/tools/record-demo.mjs \
+  --build RUN --scenario packages/games/somethings-off/tools/demo.mjs \
+  --fps 24 --max-seconds 100 --keep-frames --out "$XR_OUT/raw.mp4"
+node packages/games/somethings-off/tools/compose.mjs --fps 24 --phone-every 2 \
+  --stills 3:ready,15:study,27:dark,35:scan,42:catch,63:reveal
+```
 
-- The TV with eight people and 16-character names, at 1280×720 and 1920×1080: ready, study, dark, hunt, reveal, sums, final scores.
-- Phones at 320×568, 568×320, 390×844 and 844×390 with two people, and at 320×568 and 568×320 with eight: study, choosing, chosen, hunt, rattling, reveal, sums, final scores.
-- The glasses (the stand-in at 1280×720): reveal, sums, final scores.
+The scenario uses the host settings panel, a stand-in, two phone pages and Mira’s pocket phone on a socket. It records Mira’s whole turn and the final scores. Other wearers pass outside the recording. The same room continues through platform results and into a fresh round. `SO_TRIAL=1` records just the opening. `SO_TAIL=0` skips the post-recording replay. The shared recorder uses a stepped room clock, including for the extra socket.
 
-**The fullest room** was not run in browsers: nine 3D pages are more than this machine can draw. It is covered by `tests/room.test.ts` (real sockets through the platform's room server, every snapshot checked for each recipient) and by the eight-person layouts above.
+### Assets and local preview
 
-**The demo video** was watched from start to finish as one frame every two seconds, and at full size at eight moments.
+The game’s hand-built shapes, case textures and sound recipes live in `src/render` and `src/audio.ts`. The phone atlas is a render of these same shapes. Regenerate it when changing a model, palette or index order with `node --import tsx packages/games/somethings-off/tools/curios.mjs`. It needs ffmpeg with WebP support. Cover art is served from `/games/somethings-off/cover.webp`.
 
-## What is not verified
+The separate dev fixture uses `dev/vite.config.mjs`. Query `?view=phone&phones=63&to=hunt` for a large-room hand or `?view=headset&auto=0` to practise. `dev/sandbox.tsx` lists the other options. Only real platform rooms validate joins, preparation, snapshots and replay.
 
-- **Anything on real glasses or with real hands.** Standing comfort, whether 27 things read from 1.45 m through real optics, the 8° of pointing forgiveness with real hand tracking, the arrow at the edge of view, the noises through a headset's speakers.
-- **AR.** No see-through session was ever started, real or emulated: the emulated check enters VR, the default. Leaving the shop out, how the cabinet sits in a real room and the blinds standing in for the dark have not been seen. What the TV is told in AR is covered by `tests/secrets.test.ts`, and by the stand-in runs, where the TV was sent no secret.
-- **Physical phones.** Touch, the 3D view's frame rate and the buzz are untried on a real device.
-- **A hunt at real speed.** A whole hunt (bait, a wrong accusation, a find, a stare) was only driven on the stepped clock. In real time one find landed at 3.5 frames a second and no bait did. Nobody has played a turn by hand.
-- **More than two phone pages in a browser room.** Three people at most (two pages and a socket); eight only over sockets and in layouts.
-- **In a browser:** hunts of 45 and 60 seconds (every browser run set 30), two turns each, the TV's "never" setting, computer meddlers switched off, a phone dropping out and coming back. Taking the glasses off mid-hunt is in the rules tests but was not reached in a browser.
-- **Sound, by ear.** The effects are synthesized and the video's soundtrack is rebuilt from the log of effects played; nobody has listened to either.
-- **Tuning.** Twenty seconds, 27 things, what each change is worth, the 4-second penalty and the computer meddlers' habits have never met a player.
+### Evidence limits
+
+The stand-in and emulated phones cannot establish Android XR hand recognition, passthrough readability, stereo frame time, thermal behaviour, physical phone feel or group enjoyment. Validate these in person before claiming hardware readiness. See `docs/party-platform/XR.md` in the platform checkout.

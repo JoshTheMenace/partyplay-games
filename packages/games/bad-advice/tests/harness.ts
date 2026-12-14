@@ -12,7 +12,7 @@ export const SPECS = 'specs', STEP = 1000 / 30, EYE: Vec3 = [0, 1.6, 0];
 const COLORS = ['#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff', '#ff9f43', '#f368e0', '#48dbfb'];
 export type Game = ReturnType<typeof game>;
 export function game(options: { phones?: number; settings?: unknown; seed?: number; mode?: XrMode } = {}) {
-  const players = [{ id: SPECS, name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: options.phones ?? 4 }, (_, i) => ({ id: `p${i}`, name: `Player ${i} Longname`.slice(0, 16), color: COLORS[i] }))];
+  const players = [{ id: SPECS, name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: options.phones ?? 4 }, (_, i) => ({ id: `p${i}`, name: `WWWWWWWWWWWWWW${String(i).padStart(2, '0')}`, color: COLORS[i % COLORS.length] }))];
   let now = 1000, selects = 0, holding = false;
   const inputs = new Map(players.map(player => [player.id, rules.neutralInput()]));
   const state: State = rules.create({ roomId: 'room', roundId: 'round', players, seed: options.seed ?? 7, nowMs: now }, rules.validateSettings(options.settings ?? {}));
@@ -37,10 +37,10 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
     off() { holding = false; inputs.set(SPECS, rules.neutralInput()); },
     /** Where thing `option` on the bench, or adviser card `card`, is. */
     thing: (option: number) => optionTargets(KINDS[g.rig.kind], g.rig.options.length)[option].p,
-    card: (card: number) => cardTargets(state.advisers.length)[card].p,
+    card: (card: number) => cardTargets(state.cards.length)[card].p,
     act(id: string, action: unknown) { rules.applyAction(state, id, rules.parseAction(action), now); g.check(); },
     refuses(id: string, action: unknown, why: RegExp) { assert.throws(() => rules.applyAction(state, id, rules.parseAction(action), now), why); },
-    nudge(id: string, option: number) { g.act(id, { kind: 'nudge', turn: g.turn, round: state.round, option }); },
+    nudge(id: string, option: number) { g.act(id, { kind: 'nudge', turn: g.turn, round: state.round, step: state.done.length, option }); },
     advance(ms: number, each?: (elapsedMs: number) => void) {
       for (let elapsed = 0; elapsed < ms - 1e-6; elapsed += STEP) { now += STEP; each?.(elapsed + STEP); rules.tick(state, inputs, STEP / 1000, now); g.check(); }
     },
@@ -57,7 +57,7 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
     /** Play the next contraptions, each solved or botched; after the turn's last, wait for the accusation. */
     play(oks: readonly boolean[]) { for (const ok of oks) { g.until(() => state.stage === 'intro' || state.stage === 'advice'); if (ok) g.solve(); else g.flunk(); } if (state.round === state.rigs.length - 1) g.until(() => state.stage === 'accuse'); },
     /** Point at an adviser's card and hold: that is who the wearer thinks lied. Null lets the clock run out. */
-    accuse(id: string | null) { if (id === null) { g.wear(); g.until(() => state.turns.phase === 'recap'); return; } g.hold(g.card(state.advisers.findIndex(adviser => adviser.id === id)), 900); assert.equal(state.turns.phase, 'recap'); },
+    accuse(id: string | null) { if (id === null) { g.wear(); g.until(() => state.turns.phase === 'recap'); return; } g.hold(g.card(state.cards.indexOf(id)), 900); assert.equal(state.turns.phase, 'recap'); },
     score: (id: string) => state.roster.find(person => person.id === id)!.score,
     /** Every tick: the views travel, and nothing that says which thing is right or who lies is in anything but the right phones' views. */
     check() {
@@ -80,4 +80,4 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
   return g;
 }
 const xrWearerOf = (state: State) => state.turns.phase === 'finale' || state.turns.phase === 'done' ? null : state.turns.order[state.turns.index];
-const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'round', 'rounds', 'stage', 't', 'left', 'total', 'rig', 'done', 'grip', 'advisers', 'nudges', 'says', 'result', 'tally', 'pose', 'scores', 'away'];
+const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'round', 'rounds', 'stage', 't', 'left', 'total', 'rig', 'done', 'grip', 'advisers', 'nudges', 'says', 'result', 'tally', 'pose', 'scores', 'away', 'crew', 'evidence', 'stamps', 'scanner', 'scan', 'ballots'];

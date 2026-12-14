@@ -4,6 +4,7 @@
  */
 import { Group, Matrix4, PerspectiveCamera, Quaternion, Vector3, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { ResourceScope } from '../../party-runtime/src/resources';
+import { xrQuality } from './quality';
 import { mountThreeScene, type Quality, type SceneMetrics } from '../../party-3d/src/index';
 import { HeadMotion } from './flinch';
 import { XrSessionInput, type XrHand, type XrInput } from './input';
@@ -21,6 +22,8 @@ export type XrView = {
   local: XrInput;
   /** An immersive session is drawing. False for the 2D preview and the stand-in. */
   presenting: boolean;
+  /** First tracked frame on entering, after a visibility or reference-space reset, or after a prolonged tracking loss. */
+  resumed: boolean;
   blend: XrBlend;
   /** See-through session: the real room is visible and the backdrop layer is hidden. */
   passthrough: boolean;
@@ -48,10 +51,11 @@ export type XrHeadsetOptions = {
   /** Every frame, before drawing. Move the rig, update the scene, place the cursor with `headset.ui.point`. */
   frame(view: XrView): void;
   /**
-   * Every frame, after `frame`: pass the packed pose into the seat's held input. `sampledAtMs` is when the pose was read, on
+   * After placement, send the pose and update any local hands. A release outside the frame loop has no view.
+   * `sampledAtMs` is when the pose was read, on
    * `clock` (pass `props.serverNowMs` to get server time, for `PoseHistory`); without a clock it is the frame time.
    */
-  onPose(packed: number[], pose: XrPose, sampledAtMs: number): void;
+  onPose(packed: number[], pose: XrPose, sampledAtMs: number, view?: XrView): void;
   clock?(): number;
   configure?(renderer: WebGLRenderer): void;
   onReady(): void; onError(error: unknown): void; onMetrics?(metrics: SceneMetrics): void;
@@ -78,12 +82,17 @@ export type XrHeadset = {
   getState(): XrHeadsetState;
 };
 
-const point = new Vector3(), turn = new Quaternion(), spin = new Quaternion(), inverse = new Matrix4();
+const point = new Vector3(), turn = new Quaternion(), spin = new Quaternion(), inverse = new Matrix4(), rotation = new Matrix4();
+/** Convert the current frame to a model's coordinates before judging a press. Uniform scale affects positions only. */
+export function inputInFrame(input: XrInput, model: Object3D): XrInput {
+  model.updateWorldMatrix(true, false);
+  return transform(input, inverse.copy(model.matrixWorld).invert());
+}
 function transform(input: XrInput, matrix: Matrix4): XrInput {
   const at = (p: Vec3): Vec3 => { point.set(p[0], p[1], p[2]).applyMatrix4(matrix); return [point.x, point.y, point.z]; };
   const along = (d: Vec3): Vec3 => { point.set(d[0], d[1], d[2]).transformDirection(matrix); return [point.x, point.y, point.z]; };
   const hand = (value?: XrHand) => value && { ...value, tip: at(value.tip), pinch: at(value.pinch), palm: at(value.palm) };
-  turn.setFromRotationMatrix(matrix).multiply(spin.set(input.head.q[0], input.head.q[1], input.head.q[2], input.head.q[3]));
+  turn.setFromRotationMatrix(rotation.extractRotation(matrix)).multiply(spin.set(input.head.q[0], input.head.q[1], input.head.q[2], input.head.q[3]));
   const left = hand(input.hands.left), right = hand(input.hands.right);
   return { ...input, head: { p: at(input.head.p), q: [turn.x, turn.y, turn.z, turn.w] as Quat }, ray: { o: at(input.ray.o), d: along(input.ray.d) }, hands: { ...(left ? { left } : {}), ...(right ? { right } : {}) } };
 }
@@ -93,36 +102,65 @@ export function mountXrHeadset(canvas: HTMLCanvasElement, options: XrHeadsetOpti
   const scope = new ResourceScope(options.signal), listeners = new Set<() => void>();
   const rig = new Group(), camera = new PerspectiveCamera(options.fov ?? 70, 1, options.near ?? .05, options.far ?? 80), ui = new XrUi(scope), hud = new XrHud(), motion = new HeadMotion(), standIn = new StandInInput(canvas, scope);
   rig.add(camera); options.scene.add(rig, ui.root); ui.setLayer(XR_LAYERS.wearer); ui.root.add(hud.group); setLayer(camera, 'wearer', true); setLayer(camera, 'backdrop', true);
-  scope.defer(() => { rig.removeFromParent(); listeners.clear(); });
+  scope.defer(() => { rig.removeFromParent(); ui.root.removeFromParent(); reader?.dispose(); listeners.clear(); });
   // Filled in at the end; `frame` only runs after that.
-  const handle = { ready: true } as XrHeadset;
+  const handle = { ready: true } as XrHeadset, quality = options.quality ?? xrQuality();
+  const sessionOptions = quality === 'low'
+    ? { ...options.session, framebufferScale: Math.min(.72, options.session.framebufferScale ?? .85) }
+    : options.session;
+  let space: XRReferenceSpace | null = null, resume = true, lastWorn = 0;
+  const reset = () => { resume = true; };
+  scope.defer(() => space?.removeEventListener('reset', reset));
   let renderer: WebGLRenderer | null = null, link!: XrLink, reader: XrSessionInput | null = null, readerSession: XRSession | null = null, snap = true, state: XrHeadsetState, seen: XrInput | null = null, seenLocal: XrInput | null = null, sentPose: XrPose | null = null, frames = 0;
   const peek = { get state() { return state; }, get input() { return seen; }, get local() { return seenLocal; }, get pose() { return sentPose; }, get frames() { return frames; } };
   window.__partyXrHeadset = peek; scope.defer(() => { if (window.__partyXrHeadset === peek) delete window.__partyXrHeadset; });
-  const compute = (): XrHeadsetState => ({ link: link.state, support: link.support, enters: options.standIn ? null : link.mode, standIn: options.standIn || link.state.status === 'idle' && !link.mode });
-  const notify = () => { state = compute(); for (const listener of listeners) listener(); };
+  const compute = (): XrHeadsetState => ({ link: link.state, support: link.support, enters: options.standIn ? null : link.mode, standIn: options.standIn || link.checked && link.state.status === 'idle' && !link.mode });
+  const notify = () => {
+    // Hidden sessions can stop requesting frames altogether. Replace the held pose before its last press is resent.
+    if (state?.link.visible && !link.state.visible && sentPose) {
+      reset();
+      sentPose = { worn: false, mode: sentPose.mode, head: sentPose.head, ray: sentPose.ray, select: false, selects: sentPose.selects, jolt: { turn: 0, move: 0 } };
+      options.onPose(packPose(sentPose), sentPose, options.clock?.() ?? performance.now());
+      motion.reset();
+    }
+    state = compute(); for (const listener of listeners) listener();
+  };
   mountThreeScene(canvas, {
-    signal: scope.signal, scene: options.scene, camera, quality: options.quality,
-    configure(created) { renderer = created; link = new XrLink(created, options.session, scope.signal); link.subscribe(notify); options.configure?.(created); },
+    signal: scope.signal, scene: options.scene, camera, quality,
+    configure(created) { renderer = created; link = new XrLink(created, sessionOptions, scope.signal); link.subscribe(notify); options.configure?.(created); },
     resize(aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); },
     frame(nowMs, dtSeconds) {
       const session = renderer!.xr.isPresenting ? link.session : null, xrFrame = session ? renderer!.xr.getFrame() as XRFrame | null : null;
-      if (session !== readerSession) { reader?.dispose(); reader = session && link.space ? new XrSessionInput(session, link.space, link.state.mode ?? 'vr') : null; readerSession = session; snap = true; motion.reset(); }
+      if (session !== readerSession || space !== link.space) {
+        space?.removeEventListener('reset', reset);
+        space = link.space;
+        space?.addEventListener('reset', reset);
+        reader?.dispose();
+        reader = session && space ? new XrSessionInput(session, space, link.state.mode ?? 'vr', sentPose?.selects) : null;
+        readerSession = session;
+        reset();
+      }
       let local: XrInput | null; const sampledAt = options.clock ? options.clock() : nowMs;
       if (reader && xrFrame) local = reader.read(xrFrame, nowMs, link.state.visible);
       else {
         // The 2D page: a stand-in plays from here; a real headset only previews until its wearer enters.
         local = standIn.read(dtSeconds, camera.fov, camera.aspect); camera.position.set(...local.head.p); camera.quaternion.set(...local.head.q);
-        if (!state.standIn) local = { ...local, worn: false };
+        if (!state.standIn) local = { ...local, worn: false, pressed: false, select: false, selectHand: null, selects: sentPose?.selects ?? 0, hands: {} };
       }
       if (!local) return;
+      // A missed tracking sample releases a grip without making the playfield chase a moving head.
+      if (local.worn) lastWorn = nowMs;
+      else if (!reader || nowMs - lastWorn >= 650) reset();
+      const resumed = resume && local.worn;
+      if (resumed) { resume = false; snap = true; motion.reset(); }
       const presenting = !!reader, blend: XrBlend = presenting ? link.state.blend : 'opaque', passthrough = presenting && blend !== 'opaque';
       rig.updateWorldMatrix(true, false);
       const input = transform(local, rig.matrixWorld);
       ui.setBlend(blend); setLayer(camera, 'backdrop', !passthrough);
-      const { hover, used } = ui.update(input.ray, input.pressed, input.rayFrom === 'hand'); if (!hover) ui.point(input.ray, null);
+      const { hover, used } = ui.update(input.ray, input.pressed, input.rayFrom === 'hand');
       hud.update(input.head.p, yawOf(input.head.q), dtSeconds, snap, Math.asin(Math.max(-1, Math.min(1, forward(input.head.q)[1])))); snap = false;
-      options.frame({ nowMs, dtSeconds, input, local, presenting, blend, passthrough, hover, uiUsed: used, xrFrame });
+      const view: XrView = { nowMs, dtSeconds, input, local, presenting, resumed, blend, passthrough, hover, uiUsed: used, xrFrame };
+      options.frame(view);
       // The game may have moved the rig or its stage in `frame`: express the pose in the mirror frame as it is now.
       rig.updateWorldMatrix(true, false);
       const frameOf = options.frameOf ?? rig; let sent = local;
@@ -131,12 +169,12 @@ export function mountXrHeadset(canvas: HTMLCanvasElement, options: XrHeadsetOpti
       const sides = <T,>(pick: (hand: XrHand) => T) => ({ ...(left ? { left: pick(left) } : {}), ...(right ? { right: pick(right) } : {}) });
       const pose: XrPose = { worn: local.worn && handle.ready, mode: local.mode, head: sent.head, ray: sent.ray, select: local.select, selects: local.selects, jolt, ...(local.selectHand ? { selectHand: local.selectHand } : {}), ...(left || right ? { hands: sides(hand => hand.tip), palms: sides(hand => hand.palm), open: sides(hand => hand.open) } : {}) };
       seen = input; seenLocal = local; sentPose = pose; frames++;
-      options.onPose(packPose(pose), pose, sampledAt);
+      options.onPose(packPose(pose), pose, sampledAt, view);
     },
     onReady: options.onReady, onError: options.onError, onMetrics: options.onMetrics,
   });
   // A failed renderer has already reported through onError; give callers an inert link so they need no null checks.
-  link ??= new XrLink({ xr: {} } as WebGLRenderer, options.session, scope.signal);
+  link ??= new XrLink({ xr: {} } as WebGLRenderer, sessionOptions, scope.signal);
   state = compute();
   Object.assign(handle, { rig, camera, ui, hud, link, standIn: standIn.api, ready: true, enter: () => link.start(), exit: () => void link.end(), teleported: () => { snap = true; motion.reset(); }, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getState: () => state });
   return handle;

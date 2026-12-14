@@ -3,10 +3,12 @@
  * view, and can add a small outside view with an avatar of the wearer so the room can follow where they are.
  * Pair it with `PoseTrack` (interpolation) and `XrMirrorFrame` (the visor frame and inset border, in DOM).
  */
-import { BoxGeometry, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, Quaternion, SphereGeometry, Vector2, Vector3, type Scene, type WebGLRenderer } from 'three';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Vector2, Vector3, type Scene, type WebGLRenderer } from 'three';
 import { ResourceScope } from '../../party-runtime/src/resources';
+import { xrQuality } from './quality';
 import { mountThreeScene, type Quality, type SceneMetrics } from '../../party-3d/src/index';
 import { XR_INSET, setLayer, showOnlyTo } from './layers';
+import { buildWearer } from './wearer';
 import type { XrPose } from './pose';
 
 export type XrMirrorOptions = {
@@ -56,37 +58,44 @@ export function mountXrMirror(canvas: HTMLCanvasElement, options: XrMirrorOption
   const scope = new ResourceScope(options.signal), rig = new Group(), avatar = new Group();
   const camera = new PerspectiveCamera(options.fov ?? 62, 1, options.near ?? .05, options.far ?? 80), outside = new PerspectiveCamera(50, XR_INSET.aspect, .1, options.far ?? 80);
   for (const item of [camera, outside]) { setLayer(item, 'room', true); setLayer(item, 'backdrop', true); } setLayer(outside, 'outside', true); if (options.view) setLayer(camera, 'outside', true);
-  // The avatar: five small meshes, two materials, seen only by the outside camera.
-  const skin = scope.own(new MeshLambertMaterial({ color: '#ffd24a' })), dark = scope.own(new MeshBasicMaterial({ color: '#05071a' })), glow = scope.own(new MeshBasicMaterial({ color: '#28c6e7', transparent: true, opacity: .7 }));
-  const head = new Group(), skull = new Mesh(scope.own(new SphereGeometry(.13, 16, 12)), skin), visor = new Mesh(scope.own(new BoxGeometry(.25, .075, .1)), dark);
-  visor.position.set(0, .02, -.09); head.add(skull, visor);
-  const body = new Mesh(scope.own(new CapsuleGeometry(.17, .5, 4, 10)), skin), tip = scope.own(new SphereGeometry(.045, 10, 8)), hands = [new Mesh(tip, skin), new Mesh(tip, skin)];
-  const beam = new Mesh(scope.own(new BoxGeometry(.02, .02, 1).translate(0, 0, -.5)), glow);
-  avatar.add(head, body, ...hands, beam); rig.add(camera, avatar); options.scene.add(rig, outside); showOnlyTo(avatar, 'outside'); avatar.visible = false;
+  // Games that draw a custom avatar hide the group in frame(). Build the default figure only if it will be used.
+  const head = new Group();
+  avatar.add(head); rig.add(camera, avatar); options.scene.add(rig, outside); avatar.visible = false;
+  function figure() {
+    const wearer = buildWearer(scope, avatar, head);
+    const glow = scope.own(new MeshBasicMaterial({ color: '#28c6e7', transparent: true, opacity: .45, depthWrite: false }));
+    const beam = new Mesh(scope.own(new BoxGeometry(.012, .012, 1).translate(0, 0, -.5)), glow);
+    avatar.add(beam); showOnlyTo(avatar, 'outside');
+    return { ...wearer, head, beam };
+  }
+  let model: ReturnType<typeof figure> | undefined;
   scope.defer(() => { rig.removeFromParent(); outside.removeFromParent(); });
   const target = new Quaternion(), world = new Vector3(), aim = new Vector3(), size = new Vector2(), place = typeof options.outside === 'object' ? options.outside.place : null, clearFog = typeof options.outside === 'object' && !!options.outside.clearFog, rect = typeof options.outside === 'object' && options.outside.rect || XR_INSET;
   let shown: XrPose | null = null, frames = 0, seen = false;
   const peek = { get pose() { return shown; }, get frames() { return frames; } };
   window.__partyXrMirror = peek; scope.defer(() => { if (window.__partyXrMirror === peek) delete window.__partyXrMirror; });
   const mirror: XrMirror = {
-    rig, camera, outside, avatar, parts: { head, body, hands: [hands[0], hands[1]], beam }, inset: options.outside !== false,
+    rig, camera, outside, avatar, get parts() { return model ??= figure(); }, inset: options.outside !== false,
     show(pose, dtSeconds) {
-      shown = pose; avatar.visible = !!pose; if (!pose) return;
+      shown = pose; avatar.visible = !!pose; if (!pose) { seen = false; return; }
       const k = 1 - Math.exp(-dtSeconds / Math.max(.001, options.smoothing ?? .08)), [x, y, z] = pose.head.p;
       // The smoothed head lives on the avatar; the main camera copies it unless the game places that camera itself.
       head.position.lerp(world.set(x, y, z), seen ? k : 1); head.quaternion.slerp(target.set(...pose.head.q), seen ? k : 1); seen = true;
       if (!options.view) { camera.position.copy(head.position); camera.quaternion.copy(head.quaternion); }
-      body.position.set(head.position.x, Math.max(.35, head.position.y - .52), head.position.z);
-      hands.forEach((mesh, index) => { const side = index ? 'right' : 'left', at = pose.palms?.[side] ?? pose.hands?.[side]; mesh.visible = !!at; if (at) { mesh.position.set(...at); mesh.scale.setScalar(pose.open?.[side] ? 1.5 : 1); } });
-      beam.position.set(...pose.ray.o); beam.quaternion.setFromUnitVectors(FORWARD, aim.set(...pose.ray.d)); beam.scale.z = pose.select ? 3 : 1.2; glow.opacity = pose.select ? .95 : .45;
     },
   };
   mountThreeScene(canvas, {
-    signal: scope.signal, scene: options.scene, camera, quality: options.quality, configure: options.configure,
+    signal: scope.signal, scene: options.scene, camera, quality: options.quality ?? xrQuality(), configure: options.configure,
     resize(aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); },
     frame(nowMs, dtSeconds) {
       options.frame(nowMs, dtSeconds); frames++;
       if (!mirror.inset && !options.view) return;
+      if (avatar.visible && shown) {
+        const { beam, follow } = model ??= figure();
+        follow(shown);
+        beam.position.set(...shown.ray.o); beam.quaternion.setFromUnitVectors(FORWARD, aim.set(...shown.ray.d));
+        beam.scale.z = shown.select ? 3 : 1.2; beam.material.opacity = shown.select ? .95 : .45;
+      }
       rig.updateWorldMatrix(true, true); head.getWorldPosition(world); head.getWorldDirection(aim).negate();
       const yaw = Math.atan2(-aim.x, -aim.z);
       options.view?.place(camera, world, yaw);
@@ -103,7 +112,10 @@ export function mountXrMirror(canvas: HTMLCanvasElement, options: XrMirrorOption
       // Linear fog is two uniforms: pushing them out of range for this pass costs nothing and compiles nothing.
       const fog = clearFog ? scene.fog as { near?: number; far?: number } | null : null, near = fog?.near, far = fog?.far;
       if (fog && near !== undefined && far !== undefined) { fog.near = 1e5; fog.far = 1e6; }
-      renderer.setScissorTest(true); renderer.setScissor(x, y, width, height); renderer.setViewport(x, y, width, height); renderer.render(scene, outside);
+      renderer.setScissorTest(true); renderer.setScissor(x, y, width, height); renderer.setViewport(x, y, width, height);
+      // The inset is the second pass of the same frame. Keep the main view's draw counts.
+      const reset = renderer.info.autoReset; renderer.info.autoReset = false;
+      try { renderer.render(scene, outside); } finally { renderer.info.autoReset = reset; }
       if (fog && near !== undefined && far !== undefined) { fog.near = near; fog.far = far; }
       renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, size.y);
     },

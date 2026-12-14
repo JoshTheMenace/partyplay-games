@@ -13,9 +13,9 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const DIR = 'output/xr-prototypes/thin-air', MUSIC = 'public/games/thin-air/music/lantern-lounge.mp3', LEVEL = { idle: .26, drawing: .09 };
+const DIR = process.env.XR_OUT ?? 'output/xr-prototypes/thin-air', MUSIC = 'public/games/thin-air/music/lantern-lounge.mp3', LEVEL = { idle: .26, drawing: .09 };
 const { values: args } = parseArgs({ options: { frames: { type: 'string', default: `${DIR}/raw.mp4.frames` }, captions: { type: 'string', default: `${DIR}/captions.json` }, out: { type: 'string', default: `${DIR}/demo.mp4` }, shots: { type: 'string', default: `${DIR}/shots` } } });
-const work = resolve(args.frames), plan = JSON.parse(readFileSync(args.captions, 'utf8')), { fps, frames, captions, skipped, quiet = [] } = plan, text = mkdtempSync(resolve(tmpdir(), 'thin-air-compose-'));
+const work = resolve(args.frames), plan = JSON.parse(readFileSync(args.captions, 'utf8')), { fps, frames, captions, quiet = [] } = plan, text = mkdtempSync(resolve(tmpdir(), 'thin-air-compose-'));
 if (!existsSync(`${work}/tv/00000.jpg`)) throw new Error(`No frames in ${work}: record with --keep-frames first.`);
 const TITLE = resolve('public/fonts/LilitaOne-Regular.ttf'), INK = '0x05071a', NAVY = '0x0b1030', CREAM = '0xfff6e5', SUN = '0xffd24a', SKY = '0x28c6e7', MUTED = '0xa9b3e6';
 // The panes: x, y, width, height, label.
@@ -35,7 +35,8 @@ for (const key of order) inputs.push('-framerate', String(fps), '-i', `${work}/$
 // A phone pane is cropped to the game's stage (the shell's header is cut off the top) so the picture is as large as it can be.
 const fit = key => key.startsWith('phone') ? `crop=iw:iw*${PANES[key][3]}/${PANES[key][2]}:0:ih-iw*${PANES[key][3]}/${PANES[key][2]},scale=${PANES[key][2]}:${PANES[key][3]}:flags=lanczos` : `scale=${PANES[key][2]}:${PANES[key][3]}:flags=lanczos`;
 const chain = [`[0:v]${boxes.join(',')}[bg]`, ...order.map((key, i) => `[${i + 1}:v]${fit(key)}[${key}];[${i ? `v${i - 1}` : 'bg'}][${key}]overlay=${PANES[key][0]}:${PANES[key][1]}[v${i}]`), `[v${order.length - 1}]${lines.join(',') || 'null'},format=yuv420p[v]`];
-// Sound. The effects were rendered against game time; the video skipped `skipped.ms` of it at `skipped.atFrame`.
+// Legacy frames have uncut audio. Current recordings already line up with the video.
+const skipped = !existsSync(`${work}/timeline.json`) && plan.skipped;
 const seconds = frames / fps, effects = existsSync(`${work}/audio.wav`), cut = skipped ? skipped.atFrame / fps : 0, hole = skipped ? skipped.ms / 1000 : 0;
 // The music: the level the TV would play it at, sliding down as a drawing starts and back up after its reveal.
 const duck = quiet.map(([from, to]) => `clip((t-${(from / fps).toFixed(2)})/0.5,0,1)*clip((${(to / fps).toFixed(2)}-t)/2,0,1)`).join('+') || '0';

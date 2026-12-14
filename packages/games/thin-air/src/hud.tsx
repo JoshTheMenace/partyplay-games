@@ -68,7 +68,7 @@ export function TvHud({ view, nowMs }: { view: PublicView; nowMs: number }) {
     {view.hat !== undefined && <p className="ta-hat">{view.hat ? `${view.hat} ${view.hat === 1 ? 'word' : 'words'} in the hat.` : 'The hat is empty.'} Write one for somebody else to draw: it is on your phone now.</p>}
     {view.nudge && <p className="ta-nudge">Taking a while? Anybody can pass the glasses on from their phone.</p>}</div>;
   else if (view.phase === 'ready') card = <div className="ta-card" key={`r${view.turn}`}><p className="kp-eyebrow">{order}</p>
-    {view.lesson ? <><h1>{wearer} is learning the pen</h1><ol className="ta-lesson">{LESSON_STEPS.map((text, n) => <li key={text} data-state={n < (view.step ?? 0) ? 'done' : n === (view.step ?? 0) ? 'now' : 'next'}>{text}</li>)}</ol><p>The palette floats at the waist: look down to find it.</p></> : <><h1>{wearer} is choosing a card…</h1><p>No letters, no numbers: just draw.</p></>}
+    {view.lesson ? <><h1>{wearer} is learning the pen</h1><ol className="ta-lesson">{LESSON_STEPS.map((text, n) => <li key={text} data-state={n < (view.step ?? 0) ? 'done' : n === (view.step ?? 0) ? 'now' : 'next'}>{text}</li>)}</ol><p>Look down to find the palette near your waist.</p></> : <><h1>{wearer} is choosing a card…</h1><p>Drag the sketch on your phone to see it from the side.</p></>}
     {twist && <p className="ta-twist"><b>Twist: {twist[0]}</b>{twist[1]}</p>}
     {view.nudge && <p className="ta-nudge">Taking a while? Anybody can pass the glasses on from their phone.</p>}</div>;
   else if (view.phase === 'paused') card = <div className="ta-card ta-card-small"><h1>Paused</h1><p>Waiting for the glasses. Keep guessing.</p></div>;
@@ -81,9 +81,9 @@ export function TvHud({ view, nowMs }: { view: PublicView; nowMs: number }) {
     </div>
     {drawing && <output className="ta-clock kp-numeral" data-low={seconds <= 10} aria-label="Seconds left">{seconds}</output>}
     <Scores view={view}/>
-    {drawing && <ul className="ta-feed" aria-label="Guesses" aria-live="off">{view.feed.slice(-5).map(item => <li key={item.n} data-kind={item.kind}><b>{nameOf(view, item.by)}</b>{item.kind === 'wrong' ? <span>{item.text}?</span> : item.kind === 'close' ? <span>is close!</span> : <span>got it!</span>}</li>)}</ul>}
+    {drawing && <ul className="ta-feed" aria-label="Guesses" aria-live="off">{view.feed.slice(-3).map(item => <li key={item.n} data-kind={item.kind}><b>{nameOf(view, item.by)}</b>{item.kind === 'wrong' ? <span>{item.text}?</span> : item.kind === 'close' ? <span>is close!</span> : <span>got it!</span>}</li>)}</ul>}
     {view.phase === 'recap' && <div className="ta-after">
-      {!!wrong.length && <><p className="kp-eyebrow">Tap the funniest on your phone</p><ul>{[...wrong].sort((a, b) => b.laughs - a.laughs || a.n - b.n).slice(0, 5).map(item => <li key={item.n} data-liked={item.laughs > 0}><span>“{item.text}”</span><b>{nameOf(view, item.by)}</b>{item.laughs > 0 && <em>ha ×{item.laughs}</em>}</li>)}</ul></>}
+      {!!wrong.length && <><p className="kp-eyebrow">Tap the funniest on your phone</p><ul>{[...wrong].sort((a, b) => b.laughs - a.laughs || a.n - b.n).slice(0, 3).map(item => <li key={item.n} data-liked={item.laughs > 0}><span>“{item.text}”</span><b>{nameOf(view, item.by)}</b>{item.laughs > 0 && <em>ha ×{item.laughs}</em>}</li>)}</ul></>}
       {next && !solo && <p className="ta-next">Next in the glasses: <b>{next}</b></p>}</div>}
     {view.lastCall && view.phase === 'live' && <p className="ta-lastcall">Last call!</p>}
     {card}

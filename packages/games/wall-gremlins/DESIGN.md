@@ -14,12 +14,12 @@ One of you wears the glasses and is let into a crooked old house. Find three cog
 | --- | --- | --- |
 | The glasses | A device seat (lobby choice `{ xr: 'headset' }`), real or a stand-in. Never in the results. | Holds its pose as input; sends `hop`, `bonk`, and the buttons on its own cards. |
 | The wearer | The person whose turn it is: a phone seat. | Wears the glasses. Their phone rests, except **Start my turn**, **Gentle turn for me** and **Pass the glasses on**. |
-| Gremlins | Every other phone, plus two computer gremlins when fewer than two people are free. | `go` (run to a vent), `play` and `wind` from the phone; a held stick while their bug is out. |
+| Gremlins | Every other phone, plus two computer gremlins when fewer than two people are free. | `go` (run to a vent), `play` `wind` and `signal` from the phone, a held stick while their bug is out. |
 | The TV | The host display. | Mirror, cutaway, clock, scores, feed, the flinch moment, the recap. |
 
 **The roster is the platform's ceiling: 64 seats, the glasses and 63 phones.** The rules never needed a smaller number once two questions were answered.
 
-*What does phone number thirty do?* There are never more than eight gremlins in the walls. With more than eight phones free, the phones are dealt into eight **packs** (Soot Sprites, Rust Buckets, …), each sharing one gremlin. One member **holds the paw** and plays exactly as a lone gremlin does; the paw passes round the pack every 12 to 20 seconds, with a countdown on every member's phone. Everyone else **winds the spring**: a big button that is the pack's energy. A pack refills at 75% of a lone gremlin's rate with nobody winding and 125% with everybody at it, so winding is worth doing and a pack of eight is not eight times a gremlin. A winder can also rattle the grille. Mischief the pack earns is shared by all its members. Nobody is idle: at 63 phones the longest wait for the paw is about two and a half minutes, less than one turn, and the wait is spent mashing a button that visibly matters.
+*What does phone number thirty do?* There are never more than eight gremlins in the walls. With more than eight phones free, the phones are dealt into eight **packs** (Soot Sprites, Rust Buckets, …), each sharing one gremlin. One member **holds the paw** and plays exactly as a lone gremlin does; the paw passes round the pack every 12 to 20 seconds, with a countdown on every member's phone. Everyone else can look through any vent without moving the gremlin. **Signal** casts one vote for that destination, valid for eight seconds. The most votes wins, with ties going to the most recent signal. Following the signal saves 25% of the usual run, subject to a 400 ms minimum. Each signal also winds the spring. Winding between votes brings the pack’s energy refill from 75% to 125% of a lone gremlin’s rate if everyone helps. Anyone can rattle the grille once the pack’s 1.5-second wait ends. Mischief points go to the whole pack.
 
 *Is the wearer buried?* No more than with eight phones. The room's total energy is the same from two gremlins to eight (the refill is per gremlin and slows as they multiply), a full house starts with less each, and only one scare is on stage at a time. Measured escape rates by room size are in the README.
 
@@ -39,9 +39,11 @@ Alone (no phones) the headset seat stands for the one person and two computer gr
 | Machines | **Bookcase** (opens the secret passage), **Shutter** (a curved door that always covers one of the rotunda's four ways), **Trapdoor** (cuts the gallery in two), **Drawbridge** (over the split in the cellar floor) | **Safety curtain** (between stalls and stage), **Revolve** (a wall of scenery that swings across the stage: forest one side, parlour the other), **Star trap** (a hole in the backstage floor), **Catwalk** (over the scene dock's loading slot) |
 | Character | Narrow, dark, lots of corners; the rotunda in the middle joins four rooms | Big open rooms with long sight lines; the stage is a room you can be watched in from three sides |
 
+**Moonwick Conservatory** has nine rooms, 32 hop spots, 17 vents and six possible cog positions. It offers two parallel routes around Palm Court. One three-position flower dial changes two gates. One side stays open even when the dial turns. The mist trap, lily walk, specimen case and blackout blind can change the longer routes.
+
 Rooms differ on purpose in outline, height, floor, colour and light, so a wearer can say "the red corridor" or "down in the cellar" and a single still looks like somewhere.
 
-**Every arrangement is fair, and nothing a gremlin does can seal the wearer in.** Three of five cog spots are chosen for each turn, in different rooms, with a seeded machine arrangement never the same as the turn before. A lever is refused ("That would seal them in") unless every remaining cog and the Great Door can still be reached from where the wearer stands. A machine never moves the wearer: a trapdoor or a bridge only changes which blinks are offered, and nobody ever falls. A snatched cog goes back into the house at a spot the wearer can reach. `tests/house.test.ts` checks every arrangement either house can deal and every lever from every position.
+**Every arrangement is fair, and nothing a gremlin does can seal the wearer in.** Three of the available cog spots are chosen for each turn, in different rooms, with a seeded machine arrangement never the same as the turn before. A lever is refused ("That would seal them in") unless every remaining cog and the Great Door can still be reached from where the wearer stands. A machine never moves the wearer: a trapdoor or a bridge only changes which blinks are offered, and nobody ever falls. A snatched cog goes back into the house at a spot the wearer can reach. `tests/house.test.ts` checks every arrangement either house can deal and every lever from every position.
 
 **Light is baked.** `build.ts` lights every vertex once from a list of lamps. The only light that moves is the wearer's lantern, added per vertex in the shader. No three.js lights on the house, no shadows, no per-pixel lighting: the shell and its furniture are six materials. Lamps, flames, eyes and wisps are one unlit mesh and one instanced mesh of soft discs (`fx.ts`).
 
@@ -51,15 +53,15 @@ The [turn director](../../party-xr/README.md#turns) runs it: `handoff` (the TV a
 
 **Ready is where a turn is made the wearer's own.** In the glasses, in this order:
 
-1. **The lesson**, the first time a person wears them in this room. Three things, each done once: blink to a wisp; bonk the straw gremlin in a vent with the glove; hold the lantern near a cog that turns out to be a fake (it is put on the far side of the room from where they stand). The world answers only to what the card asks, so a stray pinch cannot skip ahead. It can be skipped from the wearer's phone (**Start my turn**), never from inside the glasses, where a skip button once swallowed pinches meant for a wisp.
+1. **The lesson** plays the first time a person wears the glasses in this room. Keep your feet still. Follow the arrow, point at a glowing wisp and pinch thumb to index finger to blink there. Aim and pinch to bonk the straw gremlin, then look at the cog and pinch to pop the fake. Only the current target type is active. The practice lantern reaches the fake from either landing spot. **Skip lesson**, beside the prompt above the aiming area, takes the wearer to the charms. **Start my turn** on their own phone skips ahead to play.
 2. **A charm**: one of three, pinched from a card. **Galoshes** (goo and tied laces hold half as long), **Long wick** (the lantern gives things away from much further), **Quick glove** (winds back twice as fast, gremlins see stars longer). Pinching one starts the clock. A second turn is a reason to try another.
 3. **Tune the glasses** is on the same card (see below). Opening it holds the turn.
 
-A turn starts itself 30 s after the wearer last did anything (12 s after the lesson's last step), so a wearer who cannot find the button is not stuck. Anyone can refuse from their own phone (**Pass the glasses on**): they stay a gremlin all evening. If the person who is up has left the room (their phone has gone), the room passes them over by itself after 20 s. If they are there but have left the glasses lying for 75 s, every other phone gets **Move on without them**.
+The turn starts automatically after 90 s for an unfinished lesson, 12 s after finishing or skipping the lesson, or 30 s on a returning wearer's charm card, so a wearer who cannot find the button is not stuck. Anyone can refuse from their own phone (**Pass the glasses on**): they stay a gremlin all evening. If the person who is up has left the room (their phone has gone), the room passes them over by itself after 20 s. If they are there but have left the glasses lying for 75 s, every other phone gets **Move on without them**.
 
 **First turns are kinder.** A person's first turn in a room is 30 s longer, and gremlins refill a quarter slower than they do for someone who has worn before.
 
-**Gentle rules for one.** The host setting turns jump scares off for everybody. The wearer's own phone has the same switch for their turn alone. Gentle is a complete game: no boo traps, no pouncing, a clatterbug that only ties laces, no flinch meter; goo, fake cogs, levers, lights out, rattles and pocket-picking remain, and every gremlin starts with at least enough energy for goo.
+**Gentle rules for one.** The host setting turns jump scares off for everybody. The wearer can choose Gentle in the glasses or on their own phone. Gentle also stops calibration and hides Set flinch. Gentle is a complete game: no boo traps, no pouncing, a clatterbug that only ties laces, no flinch meter; goo, fake cogs, levers, lights out, rattles and pocket-picking remain, and every gremlin starts with at least enough energy for goo.
 
 The third cog wakes the house: the lamps pulse red, the door's sockets are full, gremlins refill 1.6 times as fast, the music lifts, and the wearer runs for the door.
 
@@ -80,7 +82,7 @@ Hands only: everything is head pose, the pointing ray and a pinch.
 
 A gremlin is always at a vent or running between two through the ducts (7 m/s). It can only reach into the room its vent looks into, so where to be is the first decision.
 
-**The phone.** The top of the screen is **the perch**: a third-person view from above the grille with the ceiling off, looking down into the room at an angle, leaning toward the wearer when they are in it. Not a top-down plan and not a peephole: the owner asked for exactly this on another game, and it is what lets a thumb drop a trap where the wearer is about to step. Under it: the **plan** of the house (tap a vent to run there), the energy meter, a tray of traps to **drag onto a ring** (or tap a trap, then a ring), and the things to pull. While the gremlin runs, the camera follows it over the house. While its clatterbug is out, the camera rides behind the bug and the plan gives way to a steering pad. A **coach line** says the one thing worth doing next until the phone has placed its first trap. A phone that cannot draw 3D gets the plan and the buttons.
+**The phone.** The top of the screen is **the perch**: a third-person view from above the grille with the ceiling off, looking down into the room at an angle, leaning toward the wearer when they are in it. The camera frames every landing spot. Each ring has a separate 44 px target and a line back to its spot if it had to move. Dim rings reject both taps and drops. Under it: the **plan** of the house (tap a vent to run there), the energy meter, a tray of traps to **drag onto a ring** (or tap a trap, then a ring), and the things to pull. While the gremlin runs, the camera follows it over the house. While its clatterbug is out, the camera rides behind the bug and the plan gives way to a steering pad. A **coach line** says the one thing worth doing next until the phone has placed its first trap. A phone that cannot draw 3D gets the plan and the buttons.
 
 Energy: 10 at most. The start is 16 shared between the gremlins (at least 2, at most 5 each). One point every `1.5 s × gremlins` (at least 3 s, at most 12 s), so the room's total is the same whatever its size.
 
@@ -94,7 +96,7 @@ Energy: 10 at most. The start is 16 shared between the gremlins (at least 2, at 
 | Clatterbug | 4 | A clockwork bug driven for 13 s with a steering pad. Catching the wearer ties their laces for 3 s and is a scare. | 6, plus the flinch | Bonk it. Or keep moving: it is slower than you. |
 | Pounce | 3 | The gremlin bursts out of its vent at the wearer and pulls up short. Only when they are right below (8 s between). | A tenth of the flinch | Bonk gremlins before you walk under them. |
 | Snatch | 4 | A paw in the wearer's pocket for 2.2 s. If they do not look, a cog goes back into the house. Twice a turn at most. | 16 | Look at it. |
-| Rattle | 0 | Shakes the grille. | Nothing | Decide whether it is a thief or a decoy. |
+| Rattle | 0 | Shakes the grille. Wait 1.5 s between rattles, shared by the pack. | Nothing | Decide whether it is a thief or a decoy. |
 
 Every play except lights out is done with a paw through the grille, so the gremlin hangs out of its vent for 2.6 s afterwards, in its player's colour. That is when the glove finds it.
 
@@ -102,13 +104,13 @@ Every play except lights out is done with a paw through the grille, so the greml
 
 **Scares are staged and slapstick.** The trap rattles and a creak sounds for a quarter of a second; the lamps stutter; then the thing comes out with its own noise, wobbles, and sinks back after three seconds. One scare is on stage at a time.
 
-**The flinch meter** (`src/flinch.ts`) asks what kind of movement followed a scare. A startle tips the head and moves it bodily; looking round is mostly a turn about the neck. The score is built from tilt rate and bodily recoil in the 0.12 to 1.1 s after the scare, each over what the head was already doing before; a turn counts only above a threshold; and the eyes' own swing about the neck is taken off the recoil. The floors and the sensitivity are four of the tuning numbers, and **Set flinch** on the tuning panel sets them from a real person in about half a minute: look around calmly for twelve seconds, then jump at three boos on cue.
+**The flinch meter** (`src/flinch.ts`) asks what kind of movement followed a scare. A startle tips the head and moves it bodily; looking round is mostly a turn about the neck. The score is built from tilt rate and bodily recoil in the 0.12 to 1.1 s after the scare, each over what the head was already doing before; a turn counts only above a threshold; and the eyes' own swing about the neck is taken off the recoil. The wearer can use **Set flinch** in the glasses or on their own phone outside Gentle. Look around calmly for twelve seconds, then flinch in place on each of three cues. Keep your feet still. **Stop calibration** ends the exercise early.
 
 **Computer gremlins** (`src/bot.ts`) use exactly the plays a phone has. Every few seconds each looks at the wearer's shortest way to what they need next and gets in it: a pocket picked when the wearer is stuck, a pounce if they are under its vent, a lever if it forces a real detour, a trap on the route through its own room, lights out when a boo trap is waiting, now and then a clatterbug, otherwise a run to a better vent. `tools/room-bots.ts` gives the same judgement to socket phones for the big-room checks.
 
 ## Scoring and awards
 
-The wearer: 8 a cog, 3 a bonk, 4 for a trap set off or a fake popped, 5 for catching a thief, and 20 plus a point for every 3 s left for getting out. A gremlin: the points above, summed over the turns they were not wearing. A clean escape is worth about two good turns as a gremlin, so the evening is not decided by one turn in the glasses. The platform's results rank people by the sum.
+The wearer: 8 a cog, 3 a bonk, 4 for a trap set off or a fake popped, 5 for catching a thief, and 20 plus a point for every 3 s left for getting out. A gremlin: the points above, summed over the turns they were not wearing. A clean escape is worth about two good turns as a gremlin, so the evening is not decided by one turn in the glasses. The highest combined score wins. A faster escape breaks a tie. Players still tied share the rank, and an evening with no points has no winner. A scare that springs before time runs out still pays when the flinch meter finishes during the recap, including combo points for both packs.
 
 The finale gives up to five awards, funny before worthy: **Biggest jump** (with whose trap it was), **Fastest out**, **Chief gremlin**, **Light fingers**, **Most bonked**, **Glove of the night**.
 
@@ -130,7 +132,7 @@ The music is two tracks already in this repository (copied from Hijinks; no musi
 
 ## The tuning panel
 
-`src/tuning.ts` is every number that depends on a real head, real hands and real optics: four flinch numbers, wisp size, longest hop, aiming cone, HUD size and distance, glide time, pinch wait, the thief-catching gaze and the lantern's reach. Each has a plain-words hint for when to raise and when to lower it. The room keeps one copy. It can be opened in three places without touching code: the host's Game rules on the TV, **Tune the glasses** on any phone between turns, and inside the glasses on the charm card (minus, plus, last, next, set flinch, done; all large). A change applies at once and the glasses remember it between evenings. Touching it holds the turn.
+`src/tuning.ts` is every number that depends on a real head, real hands and real optics: four flinch numbers, wisp size, longest hop, aiming cone, HUD size and distance, glide time, pinch wait, the thief-catching gaze and the lantern's reach. Each has a plain-words hint for when to raise and when to lower it. The room keeps one copy. It can be opened in three places without touching code: the host's Game rules on the TV, **Tune the glasses** on any phone between turns, and inside the glasses on the charm card (minus, plus, last, next, done, and set flinch outside Gentle). A change applies at once and the glasses remember it between evenings. Touching it holds the turn.
 
 ## Surviving a party
 
@@ -147,7 +149,7 @@ src/manifest.ts   one headset seat + up to 63 phones, 30 Hz simulation, 20 Hz sn
 src/model.ts      settings, the public view, actions, the rules' numbers
 src/tuning.ts     the owner's numbers for real glasses
 src/house.ts      a house from data: routes, sight, fairness (pure)
-src/houses/       crookback.ts, playhouse.ts, index.ts (the tour)
+src/houses/       crookback.ts, playhouse.ts, moonwick.ts, index.ts (the tour)
 src/flinch.ts     the flinch meter and its calibration (pure)
 src/server.ts     rules: seats, packs, turns, lesson, blinks, the glove, plays, bugs, combos, scoring, awards
 src/bot.ts        computer gremlins
@@ -177,7 +179,5 @@ From party-xr the game uses the turn director, `mountXrHeadset`, `mountXrMirror`
 
 - **Nobody has worn it.** Every tuning default is a guess made on a flat screen; the panel exists so the first evening on real glasses can fix them. See the README's first-run checklist.
 - **The models are built in code.** They are characterful and cheap to draw, and they hold up on the TV and at arm's length; a sculpted gremlin would be better close up.
-- **Two houses.** Each deals dozens of arrangements, and the charms and plays vary a turn, but a third house is the first thing a regular group would ask for. It is one data file and its dressing.
-- **A pack's winders have one button.** It matters and it is quick, but the paw is the fun, and at 63 phones it comes round every couple of minutes.
 - **The snatch pays its thief least on the model**: 0.6 points an energy against 1.2 to 1.6 for everything else, because the model's regular wearer looks at a paw six times in ten. It also costs the wearer time, which the table does not count, and nobody knows yet how often real people look. `snatchPoints` in `src/model.ts` is the number to move.
 - **Sound is stereo pan and distance only**: a creak behind sounds like one in front. The banner says which way to look.

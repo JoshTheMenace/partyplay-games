@@ -1,8 +1,14 @@
 # Teapot Tiptoe
 
-Hide and seek for XR glasses and phones. One person wears the glasses and hunts through a toy house on the floor, a giant over it: three houses, each 4.2 m by 3 m, searched from a chair by pulling the house past like a map. Everyone else, up to 32 people, is a mouse on a phone, seen in 3D from above and behind with the giant looming over the walls: fetch crumbs, set off the kettle, disguise as a teapot, freeze when the gaze lands on you, and come back as a ghost when caught. The TV mirrors what the seeker's head can see. The glasses go round.
+Hide and seek for XR glasses and phones. One person wears the glasses and hunts through a toy house on the floor, a giant over it. Search all four houses from a chair by pulling the house past like a map. Each is 4.2 m by 3 m before scaling. Grand Macaron, an eleven-room hotel, has the most rooms. Everyone else, up to 32 people, is a mouse on a phone, seen in 3D from above and behind with the giant looming over the walls: fetch crumbs, set off the kettle, disguise as a teapot, freeze when the gaze lands on you, and come back as a ghost when caught. The TV mirrors what the seeker's head can see. The glasses go round.
 
 **It has never run on real glasses or real phones.** Everything below was checked with a stand-in headset (an ordinary browser page playing the wearer's seat), emulated phones and an emulated WebXR device, on a machine with software WebGL. Rules and design: [DESIGN.md](DESIGN.md). Shared XR pieces: [party-xr](../../party-xr/README.md).
+
+## Playing as a mouse
+
+The camera follows from above and behind. Turn it by dragging the world. The stick stays relative to the camera, including as you turn it. Map view uses the same stick, with north up.
+
+During the 45, 60 or 90 second hide, follow the dotted path to two different purple pads and try a disguise in either order. The **Velvet paws** badge earns five seconds of quiet running. It suppresses dust and swinging doors only while running flat out in the hunt. The gaze and Shake still work. You can save the time by tiptoeing, wearing a disguise or waiting. A crumb turns the guide into the shortest walk through the house to a mouse hole. Drop a disguise to see the guide, as some paths go under tables.
 
 ## Try it
 
@@ -23,7 +29,7 @@ Four computer mice hide. To be a mouse yourself, join from a phone (or a third w
 
 | Setting | Choices | Default |
 | --- | --- | --- |
-| House | House tour (a different house each turn), The Dollhouse, Cheddar Keep, Tick-Tock Toys | House tour |
+| House | House tour (a different house each turn), The Dollhouse, Cheddar Keep, Tick-Tock Toys, Grand Macaron | House tour |
 | House rules | Classic, Lights out (the seeker has a torch), Crumb feast (twice the crumbs) | Classic |
 | Time to hide | 45, 60 or 90 seconds. Never less than 45, and nothing ends it early | 45 |
 | The hunt | 45, 90, 120 or 150 seconds | 90 |
@@ -93,9 +99,17 @@ node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs --build teapot --d
 node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs --build teapot              # output/xr-prototypes/teapot-tiptoe/demo.mp4 and shots/
 ```
 
+The local stepped tests and video use seed 20260910 for a repeatable hotel-first tour. Set `TEAPOT_SEED` to try another tour. Live rooms choose a fresh seed each game.
+
 `tools/room-bot.ts` is a socket phone for filling a served room by hand (`scripts/qa/room-bots.ts --hook`). `window.__teapotTiptoe` on the headset page (`view`, `placed`, `hold`, `aimed`, `dwell`, `tune`, `at`, `project`, `button`) and `window.__teapotTiptoePhone` on a hider's phone are read-only peeks for these scripts.
 
-## What was tested
+## Verification of the current changes
+
+The platform checkout keeps the latest report in `output/astra-xr/QA.md` and the hotel tour in `output/astra-xr/teapot-tiptoe/demo.mp4`. The current recorder waits for a deliberate look down before placing the hotel. A lost headset pauses the hide, stops mouse motion and preserves the time left.
+
+The rule and room suite includes every spawn in all four houses, the two-pad walk and delivery path, private scoring and interruption of the hiding clock. The historical browser and budget figures below predate the new camera, characters, surfaces and shadows. Run `tools/budget.ts` for current geometry counts.
+
+## Earlier verification
 
 On 2026-12-07, on one Linux machine with no GPU and no XR hardware: headless Chromium with software WebGL, a stand-in headset page for the glasses, emulated phones, and socket-only phones to fill big rooms. Every room was a real party-server room made from an isolated build and bound to 127.0.0.1, on a stepped clock (a tenth of a second a step from **Start game** on), so the game times below are exact although the machine was heavily loaded by other work throughout. Each run leaves a `report.json` and its pictures under `output/xr-prototypes/teapot-tiptoe/`. The runs were made on builds f4 to f10 of the same game as faults were found and fixed: f5 added two layout fixes the party and full-house runs had shown (a top bar wrapped by a long name on a narrow phone, 32 names on the TV's results), f6 kept the TV's cast list inside the picture at 1920×1080, f7 counts the gaze that puts the house down in real seconds, f8 gave the TV its five cues between turns, and f9 takes the last turn's cast list and the stopped clock off the TV's final standings (the list left out whoever wore the glasses last). f10 is f9 without one line that was not this game's: f9 had been built with the shared catalogue art file as it stood in the working tree, which by then asked for another game's new cover; the game picker on the TV got a 404 for it and the room flow rightly failed on that console error. Rules and scoring are the same in all seven, and f9 and f10 are the same game code. f8 to f10 were built from the committed platform and games (a8410a1, 371311a) plus this game's folder and its own catalogue lines, because another game in the shared checkout was mid-edit and did not compile.
 

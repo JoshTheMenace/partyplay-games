@@ -4,7 +4,7 @@ import { MAX_ROOM_PLAYERS, type GameManifest } from '../../../party-contract/src
  * What changes only between turns (who is in which pack, the table, the honours, the owner's numbers) travels when `rev` moves.
  */
 export const manifest = {
-  contractVersion: '1.0', id: 'wall-gremlins', title: 'Wall Gremlins',
+  contractVersion: '1.0', xrHeadset: true, id: 'wall-gremlins', title: 'Wall Gremlins',
   description: 'One of you wears the glasses and hunts three cogs through a house that will not sit still. Everyone else is a gremlin in its walls: setting traps and jump scares, picking pockets and pulling the levers from their phones.',
   assetBase: '/games/wall-gremlins/', modes: ['shared-display'], players: { min: 1, max: MAX_ROOM_PLAYERS },
   orientation: { controller: 'any', personalView: 'any' }, timing: 'realtime', input: ['state', 'action'],

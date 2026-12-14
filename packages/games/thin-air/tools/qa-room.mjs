@@ -20,13 +20,13 @@
  * Screenshots and report.json go to output/xr-prototypes/thin-air/qa-<mode>/. A failed check fails the run.
  * Emulated phones and a stand-in headset are not physical devices.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ahead, draw, lesson, nod, pickCard, pinch, targets } from './drive.mjs';
 import { SOLIDS } from './shapes.mjs';
 
-const MODE = process.env.THIN_AIR_QA ?? 'solo', OUT = `output/xr-prototypes/thin-air/qa-${MODE}`, SIZE = { solo: 0, room: 3, max: 61 }[MODE];
+const MODE = process.env.THIN_AIR_QA ?? 'solo', OUT = process.env.XR_OUT ?? `output/xr-prototypes/thin-air/qa-${MODE}`, SIZE = { solo: 0, room: 3, max: 61 }[MODE];
 if (SIZE === undefined) throw new Error('THIN_AIR_QA must be solo, room or max.');
 const report = { mode: MODE, clock: 'stepped by the recorder', checks: [], turns: [], numbers: {}, notes: [] }, secret = { word: null }, acts = { sent: 0, refused: {}, ms: [] };
 const log = (...parts) => console.log('  qa', ...parts), save = () => { mkdirSync(OUT, { recursive: true }); writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 1)); };
@@ -68,15 +68,52 @@ export default {
     const layout = async (page, name) => { const box = await page.evaluate(() => ({ viewport: [innerWidth, innerHeight], scrollWidth: document.documentElement.scrollWidth, clipped: [...document.querySelectorAll('.ta-hud *, .ta-phone *, .ta-results *')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflow === 'hidden' && getComputedStyle(node).textOverflow !== 'ellipsis').length })); check(`layout: ${name}`, box.scrollWidth <= box.viewport[0] && !box.clipped, box); };
     const hidden = (page, on) => page.evaluate(off => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => off ? 'hidden' : 'visible' }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => off }); document.dispatchEvent(new Event('visibilitychange')); }, on);
     /** Load a page again under the frozen clock and wait for `selector` to be back. */
-    // The recorder's room hub answers a socket's first clock ping in real time, before the socket has rejoined its room. A page reloaded
-    // under the stepped clock would then run on the wrong server time for good, so its first ping goes out after the rejoin instead and
-    // the room's own clock answers. (In a real room the two clocks are the same one.)
-    const ROOM_CLOCK = `(() => { const send = WebSocket.prototype.send, held = new WeakMap(); WebSocket.prototype.send = function (data) {
-      if (typeof data === 'string' && data.includes('"clock.ping"') && !held.has(this)) { held.set(this, data); return; }
-      send.call(this, data); const ping = held.get(this); if (typeof ping === 'string') { held.set(this, true); send.call(this, ping); } }; })()`, shimmed = new WeakSet();
-    const reload = async (page, selector, url) => { if (!shimmed.has(page)) { shimmed.add(page); await page.addInitScript(ROOM_CLOCK); } await (url ? page.goto(url, { waitUntil: 'commit' }) : page.reload({ waitUntil: 'commit' })); await page.evaluate(() => { window.__partyDemoFrozen = true; }).catch(() => {}); await ctx.until(async () => { await page.evaluate(() => { window.__partyDemoFrozen = true; }).catch(() => {}); return has(page, selector).catch(() => false); }, 60); await seconds(.5); };
+    const reload = async (page, selector, url) => { await (url ? page.goto(url, { waitUntil: 'commit' }) : page.reload({ waitUntil: 'commit' })); await page.evaluate(() => { window.__partyDemoFrozen = true; }).catch(() => {}); await ctx.until(async () => { await page.evaluate(() => { window.__partyDemoFrozen = true; }).catch(() => {}); return has(page, selector).catch(() => false); }, 60); await seconds(.5); };
     const type = async (phone, guess, send = true) => { await ctx.tap(phone.page, { selector: '#ta-guess' }); await phone.page.keyboard.type(guess); if (send) await phone.page.keyboard.press('Enter'); await seconds(.6); };
     const guessing = phone => has(phone.page, '#ta-guess');
+    const inkOn = page => page.evaluate(() => {
+      const el = document.querySelector('.ta-sketch canvas');
+      const data = el.getContext('2d').getImageData(0, 0, el.width, el.height).data;
+      let pixels = 0, hash = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i]) { pixels++; hash = (hash * 31 + i * data[i]) >>> 0; }
+      return { angle: Number(el.getAttribute('aria-valuenow')), pixels, hash };
+    });
+    const rotate = async (page, label) => {
+      const box = await ctx.rect(page, { selector: '.ta-sketch canvas' }), front = await inkOn(page);
+      await page.mouse.move(box.x, box.y); await page.mouse.down();
+      await page.mouse.move(box.x + box.width * .28, box.y, { steps: 4 }); await page.mouse.up();
+      await wait(200);
+      const side = await inkOn(page);
+      check(`${label}: dragging turns actual ink on the phone`, front.pixels > 0 && side.pixels > 0 && front.hash !== side.hash && side.angle > 60, { front, side });
+      await shot(page, `${label}-phone-side`);
+    };
+    const canvases = async (label, phase, wearer) => {
+      if (!phones.length) return;
+      const seen = await Promise.all(phones.map(async ({ name, page }) => {
+        const wanted = phase === 'gallery' ? ['true'] : phase === 'live' && name !== wearer ? ['false'] : [];
+        const actual = await page.locator('.ta-sketch').evaluateAll(nodes => nodes.map(node => node.dataset.gallery));
+        return { name, wanted, actual };
+      }));
+      check(`${label}: only the current ${phase} drawing is mounted`, seen.every(p => JSON.stringify(p.actual) === JSON.stringify(p.wanted)), seen);
+    };
+    const sketchbook = async page => {
+      await rotate(page, 'gallery');
+      const replay = page.getByLabel('Replay drawing'), full = await inkOn(page);
+      await replay.press('Home'); await wait(100); const empty = await inkOn(page);
+      await replay.press('End'); await wait(100); const back = await inkOn(page);
+      check('the replay slider clears and restores the sketch without losing the angle', !empty.pixels && full.hash === back.hash && full.angle === back.angle, { full, empty, back });
+      await ctx.tap(page, { selector: '.ta-play' }); await wait(900);
+      const during = await replay.inputValue(); await ctx.tap(page, { selector: '.ta-play' }); await wait(300);
+      check('the gallery redraws the strokes and pauses at the selected point', Number(during) > 0 && Number(during) < 100 && await replay.inputValue() === during, during);
+      await replay.press('End'); await wait(200);
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), ctx.tap(page, 'Save art')]);
+      const path = `${OUT}/${download.suggestedFilename()}`;
+      await download.saveAs(path);
+      const png = readFileSync(path);
+      check('Save art delivers a 1440 × 1080 PNG on this device', png.toString('ascii', 1, 4) === 'PNG' && png.readUInt32BE(16) === 1440 && png.readUInt32BE(20) === 1080, png.length);
+      await ctx.tap(page, { selector: '[aria-label="Next drawing"]' }); await wait(200);
+      check('the next sketch opens at the front', !(await inkOn(page)).angle && (await text(page)).includes('2 of '));
+    };
     const index = (v, name) => v.roster.findIndex(seat => seat.name === name), words = (hay, list) => list.filter(word => new RegExp(`(^|[^a-z])${word.replace(/[^a-z ]/g, '.')}([^a-z]|$)`).test(hay.toLowerCase()));
     /** Nothing but the glasses may hold these words: not the TV's page or view, not a phone's page, not a socket phone's snapshot. */
     const leak = async (label, list, own = false) => {
@@ -104,6 +141,13 @@ export default {
       log(label, `${info.wearer} draws “${info.word}”`, info.twist ?? '');
       const strokes = shape(info.word), half = Math.ceil(strokes.length / 2), pen = async list => { try { for (const stroke of list) { if (!await live()) return; await draw(headset, [stroke], { wait, step: stepMs, speed: 1.6, color: !(await view()).twist }); } } catch (error) { if (await live()) throw error; } };
       await nod(headset, -.14, wait); await pen(strokes.slice(0, half));
+      if (await live()) await canvases(label, 'live', info.wearer);
+      if (phones.length && label === 't1' && await live()) {
+        const reader = await guessing(phones[1]) ? phones[1] : phones[0];
+        await rotate(reader.page, 'live');
+        await ctx.tap(reader.page, { selector: '.ta-reset' }); await wait(100);
+        check('Front restores the original angle while guessing', !(await inkOn(reader.page)).angle);
+      }
       if (await live()) { await leak(`${label}, drawing`, [info.word], true); if (o.shots) { await shot(tv, `${label}-tv-live`); await shot(headset, `${label}-glasses-live`); if (phones[0]) await shot(phones[0].page, `${label}-phone-live`); } await o.mid?.(info); }
       await pen(strokes.slice(half)); if (await live()) await o.late?.(info);
       if (o.finish === 'clock') await until(state => state.phase !== 'live' && state.phase !== 'paused', 120);
@@ -112,6 +156,13 @@ export default {
       Object.assign(info, { got: v.got.length, of: v.of, wrong: v.wrong?.length ?? 0, gains: Math.max(0, ...(v.gains ?? [0])) });
       await seconds(2.5); const tiles = (await text(tv)).toLowerCase().replace(/[^a-z]/g, '');
       check(`${label}: the reveal names the word`, v.word === info.word && tiles.includes(info.word.replace(/[^a-z]/g, '')), { word: v.word, got: `${v.got.length} of ${v.of}` });
+      await canvases(label, 'recap');
+      const fit = await tv.evaluate(() => {
+        const panel = document.querySelector('.ta-after'), bounds = panel.getBoundingClientRect();
+        const clipped = [...panel.querySelectorAll('li, .ta-next')].filter(row => row.getBoundingClientRect().bottom > bounds.bottom + 1);
+        return { items: panel.querySelectorAll('li').length, clipped: clipped.length, next: !!panel.querySelector('.ta-next') };
+      });
+      check(`${label}: all TV vote rows and the next player fit above the inset`, !fit.clipped, fit);
       if (o.shots) { await shot(tv, `${label}-tv-reveal`); await shot(headset, `${label}-glasses-reveal`); if (phones[0]) await shot(phones[0].page, `${label}-phone-reveal`); }
       await o.recap?.(v, info); await until(state => state.phase !== 'recap' || state.turn !== v.turn, 30);
       return info;
@@ -122,11 +173,14 @@ export default {
       for (const [part, selector] of [['intro', '.ta-card:not(.ta-finale)'], ['gallery', '.ta-caption'], ['awards', '.ta-awards li'], ['scores', '.ta-finale']]) {
         const seen = await ctx.until(() => has(tv, selector), 50).then(() => true, () => false); if (part !== 'intro') check(`${label}: the TV shows the ${part}`, seen || (part !== 'scores' && !v[part]?.length)); if (!seen) continue;
         await seconds(part === 'gallery' ? 3.6 : part === 'awards' ? 2.4 : .8); await shot(tv, `${label}-tv-${part}`); if (part === 'scores') await layout(tv, `${label} TV final scores`);
-        if (part === 'gallery' && phones[0]) await shot(phones[0].page, `${label}-phone-finale`); if (part === 'scores') { await shot(headset, `${label}-glasses-finale`); for (const [i, phone] of phones.entries()) { await shot(phone.page, `${label}-phone${i}-finale`); await layout(phone.page, `${label} ${phone.name} finale`); } }
+        if (part === 'gallery' && phones[0]) {
+          await canvases(label, 'gallery'); await shot(phones[0].page, `${label}-phone-finale`);
+        } if (part === 'scores') { await shot(headset, `${label}-glasses-finale`); for (const [i, phone] of phones.entries()) { await shot(phone.page, `${label}-phone${i}-finale`); await layout(phone.page, `${label} ${phone.name} finale`); } }
         if (part === 'scores' && o.again) return o.again();
       }
       await ctx.until(() => has(tv, '.ta-results'), 60); await seconds(.6); await shot(tv, `${label}-tv-results`); await layout(tv, `${label} TV results`);
       for (const [i, phone] of phones.entries()) { await shot(phone.page, `${label}-phone${i}-results`); await layout(phone.page, `${label} ${phone.name} results`); }
+      if (phones.length) await sketchbook(phones[1].page);
       report.numbers[`${label} results`] = (await tv.evaluate(() => document.querySelector('.ta-results').innerText)).split('\n').slice(0, 14).join(' | ');
     }
     /** From the platform's results back through the lobby into a new round. `rules` is [select index, value] pairs for the game's dialog. */

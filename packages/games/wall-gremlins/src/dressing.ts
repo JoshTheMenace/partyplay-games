@@ -3,9 +3,10 @@
  * It all goes into the same few meshes as the walls (see `build.ts`), so a furnished house costs no more draw calls than an
  * empty one. Places that the moving parts in `world.ts` hang from are exported at the bottom.
  */
-import { BoxGeometry, CircleGeometry, ConeGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3, type BufferGeometry } from 'three';
+import { BoxGeometry, CircleGeometry, ConeGeometry, CylinderGeometry, Euler, Matrix4, OctahedronGeometry, Quaternion, SphereGeometry, TorusGeometry, Vector3, type BufferGeometry } from 'three';
 import { passagesOf, rgb, type Kind, type Mesher } from './build';
 import type { Glow, Sprites } from './fx';
+import { SILL, WINDOW_H, WINDOW_W, WINDOWS } from './garden';
 import { VENT_HEIGHT, wallSpot, type House, type P2 } from './house';
 
 type RoomId = string;
@@ -30,6 +31,9 @@ export class Kit {
   /** A cylinder standing on its axis (y); `pitch` lays it along z, `roll` along x. */
   tube(kind: Kind, tint: Rgb, x: number, y: number, z: number, top: number, bottom: number, h: number, sides = 10, pitch = 0, roll = 0, yaw = 0) { return this.solid(kind, tint, new CylinderGeometry(top, bottom, h, sides, 1), this.put(x, y, z, yaw, pitch, roll)); }
   ball(kind: Kind, tint: Rgb, x: number, y: number, z: number, r: number, sy = 1, sx = 1, sz = 1, pitch = 0, roll = 0) { return this.solid(kind, tint, new SphereGeometry(r, 10, 7), this.put(x, y, z, 0, pitch, roll, sx, sy, sz)); }
+  leaf(tint: Rgb, x: number, y: number, z: number, size: number, pitch: number, roll: number) {
+    return this.solid('plain', tint, new OctahedronGeometry(1), this.put(x, y, z, 0, pitch, roll, size * .5, size, size * .26));
+  }
   cone(kind: Kind, tint: Rgb, x: number, y: number, z: number, r: number, h: number, sides = 10, pitch = 0, roll = 0, deep = 1) { return this.solid(kind, tint, new ConeGeometry(r, h, sides), this.put(x, y, z, 0, pitch, roll, 1, 1, deep)); }
   /** A ring lying flat by default; `pitch` 0 stands it against a wall. */
   ring(kind: Kind, tint: Rgb, x: number, y: number, z: number, r: number, thick: number, pitch = Math.PI / 2, sides = 18, roll = 0) { return this.solid(kind, tint, new TorusGeometry(r, thick, 6, sides), this.put(x, y, z, 0, pitch, roll)); }
@@ -44,6 +48,23 @@ export class Kit {
 }
 
 /** Fill the static meshes and the lamp halos. Returns how many halo sprites it used. */
+/** Omit hanging lights and opaque roof panes from the cutaway and phone cameras. */
+export function glassRoof(k: Kit, house: House) {
+  // Ribbed glass roof lights, hanging brass cages and a lantern in each bay.
+  for (const room of house.rooms) {
+    const x = room.poly.reduce((sum, p) => sum + p[0], 0) / room.poly.length, z = room.poly.reduce((sum, p) => sum + p[1], 0) / room.poly.length;
+    const light = house.lamps.find(lamp => lamp.room === room.id && lamp.at[1] > 2)!;
+    const y = light.at[1] - room.y;
+    k.at(room.id, x, z).pane(rgb('#46569a'), 0, room.h - .018, 0, 3.8, 3.8, 0, 0, Math.PI / 2);
+    for (const i of [-1.9, -.95, 0, .95, 1.9]) {
+      k.box('plain', BRASS, i, room.h - .05, 0, .067, .117, 3.87).box('plain', BRASS, 0, room.h - .053, i, 3.87, .119, .062);
+    }
+    k.tube('plain', BRASS, 0, (room.h + y) / 2, 0, .03, .03, room.h - y, 7)
+      .ring('plain', BRASS, 0, y, 0, .35, .036).ring('plain', BRASS, 0, y, 0, .35, .037, 0)
+      .lit(rgb(light.color), 0, y, 0, .217, .12, 1, 1.27);
+  }
+}
+
 export function dress(m: Mesher, glow: Glow, halos: Sprites, house: House) {
   const k = new Kit(m, glow, house), extras: (readonly [number, number, number, number, string, number])[] = [];
   const sconce = (room: RoomId, at: P2, y: number) => k.wall(room, at, y).box('plain', BRASS, 0, -.08, .03, .14, .32, .05).box('plain', BRASS, 0, -.17, .13, .05, .05, .22).tube('plain', BRASS, 0, -.1, .23, .08, .04, .08, 8).tube('plain', CREAM, 0, .01, .23, .028, .028, .15, 6).lit(FLAME, 0, .14, .23, .05, .45, 1, 1.5);
@@ -63,6 +84,17 @@ export function dress(m: Mesher, glow: Glow, halos: Sprites, house: House) {
     for (const [room, side] of sides) {
       const h = passage.top - ROOM[room].y, half = door.w / 2 + .09, tint = passage.door === GREAT_DOOR ? STONE : WOOD_D, kind: Kind = passage.door === GREAT_DOOR ? 'stone' : 'wood';
       k.at(room, side.x, side.z, Math.atan2(side.nx, side.nz)).box(kind, tint, -half, h / 2, .05, .18, h, .14).box(kind, tint, half, h / 2, .05, .18, h, .14).box(kind, tint, 0, h + .1, .06, door.w + .5, .2, .18);
+      const sign = room === door.a ? door.b : door.a;
+      for (const post of [-half, half]) {
+        for (const y of [.14, h - .09]) k.box('plain', BRASS, post, y, .085, .235, .09, .19);
+        k.box('plain', WOOD, post, h / 2, .129, .064, h - .4, .024);
+      }
+      if (sign !== 'out') {
+        const colour = rgb(ROOM[sign].tone);
+        k.box('plain', BRASS, 0, h + .1, .156, .72, .218, .035)
+          .box('plain', colour, 0, h + .1, .181, .66, .163, .031)
+          .slab(gain(colour, 1.9), 0, h + .1, .21, .12, .12, .03, 0, 0, Math.PI / 4);
+      }
     }
   });
   // Vent grilles: a brass frame round a dark hole. The flap and whoever is behind it are in world.ts.
@@ -248,6 +280,73 @@ export function dress(m: Mesher, glow: Glow, halos: Sprites, house: House) {
   k.at('dock', 24.15, 4.35).box('wood', WOOD_D, -.3, .35, 0, .08, .7, .5).box('wood', WOOD_D, .3, .35, 0, .08, .7, .5).tube('wood', WOOD, 0, .5, 0, .18, .18, .52, 10, 0, Math.PI / 2).tube('plain', IRON, .42, .5, 0, .02, .02, .3, 5, 0, Math.PI / 2).box('plain', IRON, .56, .62, 0, .03, .28, .03);
   mousehole('dock', [23.4, 8.2]);
   extras.push([21.2, 2.2, 1.2, 1.6, '#8fb4ff', .3], [25.4, 3.8, 3, 2.4, '#9fc0ff', .3], [25.4, -1.5, 6.3, 4.5, '#ff8a3a', .16], [9.9, -1, 2.8, 2.6, '#c58cff', .2], [21.4, .7, 15.5, 1.2, '#fff6d0', .3], [5.85, 1.55, 7.4, 1.6, '#fff0c0', .3], [18.5, 4.2, 9.5, 3.4, '#fff0c8', .12]);
+  }
+
+  if (house.id === 'moonwick') {
+    const jade = rgb('#38b589'), mint = rgb('#98f7cb'), blossom = rgb('#ff72ae'), honey = rgb('#ffaa45');
+    function plant(room: string, x: number, z: number, size: number, petal: Rgb) {
+      k.at(room, x, z).disc('plain', DARK, 0, .012, 0, .49, 12)
+        .tube('plain', RUST, 0, .27, 0, .41, .26, .52, 10)
+        .tube('plain', BRASS, 0, .5, 0, .44, .44, .116, 10)
+        .tube('plain', WOOD_D, 0, .54, 0, .41, .41, .066, 10)
+        .tube('plain', jade, 0, .54 + size * .5, 0, .044, .079, size, 7);
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.4;
+        k.leaf(i % 2 ? mint : jade, Math.cos(a) * .237, .61 + size * i / 10, Math.sin(a) * .2, .34, Math.sin(a) * .92, -Math.cos(a) * .96);
+      }
+      for (let i = 0; i < 5; i++) k.ball('plain', petal, Math.cos(i * 1.257) * .205, size + .59 + Math.sin(i * 1.257) * .195, .028, .153, 1.17, 1, .54);
+      k.lit(FLAME, 0, size + .59, .087, .108, .22);
+    }
+    plant('orchid', 1.66, 6.3, 1.45, blossom); plant('orchid', 6.38, 1.66, .94, blossom);
+    plant('fern', 1.65, 14.35, 1.86, CREAM); plant('fern', 6.38, 9.65, 1.48, honey);
+    plant('dawn', 17.76, 22.35, 1.66, honey); plant('dawn', 22.31, 17.61, .91, honey);
+    plant('shed', 6.37, 22.3, 1.18, blossom); plant('shed', 1.65, 17.7, .76, honey);
+    // Brass overhanging sills, mullions and corner brackets give the painted panes depth.
+    for (const [id, at] of WINDOWS) {
+      k.wall(id, at, SILL).box('wood', WOOD_D, 0, -.046, .105, WINDOW_W + .21, .11, .26)
+        .box('plain', BRASS, 0, 0, .121, WINDOW_W + .19, .035, .26);
+      for (const side of [-1, 1]) {
+        k.box('plain', BRASS, side * WINDOW_W * .48, .64, .051, .043, 1.28, .076)
+          .box('wood', WOOD_D, side * .43, -.17, .084, .092, .29, .094, 0, -.39);
+      }
+      k.box('plain', BRASS, 0, WINDOW_H - WINDOW_W * .5, .052, WINDOW_W, .048, .055);
+    }
+    // A potting bench with terracotta pots and seedlings in different stages of growth.
+    function nursery(room: string, at: P2, y: number) {
+      k.wall(room, at, y).box('wood', WOOD, 0, 0, .21, 1.58, .094, .42)
+        .box('plain', BRASS, 0, .004, .425, 1.6, .039, .017);
+      for (const x of [-.54, .54]) k.box('wood', WOOD_D, x, -.24, .159, .086, .55, .082, 0, .59);
+      for (const i of [-1, 0, 1]) {
+        const x = .48 * i, height = .29 - i * .064;
+        k.tube('plain', i ? RUST : jade, x, .05 + height / 2, .219, .18, .119, height, 8)
+          .tube('plain', i ? honey : mint, x, .05 + height, .219, .194, .194, .06, 8)
+          .disc('plain', DARK, x, .081 + height, .219, .169, 10);
+        for (let j = -1; j <= 1; j++) k.leaf(j ? jade : mint, x + .087 * j, .171 + height, .219, .245 - .041 * i, .23 + j * .35, -j * .645);
+      }
+    }
+    nursery('shed', [1, 18.91], 1.07); nursery('shed', [7, 18], 1.12);
+    nursery('fern', [5.82, 9], 1.24); nursery('orchid', [2.26, 1], 1.14);
+    nursery('moth', [18.06, 15], 1.06);
+    // Moth specimens, a comb of honey pots and the palm court's great celestial clock.
+    k.wall('moth', [17, 13.61], 1.9).box('plain', BRASS, 0, 0, .044, 2.14, 1.87, .075).box('plain', DARK, 0, 0, .09, 2, 1.74, .03);
+    for (const dx of [-.47, .47]) for (const dy of [-.4, .4]) {
+      for (const side of [-1, 1]) k.ball('plain', (dx > 0) === (dy > 0) ? mint : blossom, dx + side * .167, dy, .16, .15, 1.86, 1, .34, 0, -.49 * side);
+      k.lit(FLAME, dx, dy, .153, .045, 0, 0, 3);
+    }
+    k.wall('hive', [20, 7], 2.99);
+    for (let i = 0; i < 9; i++) {
+      const x = (i % 3 - 1) * .78 + (i >= 3 && i < 6 ? .39 : 0), y = Math.floor(i / 3) * .69 - .37;
+      k.tube('plain', BRASS, x, y, .16, .438, .44, .249, 6, Math.PI / 2).tube('plain', honey, x, y, .296, .373, .37, .034, 6, Math.PI / 2);
+    }
+    k.wall('palm', [12, 15], 3.7).disc('plain', DARK, 0, 0, .06, 1.155, 32, 0).ring('plain', BRASS, 0, 0, .1, 1.16, .071, 0, 32)
+      .ring('plain', BRASS, 0, 0, .134, .72, .034, 0, 24).lit(honey, 0, 0, .142, .19);
+    for (let n = 0; n < 12; n++) k.lit(n % 3 ? mint : FLAME, Math.sin(n * Math.PI / 6) * .93, Math.cos(n * Math.PI / 6) * .93, .108, n % 3 ? .045 : .095);
+    for (const x of [11.46, 12.57]) for (const z of [17.71, 18.57, 21.37, 22.35]) {
+      k.at('pond', x, z).disc('plain', jade, 0, -.28, 0, .337, 10).lit(blossom, 0, -.25, 0, .104, .28);
+    }
+    k.at('shed', 2, 17.77); crate(.6, 0, .016, .57, .2); crate(.54, .57, 0, .43, -.31);
+    mousehole('shed', [1, 18.67]); mousehole('palm', [13.36, 9]); portrait('orchid', [4.71, 7], 2.84, 1.12, .91, EYES);
+    extras.push([12, .43, 4, 2, '#57d5f1', .21], [12, 4.25, 14.43, 2.4, '#a7e9f4', .23], [12, -.46, 20, 2.5, '#34b5f6', .32]);
   }
 
   let count = 0;

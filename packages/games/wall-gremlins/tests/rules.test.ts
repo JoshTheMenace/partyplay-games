@@ -5,7 +5,7 @@ import { assertSerializable } from '../../../party-contract/src/serializable';
 import { packPose, quatFromYawPitch, restPose, type XrPose } from '../../../party-xr/src/index';
 import { COGS } from '../src/house';
 import { HOUSES } from '../src/houses/index';
-import { PLAYS, TUNING, type Charm, type Held, type PlayKind, type Settings, type TrapKind } from '../src/model';
+import { PLAYS, TUNING, finaleTitle, openSpot, type Charm, type Held, type PlayKind, type Settings, type TrapKind } from '../src/model';
 import { rules } from '../src/server';
 import { DEFAULT_TUNING } from '../src/tuning';
 
@@ -295,6 +295,41 @@ test('the glove: a gremlin caught at its grille is dazed and loses energy; a boo
   // Goo is not a thing to punch.
   game.place(other, 'goo', node); game.run(TUNING.bonkCooldownMs); game.act('glasses', { k: 'bonk', turn: 1, hit: 'trap', id: state.traps[0].id }); assert.equal(state.traps.length, 1); assert.equal(game.view().bonk!.hit, 'nothing');
 });
+test('one cog wins when nobody escapes and tied totals share first place', () => {
+  for (const phones of [2, 3]) {
+    const game = room(crowd(phones), { bots: 'off' }), { state } = game;
+    for (let i = 1; i < phones; i++) { game.start(); game.walk(state.cogs[0]); game.finish(); }
+    game.act(game.view().turn.wearer!, { k: 'pass', turn: phones }); game.run(60500);
+    const view = game.view(), outcome = rules.outcome(state);
+    assert(outcome.complete); assert.equal(view.standings[0].total, TUNING.cogPoints);
+    assert.deepEqual(outcome.winners.sort(), state.turns.order.slice(0, -1).sort());
+    assert.deepEqual(outcome.rows.map(row => row.rank), phones === 2 ? [1, 2] : [1, 1, 3]);
+    assert.equal(finaleTitle(view), phones === 2 ? `${view.standings[0].name} wins!` : `Tied at ${TUNING.cogPoints} points`);
+  }
+});
+test('a late flinch updates the recap, the pack and its combo partner once, through to the results', () => {
+  for (const phones of [2, 3, 5, 63]) {
+    const game = room(crowd(phones), { bots: 'off' }), { state } = game, [pack, partner] = state.gremlins;
+    game.start(); game.run(FIRST - 1000);
+    if (partner) { const node = game.ahead(1); game.place(partner.id, 'goo', node); game.hop(node); }
+    game.run(600); game.lurk(pack.id, game.ventBy(state.wearer.node)); game.fill(pack.id);
+    const paw = pack.paw; game.pull(pack.id, 'pounce'); jump(game, 400);
+    const before = game.view(); assert.equal(before.turn.phase, 'recap'); assert.equal(before.flinch, null);
+    game.run(1000); const after = game.view(), points = after.flinch!.points + (partner ? TUNING.comboPoints : 0);
+    assert(after.rev > before.rev); assert(after.flinch!.points > 0);
+    assert.equal(after.recap!.best!.by, paw); assert.equal(after.recap!.top!.points, points);
+    assert.equal(pack.total, points); assert.equal(pack.points, points);
+    if (partner) assert.equal(partner.total, TUNING.gooPoints + TUNING.comboPoints);
+    game.finish();
+    for (let turn = 2; turn <= state.turns.order.length; turn++) game.act(game.view().turn.wearer!, { k: 'pass', turn });
+    game.run(60500); const result = rules.outcome(state);
+    assert(result.complete); assert.deepEqual(result.winners.sort(), [...pack.members].sort());
+    for (const row of after.standings) {
+      const earned = pack.members.includes(row.id) ? points : partner?.members.includes(row.id) ? TUNING.gooPoints + TUNING.comboPoints : 0;
+      assert.equal(row.mischief, earned); assert.equal(result.rows.find(other => other.playerId === row.id)!.score, row.total);
+    }
+  }
+});
 test('a pounce needs the wearer under the vent, is scored by the flinch meter, and needs a breath between', () => {
   const game = room(['ann', 'bo']), { state } = game, house = game.house, gremlin = state.gremlins[0].id; game.start();
   game.lurk(gremlin, house.vents.findIndex(vent => !house.sees(house.start, vent.node, state.machines))); game.fill(gremlin); assert.throws(() => game.pull(gremlin, 'pounce'), /not close enough/);
@@ -378,11 +413,35 @@ test('a snatch takes a cog from the wearer’s pocket back into the house, unles
   const out = dodge.house.route(dodge.state.wearer.node, dodge.house.exit, dodge.state.machines)!.slice(1, 4); for (const node of out) { dodge.run(400); dodge.hop(node); }
   if (dodge.ventBy(dodge.state.wearer.node) !== from) { dodge.run(TUNING.snatchMs); assert.equal(dodge.state.wearer.cogs, 1); assert(!dodge.view().events.some(event => event.kind === 'snatched')); }
 });
+test('Tatters rings stay independently open and closed for taps and drops at the backstage and dock vents', () => {
+  const game = room(['ann', 'bo'], { house: 'playhouse' }), house = game.house;
+  game.start();
+  const ring = (vent: number, id: string, kind: TrapKind = 'goo') => openSpot(house, game.view(), vent, house.nodes.findIndex(n => n.id === id), kind);
+  assert(ring(6, 'k1') && ring(6, 'k2') && ring(12, 'd2') && !ring(12, 'x0'));
+  game.state.cogs = [house.nodes.findIndex(n => n.id === 'k2')];
+  assert(!ring(6, 'k2', 'decoy') && ring(6, 'k2', 'boo'));
+  game.place(game.state.gremlins[0].id, 'goo', house.nodes.findIndex(n => n.id === 'k1'));
+  assert(!ring(6, 'k1') && !ring(12, 'k2') && ring(6, 'k2'));
+  game.state.wearer.node = house.nodes.findIndex(n => n.id === 'd2');
+  assert(!ring(12, 'd2'));
+});
 test('rattling a grille is free, turns heads, and anyone in a pack may do it', () => {
   const game = room(['ann', 'bo']), { state } = game, gremlin = state.gremlins[0].id; game.start(); const before = game.gremlin(gremlin).energy;
   game.pull(gremlin, 'rattle'); const event = game.view().events.at(-1)!; assert.deepEqual([event.kind, event.by, event.node], ['rattle', gremlin, game.house.vents[game.gremlin(gremlin).vent].node]); assert(game.view().gremlins[0].rattleUntil > game.now);
-  assert.equal(game.gremlin(gremlin).energy, before); game.pull(gremlin, 'rattle'); assert.equal(game.view().events.filter(item => item.kind === 'rattle').length, 1, 'not a drum roll');
+  assert.equal(game.gremlin(gremlin).energy, before); game.refuses(gremlin, { k: 'play', turn: 1, kind: 'rattle' }, /still rattling/); assert.equal(game.view().events.filter(item => item.kind === 'rattle').length, 1, 'not a drum roll');
   game.run(TUNING.rattleMs); game.pull(gremlin, 'rattle'); assert.equal(game.view().events.filter(item => item.kind === 'rattle').length, 2);
+});
+test('a rattle cools down for the whole pack, including after the grille stops moving', () => {
+  const game = room(crowd(63)), [driver, scout, other] = game.state.gremlins[0].members;
+  game.start();
+  const rattle = { k: 'play', turn: 1, kind: 'rattle' };
+  game.act(scout, rattle);
+  const { rattleReadyAt, rattleUntil } = game.view().gremlins[0];
+  assert.equal(rattleReadyAt, game.now + TUNING.rattleMs);
+  game.run(rattleUntil - game.now + 50);
+  for (const id of [driver, other]) game.refuses(id, rattle, /still rattling/);
+  game.run(rattleReadyAt - game.now); game.act(driver, rattle);
+  assert.equal(game.view().events.filter(item => item.kind === 'rattle').length, 2);
 });
 test('charms change the wearer’s turn: galoshes halve goo and laces, the quick glove winds back twice as fast', () => {
   const wet = room(['ann', 'bo']), gremlin = wet.state.gremlins[0].id; wet.start(false, 'galoshes'); const puddle = wet.ahead(1); wet.place(gremlin, 'goo', puddle); wet.run(500); wet.hop(puddle); assert.equal(wet.state.wearer.gooUntil, wet.now + TUNING.gooMs / 2);
@@ -428,7 +487,7 @@ test('the biggest room: 63 phones in eight packs, every snapshot inside one mess
   assert.equal(state.turns.phase, 'finale'); assert.equal(game.view().standings.length, 63); const first = new Set(state.turns.order); game.act('p9', { k: 'again', turn: 0 });
   assert.equal(state.turns.order.length, 8); assert(state.turns.order.every(id => !first.has(id)), 'eight other people wear them next evening');
   for (let turn = 0; turn < 8; turn++) game.act(game.view().turn.wearer!, { k: 'pass', turn: state.turns.turn }); game.run(60500);
-  const outcome = rules.outcome(state); assert.equal(outcome.complete, true); assert.deepEqual(outcome.rows.map(row => row.playerId).sort(), [...names].sort()); assert.deepEqual(outcome.rows.map(row => row.rank), names.map((_, at) => at + 1));
+  const outcome = rules.outcome(state); assert.equal(outcome.complete, true); assert.deepEqual(outcome.rows.map(row => row.playerId).sort(), [...names].sort()); assert(outcome.rows.every(row => row.rank === 1)); assert.deepEqual(outcome.winners, []); assert.equal(finaleTitle(game.view()), 'No points scored');
 });
 test('the owner’s numbers: a change reaches the rules at once, the room remembers it, and the host’s settings win when they change', () => {
   const game = room(['ann', 'bo'], {}, 1, 'tuned'), { state } = game; assert.deepEqual(game.view().tuning, DEFAULT_TUNING); const rev = game.view().rev;
@@ -441,6 +500,32 @@ test('the owner’s numbers: a change reaches the rules at once, the room rememb
   assert.equal(room(['ann', 'bo'], { tuning: { reach: 9 } }, 3, 'tuned').view().tuning.reach, 9, 'the host changed it');
   const later = room(['ann', 'bo'], { tuning: { reach: 9 } }, 4, 'tuned'); later.act('glasses', { k: 'tune', values: { reach: 6 } });
   assert.deepEqual(room(['ann', 'bo'], { tuning: { reach: 9 } }, 5, 'tuned').view().tuning, { ...DEFAULT_TUNING, reach: 6, gaze: 50, pinch: 600 }, 'the glasses changed it since, and the host has not');
+});
+test('only the wearer can start calibration and gentle turns block it on every device', () => {
+  const start = { k: 'calibrate', turn: 1, on: true };
+  for (const scares of [true, false]) {
+    const game = room(['ann', 'bo'], { scares }), [wearer, friend] = game.state.turns.order;
+    game.wear(); game.run(1000);
+    game.refuses(friend, start, /Only the wearer/);
+    if (scares) {
+      game.act(wearer, start); game.run(12500); assert.equal(game.view().cal?.step, 'wait');
+      game.act('glasses', { k: 'gentle', turn: 1, on: true });
+    }
+    assert.equal(game.view().cal, null);
+    for (const id of ['glasses', wearer]) game.refuses(id, start, /off for gentle/);
+    game.run(20000); assert(!game.view().events.some(event => event.kind === 'boo'));
+  }
+});
+test('stopping calibration or removing the glasses cancels the next cue and leaves time to choose', () => {
+  for (const stop of [true, false]) {
+    const game = room([]), start = { k: 'calibrate', turn: 1, on: true };
+    game.wear(); game.run(1000); game.act('glasses', { k: 'skip', turn: 1 }); game.act('glasses', start);
+    game.run(12500); assert.equal(game.view().cal?.step, 'wait');
+    if (stop) game.act('glasses', { ...start, on: false }); else { game.off(); game.run(100); game.wear(); }
+    game.run(5000);
+    assert.equal(game.view().cal, null); assert.equal(game.view().turn.phase, 'ready');
+    assert(!game.view().events.some(event => event.kind === 'boo'));
+  }
 });
 test('calibrating the flinch meter on a real person: look about, flinch three times on cue, and the meter is set from it', () => {
   const game = room(['ann']), { state } = game; game.refuses('ann', { k: 'calibrate', turn: 1, on: true }, /glasses on first/);
@@ -514,5 +599,41 @@ test('eight people each take a turn in rotation, the houses alternate, and all e
     assert.equal(game.view().traps.length, 3); game.run(FIRST - 9500); assert.equal(state.turns.phase, 'recap'); game.run(9200);
   }
   assert.equal(wore.size, 8); assert.deepEqual(visited, [0, 1, 2, 3, 4, 5, 6, 7].map(at => HOUSES[at % HOUSES.length].id)); assert.equal(state.turns.phase, 'finale'); assert.equal(game.view().standings.length, 8); game.run(60500);
-  const outcome = rules.outcome(state); assert.equal(outcome.complete, true); assert.deepEqual(outcome.rows.map(row => row.playerId).sort(), names); assert.deepEqual(outcome.rows.map(row => row.rank), [1, 2, 3, 4, 5, 6, 7, 8]);
+  const outcome = rules.outcome(state); assert.equal(outcome.complete, true); assert.deepEqual(outcome.rows.map(row => row.playerId).sort(), names); assert(outcome.rows.every(row => row.rank === 1 && row.score === 0)); assert.deepEqual(outcome.winners, []);
+});
+
+test('scouts agree on a shortcut without moving the driver, altering another pack, or leaving a stale vote', () => {
+  const game = room(crowd(63), { house: 'moonwick' });
+  game.start();
+  const pack = game.state.gremlins[0], [driver, b, c, d] = pack.members, start = pack.vent;
+  const vents = game.house.vents.map((_, v) => v).filter(v => v !== start).sort((a, b) => game.house.crawl(start, b).total - game.house.crawl(start, a).total);
+  const [a, other] = vents, signal = (vent: number) => ({ k: 'signal', turn: 1, vent });
+  game.refuses(driver, signal(a), /driver/);
+  game.refuses(b, signal(start), /different vent/);
+  game.refuses(game.state.turns.order[0], signal(a), /wearer/);
+  game.act(b, signal(a)); game.refuses(b, signal(other), /still ringing/);
+  game.act(c, signal(other));
+  assert.deepEqual(game.view().gremlins[0].signal, { vent: other, votes: 1 });
+  game.act(d, signal(a));
+  const view = game.view();
+  assert.deepEqual(view.gremlins[0].signal, { vent: a, votes: 2 });
+  assert.equal(view.gremlins[0].vent, start); assert(!('scouts' in view.gremlins[0])); assert(!view.gremlins[1].signal);
+  rules.onPresenceChange(game.state, d, false, game.now);
+  assert.deepEqual(game.view().gremlins[0].signal, { vent: other, votes: 1 });
+  game.run(TUNING.signalMs + 50); assert(!game.view().gremlins[0].signal);
+  game.act(b, signal(a)); game.act(driver, { k: 'go', turn: 1, vent: a });
+  assert(!game.view().gremlins[0].signal);
+  const regular = game.house.crawl(start, a).total / TUNING.scurry * 1000;
+  assert(Math.abs(pack.arriveAt - game.now - regular * .75) < .001);
+});
+
+test('Moonwick’s dial locks opposite gates, opens both and always leaves a way through a fair deal', () => {
+  const game = room(['ann', 'bo'], { house: 'moonwick' });
+  const garden = game.house;
+  assert.equal(garden.rooms.length, 9);
+  assert.deepEqual([0, 1, 2].map(pos => [garden.doorOpen(0, [pos]), garden.doorOpen(1, [pos])]), [[false, true], [true, true], [true, false]]);
+  game.start();
+  while (game.state.cogs.length) game.walk(game.state.cogs[0]);
+  game.walk(garden.exit); game.run(TUNING.openMs + 100);
+  assert.equal(game.view().recap?.escaped, true);
 });

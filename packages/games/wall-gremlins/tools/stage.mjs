@@ -11,11 +11,12 @@
  *
  * Run from the platform root on a build made with `npm run build:isolated -- wall-gremlins` that is not being served.
  */
+import { frameCamera } from '../../../party-xr/tools/frame-camera.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { claimHeadset, click, hostGame, joinSeat, launch, openPage, readyPhone, sleep } from '../../../party-xr/tools/room.mjs';
+import { claimHeadset, click, freezeRoom, hostGame, joinSeat, launch, openPage, readyPhone, rect, sleep } from '../../../party-xr/tools/room.mjs';
 
 // Animation frames belong to the stage: callbacks queue up and `__partyDemoFrame()` runs one batch. Until the freeze a timer
 // runs the batches so the lobby behaves normally. Sound effects are logged for the soundtrack.
@@ -44,7 +45,7 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
   const { createPartyApp } = await import(pathToFileURL(resolve('apps/party-server/src/app.ts')).href);
   let frozenAt = null, virtualNow = 0;
   // `qa: true` also fixes the room's seed, so the house is the same every run.
-  const app = createPartyApp({ port: Number(port), assetRoot: resolve(buildRoot, 'client'), saveRoot: `${work}/saves`, qa: true, now: () => frozenAt === null ? Date.now() : virtualNow });
+  const app = createPartyApp({ port: Number(port), assetRoot: resolve(buildRoot, 'client'), saveRoot: `${work}/saves`, qa: true, stepped: true, now: () => frozenAt === null ? Date.now() : virtualNow });
   await new Promise((done, fail) => { app.server.once('error', fail); app.server.listen(Number(port), '127.0.0.1', done); });
   const base = `http://127.0.0.1:${port}`, browser = await launch(), frameMs = 1000 / fps;
   const page = async (viewport, mobile = false) => { const opened = await openPage(browser, { viewport, mobile, init: INIT, quality }); await opened.clock.install(); return opened; };
@@ -54,19 +55,9 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
   const panes = film ? [['tv', tv, 1], ['wearer', headset, 1], ...shown.map((name, index) => [`phone${index}`, named(name), 2])].filter(pane => pane[1]) : [];
   // Pictures come from the DevTools screencast: the compositor hands over each frame it has already drawn. Each carries the
   // real time it was made, so after a page has drawn a step the stage waits for a frame made after that moment.
-  const sessions = new Map(), session = async item => { if (!sessions.has(item)) sessions.set(item, await item.context().newCDPSession(item)); return sessions.get(item); }, camera = new Map();
-  for (const [, item] of panes) {
-    const cdp = await session(item), state = { cdp, latest: null, madeAt: 0, stamp: 0, waiting: [] }; camera.set(item, state);
-    cdp.on('Page.screencastFrame', event => { state.latest = event.data; state.madeAt = (event.metadata?.timestamp ?? 0) * 1000; state.stamp++; void cdp.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {}); for (const wake of state.waiting.splice(0)) wake(); });
-  }
-  let stale = 0, frames = 0, owed = 0, recording = false, steps = 0; const spent = { step: 0, photo: 0 };
-  const photograph = async (item, file, drewAt) => {
-    const state = camera.get(item), next = ms => Promise.race([new Promise(wake => state.waiting.push(wake)), sleep(ms)]);
-    if (drewAt) { for (const deadline = Date.now() + 12000; state.madeAt < drewAt && Date.now() < deadline;) await next(Math.max(1, deadline - Date.now())); if (state.madeAt < drewAt) stale++; }
-    for (let seen = -1; seen !== state.stamp;) { seen = state.stamp; await next(drewAt ? 60 : 40); }
-    if (!state.latest) state.latest = (await state.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 90, optimizeForSpeed: true })).data;
-    writeFileSync(file, Buffer.from(state.latest, 'base64'));
-  };
+  const sessions = new Map(), session = async item => { if (!sessions.has(item)) sessions.set(item, await item.context().newCDPSession(item)); return sessions.get(item); }, camera = frameCamera();
+  for (const [, page] of panes) camera.add(page, await session(page));
+  let frames = 0, owed = 0, recording = false, steps = 0; const spent = { step: 0, photo: 0 };
   const captions = [], marks = [];
   let failed = null;
   const close = async () => { await browser.close().catch(() => {}); await app.close().catch(() => {}); if (!film) rmSync(work, { recursive: true, force: true }); };
@@ -77,8 +68,8 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
     await tv.getByText('Everyone is ready').waitFor();
     const ctx = { tv, headset, phones, code, base, fps, click, sleep, readyPhone, named };
     if (lobby) { await lobby(ctx); await tv.getByText('Everyone is ready').waitFor(); }
-    await Promise.all(pages.map(item => item.evaluate(() => { window.__partyDemoFrozen = true; })));
-    const instant = Date.now() + 400; await Promise.all(pages.map(item => item.clock.pauseAt(instant))); virtualNow = instant; frozenAt = instant; log('clocks frozen');
+    await freezeRoom(pages, instant => { virtualNow = frozenAt = instant; });
+    log('clocks frozen');
     /** Every clock moves on by `ms`; the pages in `draw` (default: all) then run one batch of animation frames. */
     const step = async (ms, draw = pages) => {
       virtualNow += ms; steps++; await sleep(28);
@@ -90,27 +81,16 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
       for (let i = 0; i < count; i++) {
         owed += frameMs; const ms = Math.round(owed); owed -= ms; const began = Date.now(), drew = await step(ms); spent.step += Date.now() - began;
         if (!recording) continue;
-        const shot = Date.now(); await Promise.all(panes.map(([pane, item, every]) => frames % every ? null : photograph(item, `${film}/${pane}/${String(Math.floor(frames / every)).padStart(5, '0')}.jpg`, every === 1 ? drew.get(item) : 0))); spent.photo += Date.now() - shot;
+        const shot = Date.now(); await Promise.all(panes.map(([pane, item, every]) => frames % every ? null : camera.capture(item, `${film}/${pane}/${String(Math.floor(frames / every)).padStart(5, '0')}.jpg`, every === 1 ? drew.get(item) : 0))); spent.photo += Date.now() - shot;
         if (++frames % 50 === 0) { log(`${frames} frames (${(frames / fps).toFixed(1)} s of film); last 50: ${(spent.step / 50).toFixed(0)} ms stepping, ${(spent.photo / 50).toFixed(0)} ms photographing each`); spent.step = spent.photo = 0; }
       }
     };
-    const rect = (item, target) => item.evaluate(wanted => {
-      const found = typeof wanted === 'string' ? [...document.querySelectorAll('button, [role=button], summary, a')].find(node => node.textContent.trim() === wanted || node.textContent.trim().startsWith(wanted)) : document.querySelector(wanted.selector);
-      if (!found) return null; const box = found.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width, height: box.height, left: box.x, top: box.y };
-    }, target);
-    // The room hub answers a socket's first clock ping in real time, before the socket has rejoined its room. A page reloaded
-    // under the stepped clock would then run on the wrong server time for good, so its first ping goes out after the rejoin
-    // instead and the room's own clock answers. (In a real room the two clocks are the same one.)
-    const ROOM_CLOCK = `(() => { const send = WebSocket.prototype.send, held = new WeakMap(); WebSocket.prototype.send = function (data) {
-      if (typeof data === 'string' && data.includes('"clock.ping"') && !held.has(this)) { held.set(this, data); return; }
-      send.call(this, data); const ping = held.get(this); if (typeof ping === 'string') { held.set(this, true); send.call(this, ping); } }; })()`, shimmed = new WeakSet();
     Object.assign(ctx, {
       frame, rect, pages,
       /** The room's clock, in milliseconds. */
       now: () => virtualNow,
       /** Load a page again under the frozen clock, as a phone that slept or a TV that was refreshed does, and step until `selector` is back. */
       async reload(item, selector, maxSeconds = 60) {
-        if (!shimmed.has(item)) { shimmed.add(item); await item.addInitScript(ROOM_CLOCK); }
         await item.reload({ waitUntil: 'commit' });
         for (let i = 0; i < maxSeconds * 10; i++) { const back = await item.evaluate(wanted => { window.__partyDemoFrozen = true; return !!document.querySelector(wanted); }, selector).catch(() => false); if (back) return true; await step(100); }
         return false;
@@ -133,11 +113,11 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
       /** Keep this frame as a still. */
       mark(name) { marks.push({ name, frame: frames }); },
       errors: () => Object.fromEntries([['tv', tv], ['glasses', headset], ...phones.map(phone => [phone.name, phone.page])].map(([name, item]) => [name, item.errors]).filter(([, list]) => list.length)),
-      async roll() { for (const state of camera.values()) await state.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, everyNthFrame: 1 }); ctx.audioStart = await tv.evaluate(() => performance.now()); recording = true; log('rolling'); },
+      async roll() { await camera.start(); ctx.audioStart = await tv.evaluate(() => performance.now()); recording = true; log('rolling'); },
       /** Stop filming and write the film: panes, labels, captions, soundtrack; then the stills. */
       async cut({ out, title, subtitle, labels = {}, shots }) {
-        recording = false; const duration = frames / fps; ctx.caption(null); log(`cut: ${frames} frames, ${duration.toFixed(1)} s${stale ? `; ${stale} pictures were older than their step` : ''}`);
-        for (const state of camera.values()) await state.cdp.send('Page.stopScreencast').catch(() => {});
+        recording = false; const duration = frames / fps; ctx.caption(null); log(`cut: ${frames} frames, ${duration.toFixed(1)} s${camera.direct ? `; ${camera.direct} pictures captured directly` : ''}`);
+        await camera.stop();
         // The soundtrack: every effect the TV played, re-synthesized offline at the frame it happened.
         const wav = await tv.evaluate(async ([start, seconds]) => {
           const live = window.__partyXrSfx, events = (window.__partyXrSfxLog ?? []).filter(event => event.t >= start && event.t < start + seconds * 1000); if (!live || !events.length) return null;

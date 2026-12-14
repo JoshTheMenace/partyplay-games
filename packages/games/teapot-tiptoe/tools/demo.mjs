@@ -2,10 +2,10 @@
  * Records the demo video: the TV, the glasses' own view and two hiding phones in every frame, with captions.
  *
  *   PLAYWRIGHT_CORE=<dir with playwright-core> nice -n 10 node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs \
- *     --build <isolated-run> [--port 4428] [--out output/xr-prototypes/teapot-tiptoe/demo.mp4] [--shots <folder>] [--max-seconds 150] [--stop-after 0] [--keep-frames] [--draft]
+ *     --build <isolated-run> [--port 4428] [--fps 30] [--out output/xr-prototypes/teapot-tiptoe/demo.mp4] [--shots <folder>] [--max-seconds 150] [--stop-after 0] [--keep-frames] [--draft]
  *
  * Run from the platform root on a build made with `npm run build:isolated -- <run>`. The room runs on the stepped clock of
- * tools/rig.mjs. While the camera rolls, each video frame moves the server and every page on by 1/30 s, lets every page draw
+ * tools/rig.mjs. While the camera rolls, each video frame moves the server and every page on by 1/fps s, lets every page draw
  * and takes its picture from the DevTools screencast. This game has its own recorder (the shared one is
  * packages/party-xr/tools/record-demo.mjs) because its phones are the point (they are shown large and in landscape, and three
  * join so that two are always hiding) and because an evening is far longer than a demo: the script CUTS. Between takes the
@@ -15,43 +15,33 @@
  * `--draft` rehearses it three times faster (the pages draw every third frame) and writes no video: it leaves a still of
  * each pane as each caption ends in `<out>.frames/`, and logs the captions with their times.
  */
+import { frameCamera } from '../../../party-xr/tools/frame-camera.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { claimHeadset, click, hostGame, joinSeat, openPage, readyPhone, sleep } from '../../../party-xr/tools/room.mjs';
 import { unpackPose } from '../../../party-xr/src/pose.ts';
-import { HOUSES, doorstep, roomAt, route } from '../src/houses.ts';
-import { KIND_NAMES, RATTLE, RULES, TALL, blocked, catchPoints, standable, tableOver } from '../src/model.ts';
+import { HOUSES, doorstep, guideTo, roomAt, route } from '../src/houses.ts';
+import { KIND_NAMES, RATTLE, RULES, TALL, blocked, catchPoints, padCount, standable, tableOver } from '../src/model.ts';
 import { Phone, Seeker, readMice, readProps, tap } from './driver.mjs';
 import { openRig } from './rig.mjs';
 
-const { values: args } = parseArgs({ options: { build: { type: 'string' }, port: { type: 'string', default: '4428' }, out: { type: 'string', default: 'output/xr-prototypes/teapot-tiptoe/demo.mp4' }, shots: { type: 'string', default: 'output/xr-prototypes/teapot-tiptoe/shots' }, 'max-seconds': { type: 'string', default: '150' }, 'stop-after': { type: 'string', default: '0' }, 'keep-frames': { type: 'boolean', default: false }, draft: { type: 'boolean', default: false } } });
-if (!args.build) throw new Error('Usage: node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs --build <run> [--port 4428] [--out <file.mp4>]');
-const fps = 30, frameMs = 1000 / fps, maxFrames = Number(args['max-seconds']) * fps, stopAt = Number(args['stop-after']) * fps, STOP = Symbol('stop'), out = resolve(args.out), work = `${out}.frames`, RATE = 44100;
+const { values: args } = parseArgs({ options: { fps: { type: 'string', default: '30' }, build: { type: 'string' }, port: { type: 'string', default: '4428' }, out: { type: 'string', default: 'output/xr-prototypes/teapot-tiptoe/demo.mp4' }, shots: { type: 'string', default: 'output/xr-prototypes/teapot-tiptoe/shots' }, 'max-seconds': { type: 'string', default: '150' }, 'stop-after': { type: 'string', default: '0' }, 'keep-frames': { type: 'boolean', default: false }, draft: { type: 'boolean', default: false } } });
+if (!args.build) throw new Error('Usage: node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs --build <run> [--port 4428] [--fps 30] [--out <file.mp4>]');
+const fps = Number(args.fps), frameMs = 1000 / fps, maxFrames = Number(args['max-seconds']) * fps, stopAt = Number(args['stop-after']) * fps, STOP = Symbol('stop'), out = resolve(args.out), work = `${out}.frames`, RATE = 44100;
 /** The frame, 1920×1080: each pane's box. */
 const PANES = { tv: [24, 96, 1120, 630], glasses: [1168, 96, 728, 410], phone0: [24, 764, 675, 312], phone1: [723, 764, 675, 312] }, CAPTION = [1422, 764, 474, 312], NOTE = [1168, 532, 728, 194];
 rmSync(work, { recursive: true, force: true }); for (const pane of Object.keys(PANES)) mkdirSync(`${work}/${pane}`, { recursive: true });
 const log = (...parts) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 
-let frames = 0, owed = 0, skipped = 0, quiet = 0, clock = 0, recording = false, casting = false, stale = 0, failed = null, still = -1;
+let frames = 0, owed = 0, skipped = 0, quiet = 0, clock = 0, recording = false, casting = false, failed = null, still = -1;
 // (The lobby's join code is drawn for a house address so the TV looks as it does at a party: this server listens on this machine only.)
 const rig = await openRig({ build: args.build, port: args.port, saveRoot: `${work}/saves`, publicOrigin: 'http://192.168.1.20:4317' }), { base, browser } = rig;
 try {
   const tv = await rig.open(1280, 720), glasses = await rig.open(960, 540), phones = []; for (const name of ['Sam', 'Maya', 'Bo']) phones.push(new Phone(await rig.open(844, 390, true), name));
-  const camera = new Map();
-  for (const page of rig.pages) {
-    const cdp = await rig.cdp(page), state = { cdp, latest: null, madeAt: 0, stamp: 0, waiting: [] }; camera.set(page, state);
-    cdp.on('Page.screencastFrame', event => { state.latest = event.data; state.madeAt = (event.metadata?.timestamp ?? 0) * 1000; state.stamp++; void cdp.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {}); for (const wake of state.waiting.splice(0)) wake(); });
-  }
-  /** The picture a page drew for this step: the first screencast frame made after `drewAt`, then the last of its burst. */
-  const photograph = async (page, file, drewAt) => {
-    const state = camera.get(page), next = ms => Promise.race([new Promise(wake => state.waiting.push(wake)), sleep(ms)]);
-    if (drewAt) { for (const deadline = Date.now() + 12000; state.madeAt < drewAt && Date.now() < deadline;) await next(Math.max(1, deadline - Date.now())); if (state.madeAt < drewAt) stale++; }
-    for (let seen = -1; seen !== state.stamp;) { seen = state.stamp; await next(drewAt ? 60 : 40); }
-    if (!state.latest) state.latest = (await state.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 90, optimizeForSpeed: true })).data;
-    writeFileSync(file, Buffer.from(state.latest, 'base64'));
-  };
+  const camera = frameCamera();
+  for (const page of rig.pages) camera.add(page, await rig.cdp(page));
   // Real time: make the room the ordinary way. The hunt is set to 90 seconds; the hide stays at its 45.
   const code = await hostGame(tv, base, 'teapot-tiptoe'); log('room', code);
   await click(tv, 'Settings'); await click(tv, 'Game rules'); await tv.locator('.tt-settings select').nth(3).selectOption('90'); await click(tv, 'Apply settings'); while (await tv.locator('dialog[open]').count()) { await tv.keyboard.press('Escape'); await sleep(200); }
@@ -64,7 +54,7 @@ try {
 
   let shown = [phones[0], phones[1]]; const captions = [], takes = [], labels = [], snaps = [];
   const seeker = new Seeker(glasses, n => frame(n)), actors = [seeker];
-  /** One step: every driver moves a little, every clock moves on, the server ticks. Rolling, that is a video frame (1/30 s, every pane drawn and photographed); in a cut it is a tenth of a second with the glasses drawing every step and the rest every third. */
+  /** One step: every driver moves a little, every clock moves on, the server ticks. Rolling, that is a video frame (1/fps s, every pane drawn and photographed); in a cut it is a tenth of a second with the glasses drawing every step and the rest every third. */
   async function frame(count = 1) {
     for (let i = 0; i < count; i++) {
       await Promise.all(actors.map(actor => actor.tick()));
@@ -75,7 +65,7 @@ try {
       const step = Math.round(owed); owed -= step; clock += step; const drew = await rig.step(step);
       const taken = { tv, glasses, phone0: shown[0]?.page, phone1: shown[1]?.page };
       if (args.draft) { if (still >= 0) { await stills(still); still = -1; } frames++; continue; }
-      await Promise.all(Object.keys(PANES).map(pane => photograph(taken[pane], `${work}/${pane}/${String(frames).padStart(5, '0')}.jpg`, drew.get(taken[pane]))));
+      await Promise.all(Object.keys(PANES).map(pane => camera.capture(taken[pane], `${work}/${pane}/${String(frames).padStart(5, '0')}.jpg`, drew.get(taken[pane]))));
       if (++frames % 150 === 0) { log(`${frames} frames (${(frames / fps).toFixed(0)} s of video)`); const drops = await rig.drops(); if (drops.length) throw new Error(`A seat lost its socket while recording (page, code, reason): ${JSON.stringify(drops)}`); }
     }
   }
@@ -86,18 +76,18 @@ try {
   const hold = async seconds => { for (const end = clock + seconds * 1000; clock < end;) await frame(); };
   const stamp = () => tv.evaluate(() => performance.now());
   /** Start a take with these two phones in the lower panes; `cut` ends it. Between the two nothing is photographed. */
-  const roll = async (pair, names = pair.map(phone => `${phone.name}’s phone: a mouse`)) => {
-    if (!casting) { casting = true; for (const state of camera.values()) await state.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, everyNthFrame: 1 }); }
+  const roll = async (pair, names = pair.map(phone => `${phone.name}’s phone · mouse`)) => {
+    if (!casting) { casting = true; await camera.start(); }
     takes.push({ from: frames, at: await stamp(), clock }); show(pair, names); owed = 0; recording = true;
   };
   /** Put these two phones in the lower panes (inside a take too: the glasses change hands on camera). */
-  const show = (pair, names = pair.map(phone => `${phone.name}’s phone: a mouse`)) => { for (const label of labels) if (label.to === Infinity) label.to = frames; shown = pair; for (const [i, text] of names.entries()) labels.push({ pane: `phone${i}`, text, from: frames, to: Infinity }); };
+  const show = (pair, names = pair.map(phone => `${phone.name}’s phone · mouse`)) => { for (const label of labels) if (label.to === Infinity) label.to = frames; shown = pair; for (const [i, text] of names.entries()) labels.push({ pane: `phone${i}`, text, from: frames, to: Infinity }); };
   /** A caption stays up long enough to be read (four words a second) before the next one or a cut: the game goes on meanwhile. */
   const rest = async () => { const last = captions.at(-1); if (recording && last?.to === Infinity) for (const end = last.from + Math.round(Math.max(2.4, last.text.split(' ').length / 4) * fps); frames < end;) await frame(); };
   const cut = async (now = false) => { if (!recording) return; if (!now) await rest(); recording = false; Object.assign(takes.at(-1), { to: frames, until: await stamp() }); for (const label of labels) if (label.to === Infinity) label.to = frames; if (captions.length && captions.at(-1).to === Infinity) { captions.at(-1).to = frames; if (args.draft) await stills(captions.length - 1); } log(`cut at ${(frames / fps).toFixed(1)} s`); };
   const caption = async text => { await rest(); if (captions.length && captions.at(-1).to === Infinity) { captions.at(-1).to = frames; still = captions.length - 1; } captions.push({ text, from: frames, to: Infinity }); log(`caption @${(frames / fps).toFixed(1)}:`, text); };
-  /** Mark this frame as one of the eight stills saved beside the video. */
-  const STILLS = ['lobby', 'placed', 'hide-phones', 'dust-bunnies', 'freeze', 'catch', 'ghost', 'finale'], snap = name => { if (STILLS.includes(name)) snaps.push({ name, frame: Math.max(0, frames - 1) }); };
+  /** Mark this frame as one of the stills saved beside the video. */
+  const STILLS = ['lobby', 'placed', 'hide-phones', 'velvet', 'dust-bunnies', 'freeze', 'catch', 'ghost', 'finale'], snap = name => { if (STILLS.includes(name)) snaps.push({ name, frame: Math.max(0, frames - 1) }); };
   const view = () => seeker.view, person = id => view().cast.find(item => item.id === id);
   /** Turn the seeker's attention to a point of the house: the head leans a little the way it looks, as a seated person's does. */
   const attend = async (x, z, seconds = 0, y = .03) => { seeker.gaze = [x, y, z]; seeker.head = [x * .05, 1.14, z * .05 - .04]; if (seconds) await hold(seconds); };
@@ -129,7 +119,7 @@ try {
   try {
     // The lobby, then the game.
     await roll(shown, ['Sam’s phone, in the lobby', 'Maya’s phone, in the lobby']);
-    await caption('One device is the glasses. Everyone else joins on a phone: up to 32 mice.'); await hold(4.4); snap('lobby'); await cut();
+    await caption('Join on the glasses, then invite up to 32 people to play on their phones.'); await hold(4.4); snap('lobby'); await cut();
     await tap(tv, 'Start game'); await until(() => view()?.phase === 'handoff' && tv.evaluate(() => !!document.querySelector('.tt-tv')), 120);
     let { wearer, hiding } = await cast(); actors.push(...phones);
     // Every screen has its view before the camera rolls (a phone says "Preparing your view" for a moment as a game starts).
@@ -137,9 +127,9 @@ try {
 
     // Turn 1. Put the house down, then handle it: slide, sizes.
     await roll(hiding); log(`turn 1 in ${h.name}: ${wearer} seeks; ${hiding.map(phone => phone.name).join(' and ')} hide`);
-    await caption(`Turn 1, ${h.name}. ${wearer} looks at the floor and pinches: the house lands there.`);
+    await caption(`Turn 1, ${h.name}. ${wearer} pinches to place the house on the floor.`);
     seeker.gaze = [.3, 0, -1.05]; await hold(1.2); seeker.gaze = [0, 0, -1.25]; await hold(1.2); await seeker.pinch(); await until(() => seeker.seen?.placed, 8); await attend(0, .2, 1.6); snap('placed');
-    await caption('Pinch the floor and pull: the house slides like a map. Size is a button on the sign.');
+    await caption('Pinch and drag to slide the house. Tap Size on the sign to scale it.');
     // The head keeps still while the hand pulls: a gaze fixed on the house would follow it, and the pull back would have nothing left to undo.
     seeker.gaze = null;
     for (const from of [[.55, .02], [-.6, .02], [0, 1]]) { const grip = await glasses.evaluate(point => window.__teapotTiptoe.project(point), [from[0], 0, from[1]]); if (!await seeker.drag(from, [grip[0] - .25, grip[1] - .45], 36)) continue; await hold(.4); await seeker.drag(from, grip, 36); break; }
@@ -156,8 +146,23 @@ try {
     const nook = nookFor(prop, [errand.crumb, errand.home, spotOf(gadget)]), room = h.rooms[roomAt(h, ...nook)]?.name.toLowerCase() ?? 'house';
     log(`plan: ${prop.name} to the ${room} ${JSON.stringify(nook.map(n => +n.toFixed(2)))}; ${runner.name} crumb ${JSON.stringify(errand.crumb)} home ${JSON.stringify(errand.home.map(n => +n.toFixed(2)))} then the ${gadget.name}`);
     await caption('Each phone follows its own mouse from above and behind. Drag the picture to swing the camera.');
-    prop.go(...nook); runner.go(...errand.crumb); await hold(1.6);
-    await prop.swing(170, 26, frame, 30); prop.go(...nook); await hold(.5); await runner.swing(-150, 20, frame, 26); runner.go(...errand.crumb); await hold(1); snap('hide-phones');
+    const pad = () => {
+      const spot = guideTo(h, runner.mouse.x, runner.mouse.z, runner.me.scouted).at(-1);
+      if (spot) runner.go(...spot);
+    };
+    prop.go(...nook); pad(); await hold(1.6);
+    await prop.swing(170, 26, frame, 30); prop.go(...nook); await hold(.5); await runner.swing(-150, 20, frame, 26); snap('hide-phones');
+    await caption('Follow the dots to two purple pads and try a disguise. Velvet Paws gives you five seconds of silent running.');
+    let scouted = -1;
+    while (padCount(runner.me.scouted) < 2 && view().hide > 25000) {
+      if (scouted !== runner.me.scouted || runner.arrived) { scouted = runner.me.scouted; pad(); }
+      await frame(2);
+    }
+    runner.stop(); await hold(.25); await runner.tap('Disguise'); await hold(.7);
+    if (runner.me.quiet) { log(`Velvet Paws for ${runner.name} (${runner.me.quiet} ms)`); snap('velvet'); }
+    await hold(.6);
+    if (runner.me.kind >= 0) { await runner.tap('Drop the'); await hold(.3); }
+    runner.go(...errand.crumb);
     await caption('Meanwhile the wearer practises the pinch on dust bunnies. Three pops earn a second Shake.');
     seeker.head = [0, 1.15, 0];
     for (const end = clock + 9000; clock < end && view().sub === 'hide' && view().popped < 3;) { const drill = view().drill; if (!drill.length) { await frame(3); continue; } await seeker.poke({ id: drill[0], x: drill[1] / 1000, z: drill[2] / 1000, tall: TALL.prop, y: TALL.sheet }, 30); await frame(8); }
@@ -176,22 +181,22 @@ try {
     const rooms = h.rooms.map(item => [(item.x0 + item.x1) / 2, (item.z0 + item.z1) / 2]).filter(spot => gap(spot, nook) > .5).sort((a, b) => gap(b, errand.crumb) + gap(b, errand.home) - gap(a, errand.crumb) - gap(a, errand.home));
     for (const spot of rooms.slice(0, 2)) await attend(...spot, 1.6);
     snap('hunt');
-    await caption(`The gaze lands on ${prop.name}: freeze! Move while watched and a meter fills until you are spotted.`);
+    await caption(`Freeze, ${prop.name}! Move while the giant is watching and the meter fills. A full meter gives you away.`);
     await attend(prop.mouse.x + .3, prop.mouse.z + .1, .9); await attend(prop.mouse.x, prop.mouse.z, 2.4); snap('freeze');
-    await caption(`Behind the giant’s back, ${runner.name} carries a crumb home to a mouse hole: ${RULES.points.crumb} points.`);
+    await caption(`Behind the giant’s back, ${runner.name} carries a crumb home for ${RULES.points.crumb} points.`);
     const before = runner.me?.points ?? 0; runner.go(...errand.home);
     if (!await linger(spotOf(prop.mouse), () => !runner.me?.carry && (runner.me?.points ?? 0) > before, 10)) log('  the crumb did not get home:', JSON.stringify(runner.me));
-    await caption(`Every room has a gadget. ${runner.name} sets off the ${gadget.name}: ${RULES.points.gadget} more points, but the giant hears where.`);
+    await caption(`Every room has a gadget. ${runner.name} sets off the ${gadget.name} for ${RULES.points.gadget} points. The giant hears where.`);
     runner.go(gadget.x, gadget.z); await linger(spotOf(prop.mouse), () => runner.me?.done > 0, 12);
     runner.go(...flee(runner)); await attend(gadget.at[0], gadget.at[2], .9, gadget.at[1]); snap('gadget');
     if (view().sub === 'hunt' && view().shakes > 0) {
-      await caption('Shake: one pinch rattles the house. Any mouse still moving when it lands yelps and is unmasked.');
+      await caption('Pinch Shake to rattle the house. Any mouse still moving yelps and loses its disguise.');
       await seeker.press('shake');
       for (const end = clock + 2200; clock < end && (view().quake || clock < end - 700);) { if (runner.arrived) runner.go(...flee(runner)); await frame(); }
       snap('shake');
     }
     const caught = await chase(runner, 9);
-    await caption(caught ? `${runner.name} is seen running, and pinched: ${catchPoints(view().cast.length - 1)} points to the giant. The caught come back as ghosts…` : 'The caught come back as ghosts…');
+    await caption(caught ? `The giant catches ${runner.name} for ${catchPoints(view().cast.length - 1)} points. Caught mice return as ghosts…` : 'The caught come back as ghosts…');
     await hold(1.2); snap('catch');
     if (caught && view().sub === 'hunt') {
       // The ghost floats to a prop the seeker can see and slides it; the seeker pokes the thing that moved.
@@ -200,7 +205,7 @@ try {
         runner.go(target.x, target.z); await attend(...(rooms[0] ?? [0, 0]), .8);
         const ready = await linger(rooms[0] ?? [0, 0], () => runner.me?.haunt >= 0 && !runner.me.rest && runner.arrived, 8);
         if (ready && await runner.tap('Haunt')) {
-          await caption(`…${runner.name}’s ghost haunts a prop and slides it. The giant pokes it. Fooled: ${RULES.points.fool} points to the ghost, ${RULES.missMs / 1000} seconds off the clock.`);
+          await caption(`…${runner.name}’s ghost haunts a prop and slides it. The giant falls for it. The ghost earns ${RULES.points.fool} points and the giant loses ${RULES.missMs / 1000} seconds.`);
           await frame(4); const slide = grid().filter(([x, z]) => standable(h, x, z, true, .1) && gap([x, z], spotOf(target)) > .2 && gap([x, z], spotOf(target)) < .4)[0]; if (slide) runner.go(...slide);
           await attend(target.x, target.z, 1.5); runner.stop(); await hold(.3); snap('ghost');
           const twitch = readProps(view().props).sort((a, b) => gap(spotOf(a), spotOf(runner.mouse)) - gap(spotOf(b), spotOf(runner.mouse)))[0];
@@ -219,7 +224,7 @@ try {
     // Turn 2, in the same take: the glasses go round, and on a tour the house changes.
     await until(() => view()?.turn === 2 && (view().phase === 'handoff' || view().phase === 'ready'), 40);
     ({ wearer, hiding } = await cast()); show(hiding); log(`turn 2 in ${h.name}: ${wearer} seeks; ${hiding.map(phone => phone.name).join(' and ')} hide`);
-    await caption(`The glasses go round: ${wearer} next. On a house tour every turn is a new house: ${h.name}.`);
+    await caption(`Pass the glasses to ${wearer}. The next stop on the house tour is ${h.name}.`);
     await attend(0, 0, 3.6); snap('next-house'); await until(() => view().phase === 'ready', 12); await seeker.press('start'); await until(() => view().sub === 'hide', 10); await hold(.8); await cut();
     await until(() => hiding.every(phone => phone.mouse), 8);
     // One phone goes under a table; the other stands disguised well away from it.
@@ -252,11 +257,11 @@ try {
     // The last recap is nine seconds long: the camera comes back for the end of it.
     if (view()?.phase === 'recap') await hold(7);
     await roll([phones[0], phones[1]], ['Sam’s phone', 'Maya’s phone']);
-    await caption('Everyone has worn the glasses: final standings on every screen. Play again keeps the room.');
+    await caption('Everyone has worn the glasses. The final standings appear on every screen. Play again keeps the room.');
     await attend(0, 0); await until(() => view()?.phase === 'finale', 12); await hold(3.2); snap('finale'); await hold(3.4); await cut();
   } catch (error) { if (error !== STOP) throw error; await cut(true); }
-  log(`done: ${frames} frames, ${(frames / fps).toFixed(1)} s${stale ? `; ${stale} pictures were older than their step` : ''}`);
-  for (const state of camera.values()) await state.cdp.send('Page.stopScreencast').catch(() => {});
+  log(`done: ${frames} frames, ${(frames / fps).toFixed(1)} s${camera.direct ? `; ${camera.direct} pictures captured directly` : ''}`);
+  await camera.stop();
   for (const item of captions) log(`  ${(item.from / fps).toFixed(1).padStart(6)} – ${(item.to / fps).toFixed(1).padStart(6)}  ${item.text}`);
   if (args.draft) throw new Error('A draft writes no video.');
 
@@ -291,7 +296,7 @@ try {
     add({ ...px(noteBox), padding: '14px 20px', borderRadius: '14px', background: 'rgba(255, 246, 229, .07)', font: '700 18px/1.45 Nunito, system-ui, sans-serif', color: '#a9b3e6' }, 'No video is streamed. The glasses send their head pose in the house’s own frame; the server sends the TV and the glasses only what that head has a line of sight to, and each phone its own mouse’s view. Recorded by stepping one clock for the server and every page, so the speed is real though this machine draws WebGL in software. An evening is cut down to this: every cut is said in a caption.');
     add({ ...px([1422, 764, 474, 312]), borderRadius: '18px', background: 'rgba(255, 210, 74, .12)' });
   }, [boxes, names, note, card]);
-  await paint(PANES, { tv: 'The TV: the house as the seeker’s head sees it', glasses: 'In the glasses (stand-in headset)' }, NOTE, null);
+  await paint(PANES, { tv: 'The TV mirrors the seeker’s view', glasses: 'In the glasses (stand-in headset)' }, NOTE, null);
   await sheet.evaluate(() => document.fonts.ready.then(() => true)); await sleep(300); await sheet.screenshot({ path: `${work}/backdrop.png` });
   for (const [index, item] of captions.entries()) { await paint({}, {}, NOTE, { caption: item.text }); await sheet.screenshot({ path: `${work}/caption${index}.png`, clip: { x: 0, y: 0, width: CAPTION[2], height: CAPTION[3] }, omitBackground: true }); }
   for (const [index, item] of labels.entries()) { await paint({}, {}, NOTE, { label: item.text }); await sheet.screenshot({ path: `${work}/label${index}.png`, clip: { x: 0, y: 0, width: 675, height: 26 }, omitBackground: true }); }

@@ -56,11 +56,12 @@ export class XrLink {
   state: XrLinkState = { status: 'idle', mode: null, blend: 'opaque', visible: false, features: [], error: null };
   support: XrSupport = { secure: !!globalThis.isSecureContext, vr: false, ar: false };
   session: XRSession | null = null;
+  checked = false;
   /** Floor-level reference space of the running session. */
   space: XRReferenceSpace | null = null;
   private listeners = new Set<() => void>();
-  constructor(private renderer: WebGLRenderer, readonly options: XrStartOptions, signal: AbortSignal) {
-    void xrSupport().then(support => { if (!signal.aborted) { this.support = support; this.set({}); } });
+  constructor(private renderer: WebGLRenderer, readonly options: XrStartOptions, private signal: AbortSignal) {
+    void xrSupport().then(support => { if (!signal.aborted) { this.checked = true; this.support = support; this.set({}); } });
     signal.addEventListener('abort', () => { this.listeners.clear(); void this.end(); }, { once: true });
   }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -73,6 +74,7 @@ export class XrLink {
    * probed when the link was created.
    */
   async start(): Promise<boolean> {
+    if (this.signal.aborted) return false;
     const mode = this.mode, xr = navigator.xr;
     if (this.state.status !== 'idle') return this.state.status === 'presenting';
     if (!mode || !xr) { this.set({ error: this.support.secure ? 'This browser has no immersive XR. It can still play as a stand-in headset.' : 'XR needs a secure page. Open the https address of this room on the glasses.' }); return false; }
@@ -80,18 +82,28 @@ export class XrLink {
     let session: XRSession | null = null;
     try {
       session = await xr.requestSession(mode === 'vr' ? 'immersive-vr' : 'immersive-ar', { optionalFeatures: ['local-floor', ...(this.options.features ?? [])] });
+      this.signal.throwIfAborted();
       // Floor-level space; a device without one gets `local` lowered by a standing eye height.
       let space: XRReferenceSpace;
       try { space = await session.requestReferenceSpace('local-floor'); }
       catch { space = (await session.requestReferenceSpace('local')).getOffsetReferenceSpace(new XRRigidTransform({ x: 0, y: -1.6, z: 0 })); }
+      this.signal.throwIfAborted();
       const xrManager = this.renderer.xr;
       xrManager.enabled = true; xrManager.setReferenceSpaceType('local'); xrManager.setFramebufferScaleFactor(this.options.framebufferScale ?? .85);
-      await xrManager.setSession(session); xrManager.setReferenceSpace(space);
+      await xrManager.setSession(session);
+      this.signal.throwIfAborted();
+      xrManager.setReferenceSpace(space);
       const live = this.session = session; this.space = space;
-      live.addEventListener('end', () => { if (this.session !== live) return; this.session = this.space = null; announce(false); this.set({ status: 'idle', mode: null, blend: 'opaque', visible: false, features: [] }); });
-      live.addEventListener('visibilitychange', () => { if (this.session === live) this.set({ visible: live.visibilityState !== 'hidden' }); });
+      live.addEventListener('end', () => {
+        if (this.session !== live) return;
+        this.session = this.space = null;
+        // Let the headset send its unworn pose while the shell still accepts input from a hidden 2D page.
+        this.set({ status: 'idle', mode: null, blend: 'opaque', visible: false, features: [] });
+        announce(false);
+      });
+      live.addEventListener('visibilitychange', () => { if (this.session === live) this.set({ visible: live.visibilityState === 'visible' }); });
       announce(true);
-      this.set({ status: 'presenting', mode, blend: (live.environmentBlendMode as XrLinkState['blend'] | undefined) ?? 'opaque', visible: live.visibilityState !== 'hidden', features: [...(live.enabledFeatures ?? [])] });
+      this.set({ status: 'presenting', mode, blend: (live.environmentBlendMode as XrLinkState['blend'] | undefined) ?? 'opaque', visible: live.visibilityState === 'visible', features: [...(live.enabledFeatures ?? [])] });
       return true;
     } catch (error) {
       this.session = this.space = null;

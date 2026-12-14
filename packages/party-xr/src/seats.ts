@@ -3,6 +3,8 @@
  * input, but that seat is a device, not a person: people are the phone seats. A seat says what it is with its lobby choice.
  * Pure: shared by server rules, the lobby and tests.
  */
+import { MAX_ROOM_PLAYERS } from '../../party-contract/src/index';
+
 export type XrSeat = { xr: 'phone' } | { xr: 'headset'; standIn: boolean };
 type Seated = { id: string; lobbyChoice?: unknown };
 
@@ -23,6 +25,16 @@ export const isStandInSeat = (player: object) => { const seat = seatOf(player); 
 export function splitXrSeats<P extends Seated>(players: readonly P[]): { headset: P | null; people: P[] } {
   return { headset: players.find(isHeadsetSeat) ?? null, people: players.filter(player => !isHeadsetSeat(player)) };
 }
+/** Keep the start instructions useful after a disconnect or when the room has no free device slots. */
+export function headsetWait(players: (Seated & { name: string; connected: boolean; ready: boolean })[]) {
+  const seat = players.find(isHeadsetSeat);
+  if (!seat) return players.length >= MAX_ROOM_PLAYERS
+    ? 'Room full. Choose the glasses seat on a joined device, or disconnect a phone and remove its seat here.'
+    : 'Join on the glasses or a spare screen and choose the glasses seat.';
+  if (!seat.connected) return `Reconnect ${seat.name} or remove that seat to switch glasses.`;
+  return seat.ready ? '' : `Tap Ready on ${seat.name}, the device for the glasses.`;
+}
+
 /**
  * The same split for `rules.create`, where a headset always exists: `validateStart` guarantees one in a real room, and the
  * platform's contract test (which creates rounds from bare players) gets the first seat as the device.

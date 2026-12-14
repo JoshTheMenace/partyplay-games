@@ -10,7 +10,7 @@ const yawOf = q => { const x = q[0], y = q[1], z = q[2], w = q[3]; return Math.a
 export const readView = page => page.evaluate(() => window.__wallGremlins?.view ?? null);
 /** The house on show, as plain data: hop spots, vents (each with the machine its lever works, or -1), plan rectangle, furniture spots, rooms and machines. */
 export const readHouse = page => page.evaluate(() => { const house = window.__wallGremlins?.house; return house ? { id: house.id, name: house.name, index: house.index, nodes: house.nodes, vents: house.vents.map((vent, at) => ({ ...vent, machine: house.machineAt(at) })), plan: house.plan, props: house.propSpots, exit: house.exit, start: house.start, rooms: house.rooms.map(room => ({ id: room.id, name: room.name, y: room.y, h: room.h })), machines: house.machines.map(machine => ({ id: machine.id, name: machine.name, kind: machine.kind, rooms: machine.rooms, clear: !!machine.clear })) } : null; });
-/** Where an in-world button is, by name (a charm's id, gentle, tune, again, minus, plus, last, next, calibrate, done), or null while it is not shown. */
+/** Where an in-world button is, by name (a charm's id, skip, gentle, tune, again, minus, plus, last, next, calibrate, stop, done), or null when unavailable. */
 export const buttonAt = (page, name) => page.evaluate(wanted => { const at = window.__wallGremlins?.buttons?.()[wanted]; return at ? { x: at[0], y: at[1], z: at[2] } : null; }, name);
 /** Point the stand-in's hand at a point in the house without turning the head, the way a person points at a button. False when it is not in front of them. */
 export const aimAt = (page, point) => page.evaluate(p => {
@@ -65,7 +65,7 @@ export async function targetOf(page, what) {
   if (what.bug) { const bug = view.bugs[0]; return bug ? { x: bug.x, y: bug.y + .2, z: bug.z } : null; }
   return null;
 }
-/** A startle on the stand-in: the head tips back and the body recoils for a fifth of a second, then settles. `size` 1 is a real jump. */
+/** A startle on the stand-in: the head tips back and the body recoils for a fifth of a second, then settles. `size` 1 is a strong flinch. */
 export async function flinch(page, { pause = wait(34), size = 1 } = {}) {
   const start = await page.evaluate(() => ({ yaw: window.__partyXrStandIn.yaw, pitch: window.__partyXrStandIn.pitch, at: [...window.__partyXrStandIn.position] }));
   const pose = (tilt, back) => page.evaluate(([yaw, pitch, x, y, z]) => { window.__partyXrStandIn.look(yaw, pitch); window.__partyXrStandIn.lean(x, y, z); }, [start.yaw, start.pitch + tilt * size, start.at[0], start.at[1] + back * .3 * size, start.at[2] + back * size]);
@@ -89,7 +89,7 @@ export function createHead(page) {
     },
     /** Glance away from where it is aimed now, by radians (yaw positive is left, pitch positive is up). */
     glance(yaw, pitch = 0, time = .3) { head.ty += yaw; head.tp = Math.max(-1.2, Math.min(1.2, head.tp + pitch)); head.quick = time; },
-    /** A startle: the head snaps back and the body recoils, then settles over half a second. `size` 1 is a real jump. */
+    /** A startle: the head snaps back and the body recoils, then settles over half a second. `size` 1 is a strong flinch. */
     startle(size = 1) { head.joltAt = head.t; head.jolt = size; },
     /** How far the head still has to turn, in radians. */
     get off() { return Math.hypot(head.ty - head.yaw, head.tp - head.pitch); },
@@ -102,9 +102,14 @@ export function createHead(page) {
   };
 }
 /** Where a point of the house is on a phone's plan, in page pixels. */
-async function onPlan(phone, house, x, z) { const box = await phone.locator('.wg-phone-plan').boundingBox(); return box && { x: box.x + (x - house.plan.x0) / (house.plan.x1 - house.plan.x0) * box.width, y: box.y + (z - house.plan.z0) / (house.plan.z1 - house.plan.z0) * box.height }; }
-/** Tap a vent on a gremlin's plan: it runs there through the ducts. */
-export async function runTo(phone, house, vent) { const item = house.vents[vent], at = await onPlan(phone, house, item.x - item.nx * .25, item.z - item.nz * .25); if (!at) return false; await phone.mouse.click(at.x, at.y); return true; }
+export async function runTo(phone, house, vent) {
+  const item = house.vents[vent], at = await phone.locator('.wg-phone-plan').evaluate((plan, point) => {
+    const { x, y } = new DOMPoint(...point).matrixTransform(plan.getScreenCTM());
+    return { x, y };
+  }, [item.x - item.nx * .25, item.z - item.nz * .25]);
+  await phone.mouse.click(at.x, at.y);
+  return true;
+}
 /** Drag a trap from the tray onto the ring over a hop spot, in `steps` moves with `pause` between them. `kind` is boo, goo or decoy. */
 export async function dragTrap(phone, kind, node, { pause = wait(40), steps = 8 } = {}) {
   const from = await phone.locator(`.wg-token[data-kind=${kind}]`).boundingBox(), to = await phone.locator(`.wg-rings [data-node="${node}"]`).boundingBox(); if (!from || !to) return false;
@@ -114,7 +119,7 @@ export async function dragTrap(phone, kind, node, { pause = wait(40), steps = 8 
   await phone.mouse.up(); await pause(); return true;
 }
 /** Tap a trap, then tap a ring: the other way to place one. */
-export async function tapTrap(phone, kind, node) { await phone.locator(`.wg-token[data-kind=${kind}]`).click(); await phone.locator(`.wg-rings [data-node="${node}"]`).click(); }
+export async function tapTrap(phone, kind, node) { await phone.locator(`.wg-token[data-kind=${kind}]`).click(); await phone.locator(`.wg-rings [data-node="${node}"]:enabled`).click(); }
 /** Pull one of the things under the tray: lever, pounce, snatch, dark, bug or rattle. */
 export async function pull(phone, kind) { const box = await phone.locator(`.wg-pull[data-kind=${kind}]`).boundingBox(); if (!box) return false; await phone.mouse.click(box.x + box.width / 2, box.y + box.height / 2); return true; }
 /** Hold the steering pad at (x, y), each −1…1 (y negative is forward), until `release` is called. */

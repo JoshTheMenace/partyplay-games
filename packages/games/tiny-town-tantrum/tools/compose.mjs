@@ -4,8 +4,8 @@
  * size, the glasses' view, both phones, and a caption line that changes as the game is explained. Also cuts stills.
  * Run from the platform root:
  *
- *   node packages/games/tiny-town-tantrum/tools/compose.mjs [--frames output/xr-prototypes/tiny-town-tantrum/raw.mp4.frames]
- *     [--captions output/xr-prototypes/tiny-town-tantrum/captions.json] [--out output/xr-prototypes/tiny-town-tantrum/demo.mp4]
+ *   node packages/games/tiny-town-tantrum/tools/compose.mjs [--frames "$XR_OUT/raw.mp4.frames"]
+ *     [--captions "$XR_OUT/captions.json"] [--out "$XR_OUT/demo.mp4"]
  *     [--phone-every 1] [--stills 4,14,24,33,47,70]
  *
  * Text is drawn by ffmpeg with the collection's display font (public/fonts/LilitaOne-Regular.ttf).
@@ -15,9 +15,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const DIR = 'output/xr-prototypes/tiny-town-tantrum';
-const { values: args } = parseArgs({ options: { frames: { type: 'string', default: `${DIR}/raw.mp4.frames` }, captions: { type: 'string', default: `${DIR}/captions.json` }, out: { type: 'string', default: `${DIR}/demo.mp4` }, 'phone-every': { type: 'string', default: '1' }, stills: { type: 'string', default: '' }, fps: { type: 'string', default: '30' } } });
-const fps = Number(args.fps), every = Number(args['phone-every']), work = resolve(args.frames), text = `${work}/text`, font = resolve('public/fonts/LilitaOne-Regular.ttf').replace(/:/g, '\\:');
+const DIR = process.env.XR_OUT || 'output/astra-xr/tiny-town-tantrum';
+const { values: args } = parseArgs({ options: { frames: { type: 'string', default: `${DIR}/raw.mp4.frames` }, captions: { type: 'string', default: `${DIR}/captions.json` }, out: { type: 'string', default: `${DIR}/demo.mp4` }, 'phone-every': { type: 'string', default: '1' }, stills: { type: 'string', default: '' }, fps: { type: 'string' } } });
+const every = Number(args['phone-every']), work = resolve(args.frames), text = `${work}/text`, font = resolve('public/fonts/LilitaOne-Regular.ttf').replace(/:/g, '\\:');
+const fps = Number(args.fps ?? (existsSync(`${work}/timeline.json`) ? JSON.parse(readFileSync(`${work}/timeline.json`, 'utf8')).fps : 30));
 const count = pane => existsSync(`${work}/${pane}`) ? readdirSync(`${work}/${pane}`).filter(name => name.endsWith('.jpg')).length : 0, frames = count('tv');
 if (!frames) throw new Error(`No TV frames in ${work}. Record with --keep-frames first.`);
 const captions = existsSync(args.captions) ? JSON.parse(readFileSync(args.captions, 'utf8')) : [], phones = [0, 1].filter(index => count(`phone${index}`)), audio = existsSync(`${work}/audio.wav`);
@@ -35,8 +36,8 @@ const wrap = (value, width = 54) => { const lines = ['']; for (const word of val
 const backdrop = [
   frame(TV), frame(GLASSES), ...phones.map(index => frame(PHONE[index])),
   `drawbox=x=${CAPTION[0]}:y=${CAPTION[1]}:w=${CAPTION[2]}:h=${CAPTION[3]}:color=0x141b4d:t=fill`, `drawbox=x=${CAPTION[0]}:y=${CAPTION[1]}:w=10:h=${CAPTION[3]}:color=${SUN}:t=fill`,
-  label('title', 'Tiny Town Tantrum', 24, 14, SUN, 46), label('sub', 'XR prototype  ·  one giant in the glasses, everyone else on phones', 470, 32, '0xa9b3e6', 24),
-  label('tv', 'THE TV: A NEWS HELICOPTER OVER THE GIANT, WITH THE GIANT’S OWN VIEW INSET', TV[0], TV[1] - 30, SUN), label('glasses', 'IN THE GLASSES (STAND-IN HEADSET)', GLASSES[0], GLASSES[1] - 30, SKY),
+  label('title', 'Tiny Town Tantrum', 24, 14, SUN, 46), label('sub', 'One giant in the glasses  ·  Up to 32 phone players  ·  Scripted playthrough', 470, 32, '0xa9b3e6', 24),
+  label('tv', 'TOWN LIVE    /    TV COVERAGE AND GIANT CAM', TV[0], TV[1] - 30, SUN), label('glasses', 'MIRA’S VIEW    /    STAND-IN GLASSES', GLASSES[0], GLASSES[1] - 30, SKY),
   ...phones.map(index => label(`phone${index}`, ['SAM’S PHONE', 'BO’S PHONE'][index], PHONE[index][0], PHONE[index][1] - 30, SKY)),
 ].join(',');
 // Captions: each stays until the next one, fading in over a third of a second.

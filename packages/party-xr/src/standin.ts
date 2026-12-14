@@ -31,7 +31,7 @@ const HAND_REACH = .45, LOOK_RATE = 1.6, STEP_RATE = 1.2, clamp = (n: number, lo
 export class StandInInput {
   yaw = 0; pitch = 0; position: Vec3 = [0, 1.6, 0];
   private pointer: { x: number; y: number } | null = null;
-  private select = false; private tapped = false; private was = false; private selects = 0;
+  private select = false; private tapped = false; private was = false; private selects = 0; private cancelled = false;
   private keys = new Set<string>();
   private touches = new Map<number, { x: number; y: number }>();
   private look: { id: number; x: number; y: number } | null = null;
@@ -48,11 +48,11 @@ export class StandInInput {
       const event = raw as PointerEvent; canvas.setPointerCapture?.(event.pointerId);
       // iOS hands out the orientation sensor only from a gesture.
       const ask = (globalThis.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission; if (ask) void ask.call(DeviceOrientationEvent).catch(() => {});
-      if (event.pointerType === 'mouse') { if (event.button === 0) { this.pointer = spot(event); this.select = true; } else this.look = { id: event.pointerId, x: event.clientX, y: event.clientY }; return; }
+      if (event.pointerType === 'mouse') { if (event.button === 0) { this.pointer = spot(event); this.select = this.tapped = true; } else this.look = { id: event.pointerId, x: event.clientX, y: event.clientY }; return; }
       this.touches.set(event.pointerId, spot(event));
-      if (this.touches.size === 1) { this.pointer = spot(event); settle(); this.pending = setTimeout(() => { this.pending = null; this.select = true; }, 90); }
+      if (this.touches.size === 1) { this.pointer = spot(event); settle(); this.pending = setTimeout(() => { this.pending = null; this.select = this.tapped = true; }, 90); }
       // A second finger turns the gesture into a look; the pinch that never started is dropped.
-      else { settle(); this.select = false; this.look = { id: event.pointerId, x: event.clientX, y: event.clientY }; }
+      else { settle(); this.cancelled = this.was; this.select = this.tapped = false; this.look = { id: event.pointerId, x: event.clientX, y: event.clientY }; }
     });
     scope.listen(canvas, 'pointermove', raw => {
       const event = raw as PointerEvent;
@@ -62,23 +62,29 @@ export class StandInInput {
     const lift = (raw: Event) => {
       const event = raw as PointerEvent;
       if (this.look?.id === event.pointerId) this.look = null;
+      if (event.type !== 'pointerup' && (this.select || this.touches.has(event.pointerId))) { this.tapped = false; this.cancelled = this.was; }
       if (event.pointerType === 'mouse') { if (event.button === 0 || event.type !== 'pointerup') this.select = false; return; }
       // A finger lifted before the pinch began was a quick tap.
       if (this.pending && this.touches.size === 1) { settle(); if (event.type === 'pointerup') this.tapped = true; }
       this.touches.delete(event.pointerId); if (!this.touches.size) { this.select = false; this.look = null; }
     };
-    scope.listen(canvas, 'pointerup', lift); scope.listen(canvas, 'pointercancel', lift);
+    scope.listen(canvas, 'pointerup', lift); scope.listen(canvas, 'pointercancel', lift); scope.listen(canvas, 'lostpointercapture', lift);
     scope.listen(canvas, 'pointerleave', raw => { if ((raw as PointerEvent).pointerType === 'mouse' && !this.select) this.pointer = null; });
     scope.listen(canvas, 'contextmenu', event => event.preventDefault());
     const key = (down: boolean) => (raw: Event) => {
       const event = raw as KeyboardEvent, code = event.code;
-      if (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(event.target.tagName) || event.metaKey || event.ctrlKey || event.altKey) return;
       if (!/^(Arrow(Left|Right|Up|Down)|Key[WASDRF]|Space|Enter)$/.test(code)) return;
+      if (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(event.target.tagName) || event.metaKey || event.ctrlKey || event.altKey) {
+        if (!down) { this.keys.delete(code); if (code === 'Space' || code === 'Enter') this.select = false; }
+        return;
+      }
       event.preventDefault();
-      if (code === 'Space' || code === 'Enter') { if (!event.repeat) this.select = down; } else if (down) this.keys.add(code); else this.keys.delete(code);
+      if (code === 'Space' || code === 'Enter') { if (!event.repeat) { this.select = down; if (down) this.tapped = true; } } else if (down) this.keys.add(code); else this.keys.delete(code);
     };
     scope.listen(window, 'keydown', key(true)); scope.listen(window, 'keyup', key(false));
-    scope.listen(window, 'blur', () => { this.keys.clear(); this.select = false; this.look = null; this.touches.clear(); settle(); });
+    const reset = () => { this.keys.clear(); this.cancelled = this.was; this.select = this.tapped = false; this.look = null; this.touches.clear(); settle(); };
+    scope.listen(window, 'blur', reset); scope.listen(window, 'orientationchange', reset);
+    scope.listen(document, 'visibilitychange', () => { if (document.hidden) reset(); });
     // Tilt to look on a handheld. Browsers deliver this only on https; without it, two fingers look.
     const euler = new Euler(), tilt = new Quaternion(), flat = new Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), turn = new Quaternion(), up = new Vector3(0, 0, 1);
     scope.listen(window, 'deviceorientation', raw => {
@@ -105,6 +111,7 @@ export class StandInInput {
     if (select && !this.was) this.selects = this.selects + 1 & 255;
     const reach = add(head.p, scale(d, HAND_REACH));
     const input: XrInput = { mode: 'standin', worn: document.visibilityState === 'visible', head, ray: { o: head.p, d }, rayFrom: this.pointer ? 'pointer' : 'gaze', select, pressed: select && !this.was, released: !select && this.was, selects: this.selects, selectHand: this.pointer && select ? 'right' : null, hands: this.pointer ? { right: { tip: reach, pinch: reach, pinching: select, palm: add(head.p, scale(d, HAND_REACH - .08)), open: !select } } : {} };
-    this.was = select; return input;
+    input.cancelled = input.released && this.cancelled;
+    this.cancelled = false; this.was = select; return input;
   }
 }

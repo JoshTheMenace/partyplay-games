@@ -1,36 +1,51 @@
 import { lazy, Suspense } from 'react';
 import { ToggleRow, type GameClientModule } from '../../../party-ui/src/index';
 import { XrLobbyView } from '../../../party-xr/src/react';
-import { standings } from './hud';
-import type { Action, Secret, Settings, View } from './model';
+import { isHeadsetSeat } from '../../../party-xr/src/seats';
+import { COVER, Scores } from './hud';
+import { COLLECTIONS, type Action, type Secret, type Settings, type View } from './model';
 import { Phone } from './phone';
 import './style.css';
+
 const Cabinet = lazy(() => import('./scene'));
 
 export const client: GameClientModule<unknown, Action, Settings, View, Secret | null> = {
-  // Every seat is 3D: the glasses inside the cabinet, the TV high behind the wearer, and the same view on each phone.
-  sceneSeat: () => true,
-  LobbyView: props => <XrLobbyView {...props} title="Something’s Off" prefer={props.settings.xr ?? 'vr'} phones="Phones each secretly change one thing while the lights are out."/>,
+  sceneSeat: seat => seat.viewRole === 'display' || isHeadsetSeat(seat),
+  LobbyView: props => <XrLobbyView {...props} cover={COVER} title="Something’s Off" prefer={props.settings.xr ?? 'vr'} phones="Take turns as detective. On your phone, change an exhibit in secret and set bait to throw the detective off."/>,
   SceneView: props => <Suspense fallback={null}><Cabinet {...props}/></Suspense>,
-  // The TV's overlay lives inside the scene's mirror frame, so it lines up with the canvas.
   DisplayView: () => null,
   ControllerView: Phone,
   SettingsView: ({ settings, onChange, disabled }) => <div className="so-settings">
-    <label>The hunt lasts <select value={settings.hunt ?? 45} disabled={disabled} onChange={event => onChange({ ...settings, hunt: Number(event.target.value) as Settings['hunt'] })}><option value={30}>30 seconds</option><option value={45}>45 seconds</option><option value={60}>60 seconds</option></select></label>
-    <label>Turns with the glasses <select value={settings.laps ?? 1} disabled={disabled} onChange={event => onChange({ ...settings, laps: Number(event.target.value) as Settings['laps'] })}><option value={1}>Once each</option><option value={2}>Twice each</option></select></label>
-    <label>The glasses show <select value={settings.xr ?? 'vr'} disabled={disabled} onChange={event => onChange({ ...settings, xr: event.target.value as Settings['xr'] })}><option value="vr">A curiosity shop (VR)</option><option value="ar">Your own room (AR)</option></select></label>
-    <label>This TV shows who changed what <select value={settings.tv ?? 'auto'} disabled={disabled} onChange={event => onChange({ ...settings, tv: event.target.value as Settings['tv'] })}><option value="auto">Only when the wearer cannot see it (VR)</option><option value="all">Always: the wearer promises not to peek</option><option value="safe">Never, until each reveal</option></select></label>
-    <ToggleRow label="Computer meddlers fill a small room" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
+    <label>Visit length<select value={settings.length ?? 'tour'} disabled={disabled} onChange={event => onChange({ ...settings, length: event.target.value as Settings['length'] })}>
+      <option value="single">One turn · about 2 min</option><option value="tour">Up to 4 turns · 2 solo</option><option value="long">Up to 6 turns · 3 solo</option>
+    </select></label>
+    <label>Exhibition<select value={settings.collection ?? -1} disabled={disabled} onChange={event => onChange({ ...settings, collection: Number(event.target.value) })}>
+      <option value={-1}>Mystery tour · changes each turn</option>{COLLECTIONS.map((c, i) => <option key={c.title} value={i}>{c.title}</option>)}
+    </select></label>
+    <label>The hunt lasts<select value={settings.hunt ?? 45} disabled={disabled} onChange={event => onChange({ ...settings, hunt: Number(event.target.value) as Settings['hunt'] })}>
+      <option value={30}>30 seconds</option><option value={45}>45 seconds</option><option value={60}>60 seconds</option>
+    </select></label>
+    <label>The glasses show<select value={settings.xr ?? 'vr'} disabled={disabled} onChange={event => onChange({ ...settings, xr: event.target.value as Settings['xr'] })}>
+      <option value="vr">The curiosity shop (VR)</option><option value="ar">Your own room (AR)</option>
+    </select></label>
+    <ToggleRow label="Fill with computer meddlers (always on solo)" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
   </div>,
-  InstructionsView: ({ role }) => role === 'display'
-    ? <><h2>A memory game, sabotaged.</h2><p>One of you wears the glasses and gets 20 seconds to memorise a cabinet of 27 curiosities. The lights go out and everyone else secretly changes one thing each: flip it, shrink it, repaint it, swap it. Lights on: the wearer points at what changed and pinches. A wrong guess costs time and pays the room.</p></>
-    : <><h2>Change one thing. Keep a straight face.</h2><p>Tap a thing in the cabinet, then what to do to it. Bold changes are worth 1 if they survive, subtle ones up to 3. During the hunt, rattle an innocent thing as bait. When it is your turn, put on the glasses and memorise.</p></>,
-  ResultsView: ({ outcome, publicView, playerId }) => {
-    const names = new Map(publicView.roster.map(seat => [seat.id, seat])), bots = standings(publicView).filter(row => row.bot);
-    return <div className="so-results"><p className="kp-eyebrow">Something’s Off</p><h1>{outcome.rows.length === 1 ? `${outcome.rows[0].score} points!` : outcome.winners.length === 1 ? `${names.get(outcome.winners[0])?.name ?? 'Someone'} wins!` : 'A shared win!'}</h1>
-      <ol className="so-gains">{outcome.rows.map(row => <li key={row.playerId} data-me={row.playerId === playerId} data-win={outcome.winners.includes(row.playerId)}><b style={{ background: names.get(row.playerId)?.color }}/><span>{names.get(row.playerId)?.name ?? 'Player'}</span><strong>{row.score}</strong></li>)}</ol>
-      {!!bots.length && <p className="so-hint">Computer meddlers: {bots.map(row => `${row.name} ${row.score}`).join(' · ')}</p>}</div>;
+  InstructionsView: () => <>
+    <h2>Catch the meddlers</h2>
+    <p><b>Glasses</b> · Stay in place. Study the cases for 20 seconds. Point and pinch to mark two shelves. They’ll count changed objects when the lights return.</p>
+    <p><b>Phones</b> · Pick an exhibit and a trick. A bold trick pays more if missed. In a crowd, vote together in crews. The most votes wins, first vote breaks a tie. Every voter shares the reward.</p>
+    <p><b>Lights out</b> · Listen for the tricks. On your phone, predict how many will be found for +2.</p>
+    <p><b>The hunt</b> · Point and pinch to catch a trick. Open a hand for a scan. A miss costs 4 seconds and 1 point. Catch all for 10 before penalties.</p>
+    <p><b>Rattles</b> · Bait an innocent exhibit. Earn +1 if the detective points at it or +3 total if they accuse it in 8 seconds. Dare them to catch your trick for +1 if it survives. Each turn pays up to 10.</p>
+  </>,
+  ResultsView: ({ publicView, playerId }) => <div className="so-results"><Scores view={publicView} playerId={playerId} final/></div>,
+  async prepare({ role, assetBase }) {
+    if (role === 'controller') {
+      const atlas = new Image();
+      atlas.src = assetBase + 'curios.webp';
+      await atlas.decode();
+    }
   },
-  prepare() {}, dispose() {},
+  dispose() {},
 };
 export default client;

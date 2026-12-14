@@ -11,7 +11,7 @@ const COLORS = ['#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff', '#ff9f43'
 export type Hand = { at: Vec3; open?: boolean; pinch?: boolean };
 export type Game = ReturnType<typeof game>;
 export function game(options: { phones?: number; settings?: unknown; seed?: number } = {}) {
-  const players = [{ id: SPECS, name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: options.phones ?? 2 }, (_, i) => ({ id: `p${i}`, name: `Player ${i} Longname`.slice(0, 16), color: COLORS[i] }))];
+  const players = [{ id: SPECS, name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: options.phones ?? 2 }, (_, i) => ({ id: `p${i}`, name: String(i).padStart(2, '0') + (i % 2 ? 'M' : 'W').repeat(14), color: COLORS[i % COLORS.length] }))];
   let now = 1000, lag = 40, selects = 0, was = false, head: { p: Vec3; yaw: number; pitch: number } = { p: [0, .72, .55], yaw: 0, pitch: -.9 };
   const inputs = new Map<string, Input>(players.map(player => [player.id, rules.neutralInput()]));
   const state: State = rules.create({ roomId: 'room', roundId: 'round', players, seed: options.seed ?? 7, nowMs: now }, rules.validateSettings(options.settings ?? {}));
@@ -32,6 +32,11 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
       inputs.set(SPECS, rules.parseInput({ k: 'h', t: Math.round(now - lag), p: packPose(pose) }));
     },
     off() { inputs.set(SPECS, rules.neutralInput()); },
+    pinchAt(x: number, z: number) {
+      const pose = { ...restPose(), worn: true, head: { p: head.p, q: quatFromYawPitch(head.yaw, head.pitch) }, ray: { o: head.p, d: [x - head.p[0], -head.p[1], z - head.p[2]] as Vec3 }, selects: ++selects & 255 };
+      inputs.set(SPECS, rules.parseInput({ k: 'h', t: Math.round(now - lag), p: packPose(pose) })); g.advance(STEP);
+    },
+    route(id: string) { inputs.set(id, rules.parseInput({ k: 'd', x: 0, z: 0, b: 0, route: true })); },
     stick(id: string, x: number, z: number, presses = 0) { inputs.set(id, rules.parseInput({ k: 'd', x: Math.round(x * 100), z: Math.round(z * 100), b: presses })); },
     act(id: string, action: unknown) { rules.applyAction(state, id, rules.parseAction(action), now); },
     refuses(id: string, action: unknown, why: RegExp) { assert.throws(() => g.act(id, action), why); },

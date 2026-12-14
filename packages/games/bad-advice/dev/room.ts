@@ -8,8 +8,8 @@ import { rules } from '../src/server';
 const NAMES = ['Maya', 'Leo', 'Sam', 'Priya', 'Wilhelmina-RoseX', 'Jo', 'Bartholomew Quin', 'Zed'], COLORS = ['#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff', '#ff9f43', '#f368e0', '#48dbfb'], EYE: Vec3 = [0, 1.6, 0];
 export type Room = ReturnType<typeof createRoom>;
 export function createRoom(q: URLSearchParams) {
-  const count = Number(q.get('phones') ?? 4), players = [{ id: 'specs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: NAMES[i], color: COLORS[i] }))];
-  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ pace: Number(q.get('pace') ?? 30), rounds: Number(q.get('rounds') ?? 3), xr: q.get('xr') ?? 'vr' }));
+  const count = Number(q.get('phones') ?? 4), players = [{ id: 'specs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: count > 8 ? `WWWWWWWWWWWWWW${String(i).padStart(2, '0')}` : NAMES[i], color: COLORS[i % COLORS.length] }))];
+  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ pace: Number(q.get('pace') ?? 30), rounds: Number(q.get('rounds') ?? 3), rotation: q.get('rotation') ?? 'party', xr: q.get('xr') ?? 'vr' }));
   const inputs = new Map<string, ReturnType<typeof rules.neutralInput>>(players.map(player => [player.id, rules.neutralInput()])), listeners = new Set<() => void>(), epoch = performance.now();
   let last = 0, ahead = 0, held: number | null = null, selects = 0, pinching = false;
   const serverNowMs = () => held ?? performance.now() - epoch + ahead;
@@ -20,7 +20,7 @@ export function createRoom(q: URLSearchParams) {
     /** Where the scripted wearer points (null: it looks about) and whether it is pinching. */
     script: { aim: null as Vec3 | null, pinch: false },
     thing: (option: number) => optionTargets(KINDS[state.rigs[state.round].kind], state.rigs[state.round].options.length)[option].p,
-    card: (index: number) => cardTargets(state.advisers.length)[index].p,
+    card: (index: number) => cardTargets(state.cards.length)[index].p,
     setInput(playerId: string, raw: unknown) { inputs.set(playerId, rules.parseInput(raw)); },
     release(playerId: string) { inputs.set(playerId, rules.neutralInput()); },
     act(playerId: string, raw: unknown) { try { rules.applyAction(state, playerId, rules.parseAction(raw), serverNowMs()); return { accepted: true }; } catch (error) { return { accepted: false, reason: (error as Error).message }; } },

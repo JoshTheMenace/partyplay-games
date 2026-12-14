@@ -45,23 +45,23 @@ test('which thing is right never reaches the wearer or the TV: two evenings with
   a.advance(300); b.advance(300); assert.notEqual(sent(a), sent(b)); assert.equal(a.view().result!.ok, true); assert.deepEqual(b.view().result, { ok: false, chosen: right, answer: [swap], why: 'wrong' });
 });
 
-test('the phones know their part: a helper a clue and no answer, a liar the answer, their partner and what the helpers were told', () => {
+test('the phones know their part: a helper a clue and no answer, a liar the answer, their partner and a plausible bluff', () => {
   const g = game({ phones: 7, settings: { rounds: 4 } }), wearer = g.wearer; assert.equal(g.liars.length, 2);
   for (const id of [...g.view().advisers, wearer, SPECS]) assert.equal(g.secret(id), null, 'nobody is told anything before the turn starts');
   g.start(); const [l1, l2] = g.liars, helpers = g.helpers;
   for (let round = 0; round < 4; round++) {
     g.until(() => g.state.round === round && g.state.stage === 'intro'); const rig = g.rig;
     for (const id of helpers) {
-      const secret = g.secret(id)!; assert.deepEqual(Object.keys(secret).sort(), ['clues', 'liar', 'nudge']); assert.equal(secret.liar, false);
+      const secret = g.secret(id)!; assert.deepEqual(Object.keys(secret).sort(), ['clues', 'earned', 'liar', 'nudge', 'prediction', 'stamped']); assert.equal(secret.liar, false);
       assert.equal(secret.clues.length, rig.answer.length); secret.clues.forEach((clue, step) => { assert.equal(clue.s, step); assert(clueFits(clue, rig.options, rig.answer[step])); });
     }
-    const liar = g.secret(l1)!; assert.deepEqual(liar.answer, rig.answer); assert.deepEqual(liar.partners, [l2]); assert.deepEqual(liar.clues, []); assert.deepEqual(liar.told!.map(([id]) => id), helpers); assert.deepEqual(liar.told![0][1], g.secret(helpers[0])!.clues);
+    const liar = g.secret(l1)!; assert.deepEqual(liar.answer, rig.answer); assert.deepEqual(liar.partners, [l2]); assert.deepEqual(liar.clues, []); assert.equal(liar.bluff!.length, rig.answer.length); liar.bluff!.forEach((c, i) => assert(!clueFits(c, rig.options, rig.answer[i])));
     assert.equal(g.secret(wearer), null); assert.equal(g.secret(SPECS), null); assert.equal(g.secret('stranger'), null);
     // Nothing public says which thing it is until the deed is done.
     g.toAdvice(); assert.equal(g.view().result, null); g.solve(); assert.deepEqual(g.view().result!.answer, rig.answer);
   }
   // The accusation: roles still hold (a liar knows its partner), the last answer is no longer anyone's secret.
-  g.until(() => g.state.stage === 'accuse'); assert.deepEqual(g.secret(l1), { liar: true, clues: [], nudge: -1, partners: [l2] }); assert.deepEqual(g.secret(helpers[0]), { liar: false, clues: [], nudge: -1 });
+  g.until(() => g.state.stage === 'accuse'); assert.deepEqual(g.secret(l1)!.partners, [l2]); assert.equal(g.secret(l1)!.answer, undefined); assert.deepEqual(g.secret(helpers[0])!.clues, []);
   const text = JSON.stringify(g.view()); for (const id of [l1, l2]) assert.equal(text.split(`"${id}"`).length, JSON.stringify(g.view().roster).split(`"${id}"`).length + 1, 'a liar is named in the roster and the adviser list like anyone else, and nowhere more');
   g.accuse(l2); for (const id of g.view().advisers) assert.equal(g.secret(id), null, 'once the turn is over the reveal is public');
   assert.deepEqual(g.view().reveal!.liars.sort(), [l1, l2].sort()); assert.equal(g.view().reveal!.caught, true);

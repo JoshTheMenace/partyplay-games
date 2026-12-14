@@ -1,4 +1,4 @@
-/** Sound recipes for the glasses, the TV and (for its own taps) a phone. Oscillators and filtered noise through party-xr's XrSfx: no files, no music. */
+/** Sound recipes for the glasses, the TV and (for its own taps) a phone. Oscillators and filtered noise through party-xr's XrSfx. The TV score lives in music.ts. */
 import type { SfxRecipe } from '../../../party-xr/src/sfx';
 
 export const SOUNDS: Record<string, SfxRecipe> = {
@@ -7,7 +7,16 @@ export const SOUNDS: Record<string, SfxRecipe> = {
   rise: s => { s.tone({ type: 'square', from: 90, to: 60, ms: 120, gain: .16 }); s.noise({ ms: 420, at: 60, from: 5200, to: 1800, gain: .07, filter: 'highpass' }); s.tone({ type: 'triangle', from: 220, to: 440, ms: 260, at: 120, gain: .08 }); },
   tick: s => { s.tone({ type: 'square', from: 1000, ms: 30, gain: .05 }); },
   creak: (s, { pan }) => { s.tone({ type: 'sawtooth', from: 140, to: 190, ms: 220, gain: .06, pan }); s.noise({ ms: 160, from: 900, to: 1600, gain: .04, q: 6, pan }); },
-  // The four deeds.
+  stamp: s => { s.noise({ ms: 90, from: 600, to: 110, gain: .16 }); s.tone({ type: 'triangle', from: 215, to: 98, ms: 110, gain: .1 }); s.tone({ from: 994, ms: 200, at: 90, gain: .08 }); },
+  scan: s => { for (let i = 0; i < 4; i++) s.tone({ type: 'triangle', from: 360 + 150 * i, to: 440 + i * 165, ms: 145, gain: .092, at: i * 83 }); },
+  bells: (s, { pan }) => { for (const harmonic of [1, 2.01, 2.96, 4.3]) s.tone({ from: 784 * harmonic, gain: .13 / harmonic, ms: 1150, pan }); },
+  hives: (s, { pan }) => { s.noise({ ms: 110, from: 230, to: 670, gain: .15, pan }); s.tone({ type: 'triangle', from: 162, to: 420, ms: 310, gain: .08, pan }); },
+  keys: (s, { pan }) => { for (let i = 0; i < 6; i++) s.noise({ ms: 34, from: i % 2 ? 380 : 910, q: 5, at: i * 52, gain: .13, pan }); },
+  cakes: (s, { pan }) => { s.tone({ type: 'triangle', from: 290, to: 63, ms: 195, gain: .2, pan }); s.noise({ ms: 160, from: 990, to: 220, gain: .12, pan }); },
+  swarm: s => { for (let i = 0; i < 6; i++) s.tone({ type: 'sawtooth', from: 135 + i * 8, to: 410 - i * 13, ms: 490, at: i * 120, gain: .035, pan: i % 2 ? -.65 : .65 }); },
+  spring: s => { for (let i = 0; i < 6; i++) s.tone({ type: 'triangle', from: 565 - i * 45, to: 121, ms: 150, at: i * 107, gain: .13 }); },
+  chimes: s => { for (let i = 0; i < 7; i++) s.tone({ from: 580 + i * 120, at: i * 105, ms: 520, gain: .105, pan: i % 2 ? -.5 : .5 }); },
+  // A distinct sound for each deed.
   levers: (s, { pan }) => { s.tone({ type: 'square', from: 180, to: 70, ms: 110, gain: .2, pan }); s.noise({ ms: 70, from: 1800, gain: .16, pan }); s.tone({ type: 'triangle', from: 320, ms: 60, at: 120, gain: .1, pan }); },
   ropes: (s, { pan }) => { s.noise({ ms: 50, from: 4200, gain: .2, filter: 'highpass', pan }); s.tone({ from: 900, to: 240, ms: 240, at: 40, gain: .12, pan }); s.noise({ ms: 200, at: 60, from: 600, to: 2400, gain: .08, q: 2, pan }); },
   bottles: (s, { pan }) => { for (let glug = 0; glug < 5; glug++) s.tone({ from: 260 + glug * 40, to: 420 + glug * 50, ms: 90, at: 200 + glug * 150, gain: .13, pan }); s.tone({ type: 'triangle', from: 700, ms: 50, gain: .08, pan }); },

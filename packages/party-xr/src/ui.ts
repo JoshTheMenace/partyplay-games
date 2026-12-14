@@ -150,13 +150,14 @@ export class XrUi {
   /**
    * Hover and select buttons, and place the cursor. A button is hit when the ray passes within its rectangle grown by about
    * four degrees, so a wobbly pinch still lands. Returns the hovered button and whether this frame's press was used by one;
-   * a game ignores a used press. When nothing is hovered the game places the cursor itself with `point`.
+   * a game ignores a used press. A hand aiming between buttons has a neutral ray until a game overrides it with `point`.
    */
   update(ray: XrRay, pressed: boolean, fromHand: boolean): { hover: XrButton | null; used: boolean } {
-    let best: XrButton | null = null, bestDistance = Infinity, bestOutside = Infinity, bestOff = Infinity;
+    let best: XrButton | null = null, bestDistance = Infinity, bestOutside = Infinity, bestOff = Infinity, aimable = false;
     for (const button of this.buttons) {
       if (!button.enabled || !button.mesh.visible || !button.mesh.parent) continue;
       let shown = true; button.mesh.traverseAncestors(parent => { if (!parent.visible) shown = false; }); if (!shown) continue;
+      aimable = true;
       const hit = rayOnPanel(ray, button.mesh); if (!hit) continue;
       // How far outside the button's own rectangle the ray lands (0 inside), then how far from its centre: with several
       // buttons in reach of the slack, the one actually pointed at wins, whatever order they were created in.
@@ -165,6 +166,7 @@ export class XrUi {
     }
     if (best !== this.hovered) { this.hovered?.hover(false); best?.hover(true); this.hovered = best; }
     if (best) this.point(ray, bestDistance, 'hover', fromHand);
+    else this.point(ray, aimable && fromHand ? 1.5 : null, 'idle', fromHand);
     if (best && pressed) { best.onSelect(); return { hover: best, used: true }; }
     return { hover: best, used: false };
   }

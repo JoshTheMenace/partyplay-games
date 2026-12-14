@@ -6,12 +6,12 @@ import { AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, Group, Instance
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { CORAL, CREAM, GRAPE, LIME, PI, SUN, clamp, paintTexture } from './kit';
 
-const PIECES = 80, PUFFS = 18, PARTY = [SUN, CORAL, LIME, '#3f8cff', GRAPE, CREAM];
+const PIECES = 64, PUFFS = 7, PARTY = [SUN, CORAL, LIME, '#3f8cff', GRAPE, CREAM];
 export type Fx = ReturnType<typeof buildFx>;
-export function buildFx(scope: ResourceScope, parent: Object3D) {
+export function buildFx(scope: ResourceScope, parent: Object3D, reduced: boolean, wearer: boolean) {
   const group = new Group(); parent.add(group); scope.defer(() => group.removeFromParent());
   // Confetti: one instanced mesh.
-  const confetti = new InstancedMesh(scope.own(new BoxGeometry(.045, .004, .028)), scope.own(new MeshBasicMaterial({ toneMapped: false })), PIECES), dummy = new Object3D(), tone = new Color();
+  const confetti = scope.own(new InstancedMesh(scope.own(new BoxGeometry(.045, .004, .028)), scope.own(new MeshBasicMaterial({ toneMapped: false })), PIECES)), dummy = new Object3D(), tone = new Color();
   const bits = Array.from({ length: PIECES }, () => ({ p: new Vector3(), v: new Vector3(), spin: new Vector3(), age: 9, life: 1 }));
   confetti.instanceMatrix.setUsage(DynamicDrawUsage); confetti.frustumCulled = false; confetti.visible = false; group.add(confetti);
   for (let i = 0; i < PIECES; i++) confetti.setColorAt(i, tone.set(PARTY[i % PARTY.length]));
@@ -28,26 +28,27 @@ export function buildFx(scope: ResourceScope, parent: Object3D) {
     for (const [x, len, w] of [[92, 78, 13], [128, 62, 16], [166, 88, 12], [58, 44, 9], [200, 50, 8]]) { g.beginPath(); g.roundRect(x - w / 2, 150, w, len, w / 2); g.fill(); g.beginPath(); g.arc(x, 150 + len, w * .8, 0, PI * 2); g.fill(); }
     g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,.35)'; for (const [x, y, r] of [[110, 92, 16], [150, 118, 10], [86, 120, 8]]) { g.beginPath(); g.arc(x, y, r, 0, PI * 2); g.fill(); }
   })) })));
-  visor.renderOrder = 950; visor.visible = false; visor.position.set(0, .03, -.55); visor.scale.setScalar(.62);
+  visor.renderOrder = 950; visor.visible = false; visor.position.set(.35, -.15, -1.21); visor.scale.setScalar(.62);
   let splatAge = 9, splatLife = 4, flying = 9, flight = .3, landed: (() => void) | null = null, flash = 9;
   const fx = {
     visor,
     /** A handful of paper thrown up from a point. */
-    confetti(at: Vector3) { confetti.visible = true; for (const bit of bits) { bit.p.copy(at); bit.v.set((Math.random() - .5) * 3.2, 2.2 + Math.random() * 2.6, (Math.random() - .2) * 2.4); bit.spin.set(Math.random() * 9, Math.random() * 9, Math.random() * 9); bit.age = 0; bit.life = 1.8 + Math.random() * 1.2; } },
+    confetti(at: Vector3) { if (reduced) return; confetti.visible = true; for (const bit of bits) { bit.p.copy(at); bit.v.set((Math.random() - .5) * 3.2, 2.2 + Math.random() * 2.6, (Math.random() - .2) * 2.4); bit.spin.set(Math.random() * 9, Math.random() * 9, Math.random() * 9); bit.age = 0; bit.life = 1.8 + Math.random() * 1.2; } },
     /** `count` puffs from a point: `spread` is how far they scatter, `rise` how fast they climb. */
     puff(at: Vector3, color: string, count = 1, size = .4, life = 1.2, spread = .3, rise = .5) {
-      for (let n = 0; n < count; n++) {
+      if (reduced) return;
+      for (let n = 0; n < Math.min(PUFFS, count); n++) {
         const item = puffs.reduce((oldest, next) => next.age / next.life > oldest.age / oldest.life ? next : oldest); item.age = 0; item.life = life * (.7 + Math.random() * .6); item.size = size * (.7 + Math.random() * .6); item.grow = 1.6; item.fade = .85;
         item.sprite.position.copy(at); item.v.set((Math.random() - .5) * spread * 2, rise * (.5 + Math.random()), (Math.random() - .5) * spread * 2); item.sprite.material.color.set(color); item.sprite.visible = true;
       }
     },
     /** A bright pop of light at a point. */
-    flash(at: Vector3, color: string, size = 2.4) { burst.position.copy(at); burst.material.color.set(color); burst.scale.setScalar(size); burst.visible = true; flash = 0; },
+    flash(at: Vector3, color: string, size = 2.4) { if (reduced) return; burst.position.copy(at); burst.material.color.set(color); burst.scale.setScalar(Math.min(1.2, size)); burst.visible = true; flash = 0; },
     /** Throw a blob from one point to another; `onLand` when it gets there. */
     throw(a: Vector3, b: Vector3, color: string, seconds: number, onLand: () => void) { from.copy(a); to.copy(b); blob.material.color.set(color); blob.visible = true; flying = 0; flight = seconds; landed = onLand; },
     /** Cover the visor. */
-    splat(color: string, life = 4) { visor.material.color.set(color); splatAge = 0; splatLife = life; },
-    clear() { splatAge = 9; visor.visible = false; },
+    splat(color: string, life = 4) { if (reduced) return; visor.material.color.set(color); splatAge = 0; splatLife = Math.min(1.9, life); },
+    clear() { splatAge = 9; visor.visible = blob.visible = burst.visible = confetti.visible = false; landed = null; for (const p of puffs) p.sprite.visible = false; },
     update(dt: number) {
       if (confetti.visible) {
         let alive = false;
@@ -61,9 +62,10 @@ export function buildFx(scope: ResourceScope, parent: Object3D) {
       }
       for (const item of puffs) { if (!item.sprite.visible) continue; item.age += dt; const k = item.age / item.life; if (k >= 1) { item.sprite.visible = false; continue; } item.sprite.position.addScaledVector(item.v, dt); item.v.multiplyScalar(1 - 1.2 * dt); item.sprite.scale.setScalar(item.size * (.5 + k * item.grow)); item.sprite.material.opacity = item.fade * (1 - k) ** 1.3; }
       if (burst.visible) { flash += dt; burst.material.opacity = Math.max(0, 1 - flash / .35); if (flash > .35) burst.visible = false; }
-      if (blob.visible) { flying += dt; const k = clamp(flying / flight); blob.position.lerpVectors(from, to, k); blob.position.y += Math.sin(k * PI) * .18; blob.scale.setScalar(.7 + k * .9); if (k >= 1) { blob.visible = false; landed?.(); landed = null; } }
+      if (blob.visible) { flying += dt; const k = clamp(flying / flight); blob.position.lerpVectors(from, to, k); blob.position.y += Math.sin(k * PI) * .18; // Only the third-person camera sees the last half metre of the flight.
+        blob.scale.setScalar((.7 + k * .9) * (wearer ? clamp((blob.position.distanceTo(to) - .48) * 5) : 1)); if (k >= 1) { blob.visible = false; landed?.(); landed = null; } }
       splatAge += dt; visor.visible = splatAge < splatLife;
-      if (visor.visible) { const k = splatAge / splatLife; visor.position.y = .03 - k * k * .16; visor.scale.set(.62 * (1 + Math.min(1, splatAge / .12) * .1), .62 * (1 + k * .35), 1); visor.material.opacity = clamp(splatAge / .06) * (1 - clamp((k - .55) / .45)) * .93; }
+      if (visor.visible) { const k = splatAge / splatLife; visor.position.y = -.13 - k * k * .32; visor.scale.set(.83 * (1 + Math.min(1, splatAge / .12) * .1), .83 * (1 + k * .35), 1); visor.material.opacity = clamp(splatAge / .06) * (1 - clamp((k - .55) / .45)) * .68; }
     },
   };
   return fx;

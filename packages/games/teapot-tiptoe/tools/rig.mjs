@@ -6,16 +6,12 @@
  * is: software WebGL draws one to eight frames a second here, and a real-time run of a 30 Hz game starves.
  * After the freeze nothing may wait on an animation frame, which rules out Playwright's own clicks and waits: use `tap`
  * (driver.mjs), `shot` and loops that `step`.
- * The room server paces its snapshots and its heartbeat by `performance.now()`, not by the clock it is handed: left alone it
- * sends thirty snapshots a real second of a game that is standing still, and pages that draw a frame or two a second here fall
- * behind until it drops them as too slow (seen as "Connection lost" on a phone in the middle of a take). So from the freeze
- * on, this process's `performance.now()` follows the stepped clock too: one snapshot a 1/30 s step, a heartbeat every five
- * game seconds. Playwright measures its own timeouts with it, so those run in game time as well.
+ * The room opts into stepped scheduling for snapshots and heartbeats. Browser timeouts still use real time.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, openPage, sleep } from '../../../party-xr/tools/room.mjs';
+import { freezeRoom, launch, openPage, sleep } from '../../../party-xr/tools/room.mjs';
 
 // Pages log their sound effects (for the demo's soundtrack) and every socket that closes under them (a run must say if a seat
 // dropped and rejoined), and their animation frames belong to the rig: one batch a step. A page can be taken off the network
@@ -36,9 +32,8 @@ export async function openRig({ build: run, port, saveRoot, publicOrigin }) {
   const buildRoot = resolve('output/builds', run), build = JSON.parse(readFileSync(resolve(buildRoot, 'build.json'), 'utf8'));
   process.env.PARTY_QA = build.qa ? '1' : '0';
   const { createPartyApp } = await import(pathToFileURL(resolve('apps/party-server/src/app.ts')).href);
-  let frozen = false, now = 0, since = 0, origin = 0; const real = performance.now.bind(performance);
-  performance.now = () => frozen ? since + now - origin : real();
-  const app = createPartyApp({ port: Number(port), assetRoot: resolve(buildRoot, 'client'), saveRoot, publicOrigin, qa: !!build.qa, now: () => frozen ? now : Date.now() });
+  let frozen = false, now = 0;
+  const app = createPartyApp({ port: Number(port), assetRoot: resolve(buildRoot, 'client'), saveRoot, publicOrigin, qa: true, qaSeed: Number(process.env.TEAPOT_SEED ?? 20260910), stepped: true, now: () => frozen ? now : Date.now() });
   await new Promise((done, fail) => { app.server.once('error', fail); app.server.listen(Number(port), '127.0.0.1', done); });
   const browser = await launch(), pages = [], sessions = new Map();
   const rig = {
@@ -48,7 +43,7 @@ export async function openRig({ build: run, port, saveRoot, publicOrigin }) {
     async open(width, height, mobile = false) { const page = await openPage(browser, { viewport: { width, height }, mobile, init: INIT, quality: 'balanced' }); await page.clock.install(frozen ? { time: now - 60000 } : undefined); if (frozen) await page.clock.pauseAt(now); pages.push(page); return page; },
     async cdp(page) { if (!sessions.has(page)) sessions.set(page, await page.context().newCDPSession(page)); return sessions.get(page); },
     /** Every clock stops at the same instant, a moment from now (a longer moment if a busy machine let a page run past it: a clock cannot be paused in its past). */
-    async freeze() { await Promise.all(pages.map(page => page.evaluate(() => { window.__partyDemoFrozen = true; }))); for (let lead = 400; ; lead *= 3) { const instant = Date.now() + lead; try { await Promise.all(pages.map(page => page.clock.pauseAt(instant))); since = real(); now = origin = instant; frozen = true; return; } catch (error) { if (lead > 30000) throw error; } } },
+    freeze() { return freezeRoom(pages, instant => { now = instant; frozen = true; }); },
     /** Move every clock on by `ms`: the server ticks, every page runs its timers, and the pages in `draw` run their animation frames. Resolves to when each page drew (0 for one that did not). */
     async step(ms, draw = pages) { now += ms; await sleep(28); const drew = new Map(); await Promise.all(pages.filter(page => !page.isClosed()).map(async page => { await page.clock.runFor(ms); drew.set(page, draw.includes(page) && await page.evaluate(() => window.__partyDemoFrame()) ? Date.now() : 0); })); return drew; },
     /** A still of a page as it stands now (drawn afresh when the clocks are frozen), with no waiting on the page. */

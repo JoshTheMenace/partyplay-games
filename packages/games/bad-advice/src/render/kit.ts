@@ -35,12 +35,21 @@ export function strip(inner: number, outer: number, from: number, to: number, se
 export function merge(parts: readonly Part[]): BufferGeometry {
   const list = parts.map(([geometry, paint]) => {
     const plain = geometry.index ? geometry.toNonIndexed() : geometry, count = plain.attributes.position.count, colors = new Float32Array(count * 3); C.set(paint);
-    for (let i = 0; i < count; i++) { colors[i * 3] = C.r; colors[i * 3 + 1] = C.g; colors[i * 3 + 2] = C.b; }
+    // Paint a cool rim and a narrow softbox highlight onto the brass. No additional light or shader.
+    const n = plain.attributes.normal, metal = paint === BRASS || paint === STEEL || paint === DARK_BRASS;
+    for (let i = 0; i < count; i++) {
+      const x = n.getX(i), y = n.getY(i), z = n.getZ(i), edge = Math.max(0, -x * .88 + y * .32 - z * .33);
+      const shine = metal ? .62 * Math.max(0, x * .49 + y * .22 + z * .84) ** 14 + .3 * edge ** 12 : 0;
+      const k = metal ? .82 + .25 * y - .2 * Math.max(0, -x * .52 + z * .85) ** 8 : .91 + .2 * y;
+      colors[i * 3] = C.r * k + shine + edge * .018;
+      colors[i * 3 + 1] = C.g * k + shine * .8 + edge * .07;
+      colors[i * 3 + 2] = C.b * k + shine * .46 + edge * .1;
+    }
     plain.setAttribute('color', new BufferAttribute(colors, 3)); plain.deleteAttribute('uv'); if (plain !== geometry) geometry.dispose(); return plain;
   });
   const merged = mergeGeometries(list)!; for (const geometry of list) geometry.dispose(); return merged;
 }
-export const BRASS = '#e0a63c', DARK_BRASS = '#a8741f', IRON = '#3d4257', STEEL = '#aeb9cc', WOOD = '#9a6238', DARK_WOOD = '#6b4226', INK = '#1a1730', CREAM = '#fff6e5', LEAF = '#58b848', DARK_LEAF = '#3a8a36', CUSTARD = '#ffd95a', SOOT = '#2a2433', LIME = '#78d955', CORAL = '#ff5748', SUN = '#ffd24a', GRAPE = '#b58aff';
+export const BRASS = '#ffb547', DARK_BRASS = '#b26b29', IRON = '#20314a', STEEL = '#a3d8e6', WOOD = '#96533c', DARK_WOOD = '#5c3541', INK = '#1a1730', CREAM = '#fff6e5', LEAF = '#58b848', DARK_LEAF = '#3a8a36', CUSTARD = '#ffd95a', SOOT = '#2a2433', LIME = '#78d955', CORAL = '#ff5748', SUN = '#ffd24a', GRAPE = '#b58aff';
 export const shade = (hex: string, k: number) => `#${C.set(hex).multiplyScalar(k).getHexString()}`, tint = (hex: string, k: number) => `#${C.set(hex).lerp(new Color('#ffffff'), k).getHexString()}`;
 
 /** The three badges, as flat outlines about `r` across, facing +Z. */
@@ -55,6 +64,14 @@ export const badge = (paint: string, index: number, r: number, ink = INK): Part[
 export function paintTexture(width: number, height: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): CanvasTexture {
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; draw(canvas.getContext('2d')!, width, height);
   const texture = new CanvasTexture(canvas); texture.colorSpace = SRGBColorSpace; texture.anisotropy = 4; return texture;
+}
+/** A soft contact patch for a standing object. A 64px texture, no shadow pass. */
+export function contactPatch() {
+  return paintTexture(64, 64, g => {
+    const shadow = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    shadow.addColorStop(0, 'rgba(7,4,20,.8)'); shadow.addColorStop(.52, 'rgba(7,4,20,.59)'); shadow.addColorStop(1, 'rgba(7,4,20,0)');
+    g.fillStyle = shadow; g.fillRect(0, 0, 64, 64);
+  });
 }
 export const FONT = '"Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif';
 /** Draw a badge on a 2D canvas (the phone's chips and the cards use the DOM; this is for textures). */

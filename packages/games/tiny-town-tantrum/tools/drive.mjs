@@ -19,7 +19,7 @@ export const sleep = ms => new Promise(done => setTimeout(done, ms));
 export const frames = page => ms => page.evaluate(wanted => new Promise(done => { const end = performance.now() + wanted, tick = () => performance.now() >= end ? done() : requestAnimationFrame(tick); requestAnimationFrame(tick); }), ms);
 export const giant = (page, method, ...args) => page.evaluate(([name, values]) => window.__tttGiant?.[name](...values), [method, args]);
 const standIn = (page, method, ...args) => page.evaluate(([name, values]) => window.__partyXrStandIn?.[name](...values), [method, args]);
-/** Aim at one of the wearer's in-world buttons (`start`, `move`, `higher`, `lower`) and pinch it. */
+/** Aim at one of the wearer's in-world buttons (`start`, `move`, `higher`, `lower`, `again`) and pinch it. */
 export async function pinch(page, name, wait = frames(page), tries = 60) {
   for (let attempt = 0; attempt < tries; attempt++) {
     const at = await page.evaluate(key => window.__tttGiant?.targets[key] ?? null, name);
@@ -33,19 +33,35 @@ export const tvState = page => page.evaluate(() => { const hud = document.queryS
 
 /** One phone, steered through its own stick. Call `step()` several times a second while a turn is live. */
 export class PhoneDriver {
-  constructor(page, seed = 1) { this.page = page; this.seed = seed >>> 0 || 1; this.mind = newMind(this.random); this.down = false; this.presses = 0; this.lastPress = 0; this.log = { seen: 0, moved: 0, pickups: 0, boosts: 0, wriggles: 0, states: new Set() }; }
+  constructor(page, seed = 1) { this.page = page; this.seed = seed >>> 0 || 1; this.mind = newMind(this.random); this.down = false; this.lastPress = 0; this.log = { seen: 0, moved: 0, stickSamples: 0, stickMm: 0, pickups: 0, boosts: 0, wriggles: 0, states: new Set() }; }
+  stats() { return { ...this.log, states: [...this.log.states] }; }
   random = () => { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; };
   async release() { if (this.down) { this.down = false; await this.page.mouse.up().catch(() => {}); } }
   /** `fearless` ignores the hands; `freeze` lets go of the stick (a driver who stops to look up); `wriggle: false` goes limp when caught. `nowMs` is any steady clock. */
   async step(nowMs, { fearless = false, freeze = false, wriggle = true } = {}) {
-    const seen = await this.page.evaluate(() => { const hook = window.__tttPhone, pad = document.querySelector('.ttt-controls .kp-steer-pad'); if (!hook || !pad || pad.disabled) return null; const box = pad.getBoundingClientRect(), button = document.querySelector('.ttt-boost')?.getBoundingClientRect(); return { id: hook.id, yaw: hook.yaw, view: hook.view, pad: { x: box.x + box.width / 2, y: box.y + box.height / 2, r: (Math.min(box.width, box.height) - 56) / 2 }, button: button ? { x: button.x + button.width / 2, y: button.y + button.height / 2 } : null }; }).catch(() => null);
+    const seen = await this.page.evaluate(() => {
+      const hook = window.__tttPhone, pad = document.querySelector('.ttt-controls .kp-steer-pad');
+      if (!hook || !pad || pad.disabled) return null;
+      const box = pad.getBoundingClientRect(), knob = pad.querySelector('.kp-steer-knob')?.getBoundingClientRect();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2, button = document.querySelector('.ttt-boost')?.getBoundingClientRect();
+      return { id: hook.id, yaw: hook.yaw, view: hook.view, pad: { x, y, r: (Math.min(box.width, box.height) - 56) / 2 },
+        steering: !!knob && Math.hypot(knob.x + knob.width / 2 - x, knob.y + knob.height / 2 - y) > 2,
+        button: button ? { x: button.x + button.width / 2, y: button.y + button.height / 2 } : null };
+    });
     if (!seen || seen.view.phase !== 'live') { await this.release(); return null; }
     const { view, yaw, pad } = seen, me = view.drivers.indexOf(seen.id), wire = view.cars[me]; if (!wire) { await this.release(); return null; }
     const car = { x: wire[0] / 1000, z: wire[1] / 1000, state: wire[4], cargo: !!(wire[5] & 1) }, pose = view.pose && !fearless ? unpackPose(view.pose) : null;
-    if (this.was && Math.hypot(car.x - this.was.x, car.z - this.was.z) > .002) this.log.moved++; if (car.cargo && !this.was?.cargo) this.log.pickups++; this.was = car; this.log.seen++; this.log.states.add(car.state);
+    const mm = this.was && this.turn === view.turn ? Math.round(Math.hypot(car.x - this.was.x, car.z - this.was.z) * 1000) : 0;
+    if (mm > 2) this.log.moved++;
+    // A thrown, jostled or respawning car can move with no driver input. Require the phone's knob to deflect.
+    if (this.down && seen.steering && this.was?.state === DRIVE && car.state === DRIVE) {
+      this.log.stickSamples++; this.log.stickMm += mm;
+    }
+    if (car.cargo && !this.was?.cargo) this.log.pickups++;
+    this.was = car; this.turn = view.turn; this.log.seen++; this.log.states.add(car.state);
     const want = driveBot(this.mind, car, { flat: view.flat, stock: view.stock.map(full => full ? 0 : 1), palms: [pose?.palms?.left ?? null, pose?.palms?.right ?? null], others: [] }, nowMs, this.random);
     // Held in the giant's fingers: mash the button. Stared at, or when the brain says so: boost.
-    if (car.state === HELD ? wriggle && nowMs - this.lastPress > 160 : (want.boost || wire[5] & 8) && !freeze && nowMs - this.lastPress > 600) {
+    if (car.state === HELD ? wriggle && nowMs - this.lastPress > 160 : car.state === DRIVE && !wire[6] && (want.boost || wire[5] & 8) && !freeze && nowMs - this.lastPress > 600) {
       // A thumb on the button: a touch, with the other thumb lifted off the stick for a moment (a key press would leave a keyboard focus ring on the page).
       this.lastPress = nowMs; this.log[car.state === HELD ? 'wriggles' : 'boosts']++; await this.release();
       if (seen.button) await this.page.touchscreen.tap(seen.button.x, seen.button.y).catch(() => this.page.keyboard.press('Space').catch(() => {})); else await this.page.keyboard.press('Space').catch(() => {});

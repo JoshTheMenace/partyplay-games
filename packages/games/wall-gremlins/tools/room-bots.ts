@@ -23,7 +23,7 @@ export function gremlins({ sent, busy = () => true }: Crowd = {}) {
       let mind = minds.get(bot); if (!mind || mind.turn !== view.turn.id) minds.set(bot, mind = { turn: view.turn.id, at: elapsed + 1500 + bot.index % 7 * 400, seed: bot.index * 7919 + view.turn.id * 104729 + 1 });
       if (elapsed < mind.at) return;
       const random = () => { mind!.seed = Math.imul(mind!.seed, 1664525) + 1013904223 >>> 0; return mind!.seed / 4294967296; }, send = (action: Action) => void bot.act(action).then(result => sent?.(bot, action, result));
-      if (me.paw !== bot.playerId) { mind.at = elapsed + 450 + random() * 500; send(random() < .04 ? { k: 'play', turn: view.turn.id, kind: 'rattle' } : { k: 'wind', turn: view.turn.id }); return; }
+      if (me.paw !== bot.playerId) { mind.at = elapsed + 450 + random() * 500; send(random() < .04 && now >= Math.max(me.rattleReadyAt, me.arriveAt, me.dazedUntil) ? { k: 'play', turn: view.turn.id, kind: 'rattle' } : { k: 'wind', turn: view.turn.id }); return; }
       mind.at = elapsed + 2500 + random() * 3000;
       if (now < me.dazedUntil || now < me.arriveAt) return;
       const house = houseOf(view.turn.house), energy = me.energy / 10;

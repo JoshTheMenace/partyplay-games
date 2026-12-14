@@ -2,15 +2,15 @@
 
 One person wears XR glasses and draws a secret word in mid-air with a pinch. Everyone else races to type what it is on their phone. The TV shows the drawing grow, and replays the evening's best at the end. Design and module map: [DESIGN.md](DESIGN.md). Shared XR pieces (seats, turns, the stand-in headset, the mirror, in-world UI): [party-xr](../../party-xr/README.md).
 
-Status (2026-12-07): finished and catalogued as **ready**. It has **never run on real glasses or real phones**: there is no XR hardware and no GPU on the development machine. Everything below was checked with a stand-in headset, emulated phones and software rendering. Read [First run on real glasses](#first-run-on-real-glasses) before the first try.
+See the [current XR QA report](../../../../output/astra-xr/QA.md) and [Thin Air demo](../../../../output/astra-xr/thin-air/demo.mp4) in the platform checkout for this revision. The December 7 measurements, captures and videos below describe an earlier build. Physical glasses and phone testing remain open. Read [First run on real glasses](#first-run-on-real-glasses) before the first try.
 
 ## How a turn plays
 
 1. The TV names who wears the glasses. That person puts them on and pinches **I am Mira**, so the last wearer never sees the next cards.
-2. First time in the glasses there is a lesson by doing: draw a line, look down and pinch a colour, pinch Undo, pinch Done. The TV ticks the steps off, so the room learns them too.
+2. The first time you wear the glasses, draw a practice line, look down and pinch a colour, then pinch **Undo** and **Done** as they appear. The TV ticks off each step.
 3. Cards come one at a time in the middle of the view: medium, tricky, fiendish, and sometimes one the room wrote. **Show me another card** flips; pinching the card starts the clock.
 4. Pinch and hold to draw; let go to stop. The word and the clock sit in one strip above the drawing. A glance down finds the palette at the waist: six colours, Undo, Clear, Done.
-5. Phones type guesses, as many as they like. Wrong guesses go up on the TV. A near miss is told "so close". A right guess scores 100–500 by time left, plus 100 for the first. The room is given the pack after 30% of the turn and letters at 50% and 75%.
+5. Drag the sketch on a phone to look around a line. Tap Front to return to the original angle. Guess as often as you like. Wrong guesses go up on the TV. A near miss is told "so close". A right guess scores 100–500 by time left, plus 100 for the first. The room is given the pack after 30% of the turn and letters at 50% and 75%.
 6. The turn ends on the clock (45, 70 or 90 seconds), when everybody has it, or ten seconds after **Done**. At the reveal the artist scores the room's average, weighted by how hard the card was, and every phone votes for the wrong guess that made it laugh.
 7. After the last drawing: the gallery (the best drawings drawn again, line by line), the awards, the final scores, and **Play again**.
 
@@ -50,20 +50,22 @@ npx vite --config packages/games/thin-air/dev/vite.config.mjs --host 127.0.0.1 -
 | Drawing time | 70, 45 or 90 seconds |
 | Length | Everyone draws once (12 at most) · Quick: up to 6 drawings · Everyone draws twice (24 at most) |
 | Cards | Medium, tricky, fiendish · Easy, medium, tricky |
-| Pack | Everything, or one of twenty themed packs |
+| Pack | Everything, or one of 22 themed packs |
 | Twists | Now and then · Every turn · None (one line, vanishing ink, invisible ink, rush job) |
-| The hat | On: phones write words for each other between turns |
+| The hat | On. Two phones can write for each other if a third person or computer player can guess. |
 | Two teams | Off (needs four or more phones) |
 | A short lesson for first-time wearers | On |
-| Computer guessers fill a small room | On (they top the room up to three guessers) |
+| Computer guessers fill a small room | On. They top the room up to three guessers. Switching them off requires two phones. |
 
-On a phone, between turns: write for the hat, "leave me out of wearing the glasses", pass your turn, and (after 40 seconds without a start) pass somebody else's.
+Between turns you can write a word for the hat, opt out of wearing the glasses, pass your turn or pass someone else's after 40 seconds without a start. Your phone keeps a half-written word when the drawing starts. A word already dealt stays on the card until the artist chooses or passes.
+
+The final scores also have the **Leave me out of wearing the glasses** switch. If everyone sits out, one person must turn that switch off before **Play again** can reset the scores and gallery.
 
 ## Roster
 
-**64 seats: the glasses and up to 63 phones**, the platform's ceiling. Everybody but the artist guesses at the same time, so a bigger room is not a longer wait; the rules have no per-room-size cases beyond topping a small room up with computer guessers. What is limited is how many people get to wear the glasses in one evening (6, 12 or 24 drawings by the Length setting); the wearing order carries over Play again, so a big room gets round everybody over several evenings, and Teams gives every side a wearer every other turn. Solo is the glasses alone with three computer guessers.
+**64 seats: the glasses and up to 63 phones**, the platform's ceiling. Everyone guesses at the same time except the artist and anyone who wrote the word. What is limited is how many people get to wear the glasses in one evening (6, 12 or 24 drawings by the Length setting); the wearing order carries over Play again, so a big room gets round everybody over several evenings, and Teams gives every side a wearer every other turn. Solo is the glasses alone with three computer guessers.
 
-What a full room was measured to cost is under [Measured](#measured).
+The [historical measurements](#historical-measurements) include a full room.
 
 ## First run on real glasses
 
@@ -76,7 +78,7 @@ Nothing here has met a real hand or a real display. Every number that depends on
 
 Values are kept on the glasses' device and relayed through the room, so they survive rounds and reloads. **Back to the starting values** (on a phone or the glasses' page) undoes everything.
 
-The stand-in headset's window is 70° tall, far wider than a pair of glasses. What looks small in the middle of the demo video's glasses view will fill much more of a real display, and whatever sits near the stand-in's edges will be outside it: that is why card size comes first.
+The stand-in headset's window is 56° tall. Real displays vary, so check the size and position of the cards on the glasses first.
 
 Do this once, in order. Each line names what to look for and which control to turn.
 
@@ -113,9 +115,9 @@ Also watch for, with no control to turn (tell the developer):
 - **The same sound twice.** The TV and the glasses both play the pen and the chimes; whether that is pleasant in a room is unknown.
 - **Phones**: native keyboards, autocorrect, and a phone that sleeps mid-guess, on real devices.
 
-## Measured
+## Historical measurements
 
-Measured on the development machine (2026-12-07), not chosen. Software rendering says nothing about frame rate on glasses; draw calls and triangles are what carries over.
+These measurements describe the 2026-12-07 build. The development machine used software rendering. Frame rate on physical glasses remains unmeasured.
 
 ### Fairness
 
@@ -136,7 +138,11 @@ Measured on the development machine (2026-12-07), not chosen. Software rendering
 
 ### Words
 
-1,594 cards: 219 easy, 395 medium, 422 tricky, 558 fiendish. 860 are phrases; twenty packs. The default deck (no easy cards) is 1,375 cards, a card is not dealt to the same room twice until its deck runs out, and an evening of twelve drawings deals 36 at most.
+The 22 packs contain 1,763 cards, including 998 phrases. There are 249 easy, 439 medium, 467 tricky and 608 fiendish cards. The default deck has 1,514 cards, a card is not dealt to the same room twice until its deck runs out, and an evening of twelve drawings deals 36 at most.
+
+### Your sketchbook
+
+In the gallery or on the results screen, pick a drawing with the arrows and scrub Replay to see how the artist built it. Turn the sketch and tap **Save art** to download a 1440 × 1080 PNG on this device. The card includes the revealed word and artist’s display name. The game never uploads the file.
 
 ### Sound
 
@@ -172,9 +178,9 @@ From the 63-phone run (two phone pages, 61 socket phones, the TV at 1920×1080, 
 
 A scripted hand finishes the four steps (draw, colour, undo, done) in 9.7 seconds of game time; at the demo's unhurried pace it takes about 12. A person's first time is unmeasured.
 
-## What was tested, and what was not
+## Historical checks and limitations
 
-Everything here ran on the development machine on 2026-12-07 against an isolated build of this source (`npm run build:isolated`): headless Chromium, software WebGL, a stand-in headset driven by script, emulated phones and socket phones. **No real glasses, no real phone, no real hand, no person.**
+The 2026-12-07 checks used an isolated build, headless Chromium, software WebGL, a scripted stand-in headset, emulated phones and socket phones. See the [current XR QA report](../../../../output/astra-xr/QA.md) for later checks.
 
 **In a real room** (`tools/qa-room.mjs`: the real room server and sockets on a stepped clock; reports and screenshots in `output/xr-prototypes/thin-air/qa-<mode>/`):
 
@@ -214,21 +220,21 @@ node --import tsx --test tests/thin-air-room.test.ts                   # a turn 
 node --import tsx packages/games/thin-air/tools/balance.ts             # scripted evenings on the real rules; prints the fairness numbers
 PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node packages/games/thin-air/tools/sound-check.mjs
 npm run build:isolated -- <run>
-THIN_AIR_QA=solo|room|max PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node --import tsx packages/party-xr/tools/record-demo.mjs \
-  --build <run> --scenario packages/games/thin-air/tools/qa-room.mjs --port 4402 --fps 10 --max-seconds 20 --out output/xr-prototypes/thin-air/qa-<mode>/clip.mp4
+THIN_AIR_QA=solo XR_OUT=output/astra-xr/thin-air/qa-solo PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node --import tsx packages/party-xr/tools/record-demo.mjs \
+  --build <run> --scenario packages/games/thin-air/tools/qa-room.mjs --port 4402 --fps 10 --max-seconds 20 --out output/astra-xr/thin-air/qa-solo/clip.mp4
 ```
 
-- `tools/qa-room.mjs`: real-room QA on a stepped clock (see its header for what each mode does). Screenshots and `report.json` go to `output/xr-prototypes/thin-air/qa-<mode>/`.
+- `tools/qa-room.mjs` uses a room on a stepped clock. Choose `solo`, `room` or `max` for `THIN_AIR_QA` and use a separate `XR_OUT` and clip path for each run. Screenshots and `report.json` go to `XR_OUT`.
 - `tools/room-bots.ts`: Thin Air's phone side for the platform's socket bots.
 - `tools/drive.mjs`, `tools/shapes.mjs`: drive a stand-in headset page (pinch a control, take the lesson, pick a card, draw with depth); scripted drawings.
-- `tools/demo.mjs`, `tools/compose.mjs`: the demo video (commands in their headers).
+- Set `XR_OUT=output/astra-xr/thin-air` for both `tools/demo.mjs` and `tools/compose.mjs`. Write the recording to `output/astra-xr/thin-air/raw.mp4` with `--keep-frames` before composing the demo.
 - `tools/cover.mjs`: renders the catalogue cover from `tools/cover.html`.
 
 Scripts read `window.__thinAirTargets()` on the headset page (where each in-world control is on the stand-in's view, and what that seat has been told) and `window.__thinAirView()` (the public view a screen is showing). The first exists only on the headset seat's page.
 
-## Evidence
+## Historical captures and videos
 
-Under `output/xr-prototypes/thin-air/` in the platform checkout:
+The files under `output/xr-prototypes/thin-air/` document earlier builds. The [current demo](../../../../output/astra-xr/thin-air/demo.mp4) and [QA report](../../../../output/astra-xr/QA.md) live under `output/astra-xr/`.
 
 - `demo.mp4`: the demo (100 seconds, 1920×1080, 30 frames a second, with sound). Every frame shows the TV, the glasses' own view and two phones, with a caption. One tricky card, “parachute”: the lesson, the cards, a word written for the hat, the drawing and the guesses, the last call and the reveal, then the gallery, the awards and the final scores. Recorded in a real room on a stepped clock with `tools/demo.mjs` and composed with `tools/compose.mjs`. Two people pass the glasses on off camera so that the artist is the one whose phone is away, which is why the drawing is numbered 3 of 3. `captions.json` is what the composer read; `raw.mp4` is the recorder's own uncaptioned cut. The 641 MB of recorded frames were deleted: composing again means recording again.
 - `shots/`: eight stills from it (lobby, lesson, card, drawing, guesses, reveal, gallery, scores).

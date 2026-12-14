@@ -1,4 +1,4 @@
-/** Sound recipes for the glasses, the TV and (for what happens to your own vehicle) a phone. Oscillators and filtered noise through party-xr's XrSfx: no files, no music. */
+/** Sound recipes for the glasses, the TV and (for what happens to your own vehicle) a phone. Oscillators and filtered noise through party-xr's XrSfx. The TV score lives in music.ts. */
 import type { SfxRecipe } from '../../../party-xr/src/sfx';
 
 export const SOUNDS: Record<string, SfxRecipe> = {
@@ -14,6 +14,14 @@ export const SOUNDS: Record<string, SfxRecipe> = {
   land: (s, { pan }) => { s.tone({ from: 190, to: 70, ms: 130, gain: .14, pan }); s.noise({ ms: 90, from: 500, gain: .06, filter: 'lowpass', pan }); },
   back: (s, { pan }) => { s.tone({ type: 'triangle', from: 440, to: 880, ms: 130, gain: .09, pan }); },
   pickup: (s, { pan }) => { s.tone({ from: 880, ms: 90, gain: .1, pan }); s.tone({ from: 1320, ms: 150, at: 80, gain: .1, pan }); },
+  star: (s, { pan }) => { for (const [i, from] of [784, 988, 1175, 1568].entries()) s.tone({ from, ms: 180, at: 51 * i, pan, gain: .09 }); },
+  double: (s, { pan }) => { for (const [i, from] of [523, 784, 1047, 1319, 1568].entries()) s.tone({ type: 'triangle', from, ms: 220, at: i * 57, pan, gain: .12 }); },
+  shield: (s, { pan }) => { s.tone({ from: 390, to: 680, ms: 115, pan, gain: .08 }); s.tone({ from: 580, to: 1010, at: 86, ms: 145, pan, gain: .07 }); },
+  block: (s, { pan }) => { s.tone({ type: 'triangle', from: 1080, to: 230, ms: 135, pan, gain: .16 }); s.tone({ from: 470, to: 1320, at: 60, ms: 185, pan, gain: .1 }); },
+  boost: (s, { pan }) => { s.noise({ ms: 280, from: 300, to: 3200, pan, gain: .1, q: 2 }); s.tone({ type: 'triangle', from: 123, to: 370, ms: 290, pan, gain: .06 }); },
+  warp: (s, { pan }) => { for (const [i, from] of [230, 460, 690].entries()) s.tone({ type: 'triangle', from, to: from * 4, ms: 320, at: i * 43, pan, gain: .09 }); },
+  warning: (s, { pan }) => { for (const at of [0, 130]) s.tone({ from: 490, to: 420, at, ms: 100, pan, gain: .08 }); },
+  mega: (s, { pan }) => { s.tone({ type: 'triangle', from: 240, to: 46, ms: 550, pan, gain: .42 }); s.noise({ from: 1450, to: 240, ms: 530, pan, gain: .25 }); s.tone({ from: 104, to: 42, ms: 590, at: 110, pan, gain: .21 }); },
   deliver: (s, { pan }) => { for (const [index, note] of [523, 784, 1047].entries()) s.tone({ type: 'triangle', from: note, ms: 190, at: index * 70, gain: .13, pan }); },
   zap: s => { s.tone({ type: 'sawtooth', from: 1800, to: 160, ms: 520, gain: .14 }); s.noise({ ms: 600, from: 3000, to: 8000, gain: .08, filter: 'highpass' }); for (let ha = 0; ha < 5; ha++) s.tone({ type: 'triangle', from: 520 + (ha % 2) * 130, to: 380, ms: 130, at: 520 + ha * 150, gain: .12 }); },
   flat: (s, { pan }) => { s.tone({ type: 'triangle', from: 380, to: 70, ms: 260, gain: .14, pan }); s.noise({ ms: 200, from: 1600, to: 300, gain: .1, pan }); },

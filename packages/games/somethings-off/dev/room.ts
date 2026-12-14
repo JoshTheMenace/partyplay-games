@@ -2,19 +2,20 @@
  * Pages in iframes share their parent's room (`shared=1`). With no headset page, a scripted head looks slowly along the
  * cabinet, through the same packed pose a headset sends. */
 import { forward, packPose, quatFromYawPitch, restPose } from '../../../party-xr/src/pose';
+import { MAX_PHONES } from '../src/manifest';
 import { rules } from '../src/server';
 
 const NAMES = ['Maya', 'Leo', 'Sam', 'Priya', 'Wilhelmina-RoseX', 'Jo', 'Bartholomew Quin', 'Zed'], COLORS = ['#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff', '#ff9f43', '#f368e0', '#48dbfb'];
 export type Room = ReturnType<typeof createRoom>;
 export function createRoom(q: URLSearchParams) {
-  const count = Number(q.get('phones') ?? 2), players = [{ id: 'specs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: NAMES[i], color: COLORS[i] }))];
-  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ hunt: Number(q.get('hunt') ?? 45), bots: q.get('bots') ?? 'auto', tv: q.get('tv') ?? 'auto', xr: q.get('xr') ?? 'vr' }));
+  const count = Math.min(MAX_PHONES, Number(q.get('phones') ?? 2)), players = [{ id: 'specs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: NAMES[i] ?? 'WWWWWWWWWWWWWW' + String(i).padStart(2, '0'), color: COLORS[i % COLORS.length] }))];
+  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ hunt: Number(q.get('hunt') ?? 45), bots: q.get('bots') ?? 'auto', length: q.get('length') ?? 'tour', collection: Number(q.get('collection') ?? -1), xr: q.get('xr') ?? 'vr' }));
   const inputs = new Map<string, ReturnType<typeof rules.neutralInput>>(players.map(player => [player.id, rules.neutralInput()])), listeners = new Set<() => void>(), epoch = performance.now();
   let last = 0, ahead = 0, held: number | null = null;
   const serverNowMs = () => held ?? performance.now() - epoch + ahead;
   const room = {
     rules, state, players, inputs, listeners, serverNowMs,
-    /** The glasses have no page: a scripted head wears them. `mode` is what it claims to be (vr lets the TV in on the secrets). */
+    /** The glasses have no page: a scripted head wears them. `mode` is what it claims to be. */
     scripted: false, mode: (q.get('mode') ?? 'standin') as 'vr' | 'ar' | 'standin', autoStart: q.get('auto') !== '0',
     setInput(playerId: string, raw: unknown) { inputs.set(playerId, rules.parseInput(raw)); },
     release(playerId: string) { inputs.set(playerId, rules.neutralInput()); },

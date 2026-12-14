@@ -8,7 +8,7 @@ import { ArcadeButton } from '../../../party-ui/src/index';
 import { DEFAULT_TUNING, TUNABLES, cleanTuning, formatTuning, onTuning, resetTuning, setTuning, tuning, type Tuning, type TuningKey } from './tuning';
 
 export function TuningPanel({ values, onChange }: { values?: Partial<Tuning>; onChange?(change: Partial<Tuning>): void }) {
-  const local = useSyncExternalStore(onTuning, tuning), [draft, setDraft] = useState<Partial<Tuning>>({}), waiting = useRef<Partial<Tuning>>({}), timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const local = useSyncExternalStore(onTuning, tuning, () => DEFAULT_TUNING), [draft, setDraft] = useState<Partial<Tuning>>({}), waiting = useRef<Partial<Tuning>>({}), timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => { for (const timer of timers.current) clearTimeout(timer); }, []);
   const shown = onChange ? { ...DEFAULT_TUNING, ...values, ...draft } : local;
   const change = (key: TuningKey, value: number) => {

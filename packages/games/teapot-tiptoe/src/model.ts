@@ -7,7 +7,7 @@
 import { forward, normalize, quatFromYawPitch, sub, type Quat, type Vec3, type XrPose } from '../../../party-xr/src/pose';
 import type { XrTurnPhase } from '../../../party-xr/src/turns';
 
-export const HOUSE_IDS = ['dollhouse', 'castle', 'toyshop'] as const, RULE_IDS = ['classic', 'torch', 'feast'] as const;
+export const HOUSE_IDS = ['dollhouse', 'castle', 'toyshop', 'hotel'] as const, RULE_IDS = ['classic', 'torch', 'feast'] as const;
 export type HouseId = typeof HOUSE_IDS[number]; export type RuleId = typeof RULE_IDS[number];
 /** `seconds` is the hunt, `hide` the head start (never under 45). `seekers`: how many people wear the glasses in one game, 0 for everyone. */
 export type Settings = { seconds: 45 | 90 | 120 | 150; hide: 45 | 60 | 90; hiders: number; house: 'tour' | HouseId; rule: RuleId; seekers: 0 | 3 | 5 | 8; music: boolean; tune: Partial<Tune> };
@@ -28,7 +28,7 @@ export const TALL = { mouse: .055, prop: .09, dust: .02, sheet: WALL + .08 };
 export const SPEED = { run: .36, slide: .12, carry: .9, gold: .8, dust: .72, ghost: .44 };
 export const RULES = {
   exposedMs: 3000, heatDown: .5, squeakMs: 8000, pokeMs: 700, missMs: 8000, rattleMs: 4000,
-  crumbs: 10, crumbMs: 4000, pick: .05, drop: .1, blur: .14, dustMs: 4500, dustGap: .11, reach: .08,
+  crumbs: 10, crumbMs: 4000, pick: .05, drop: .1, blur: .14, dustMs: 4500, dustGap: .11, reach: .08, quietMs: 5000,
   /** The golden crumb: first seen this long into the hunt, then this long after the last one went home. */
   goldMs: [16000, 26000],
   /** Lights out: the seeker's screens are sent only what stands this near the middle of the light. */
@@ -84,6 +84,23 @@ export const gazeOf = (tune: Tune): Gaze => ({ watch: tune.gaze * RAD, near: tun
 export const GAZE = gazeOf(tuned()), AIM = TUNE_SPEC.aim.def * RAD;
 /** How large the wearer may show the house, and the sizes the Size button steps through. */
 export const SCALES = [.32, .44, .64, .9] as const, SCALE = { min: .28, max: 1, start: TUNE_SPEC.size.def / 100 };
+/** Choose a nearby floor point, or a real table in the same band. A wall is never a tabletop. */
+export function placement(eye: Vec3, ray: { o: Vec3; d: Vec3 }, tune: Pick<Tune, 'near' | 'size'>) {
+  const down = ray.d[1] < -.25, t = down ? -ray.o[1] / ray.d[1] : 1;
+  const dx = ray.o[0] + ray.d[0] * t - eye[0], dz = ray.o[2] + ray.d[2] * t - eye[2], far = Math.hypot(dx, dz);
+  // Even a small model must stay within the torch's nine-metre reach in house space.
+  const range = tune.size * .087, distance = tune.near / 100;
+  const limit = Math.sqrt(Math.max(.09, range * range - eye[1] * eye[1]));
+  const near = Math.min(limit, Math.max(distance - .3, Math.min(distance + .3, far)));
+  const floor: Vec3 = [eye[0] + (far ? dx / far * near : 0), 0, eye[2] + (far ? dz / far * near : -near)];
+  const accepts = (p: Vec3, up: number) => {
+    const away = Math.hypot(p[0] - eye[0], p[2] - eye[2]), drop = eye[1] - p[1];
+    return down && up >= .94 && p[1] >= -.2 && drop >= .35 && Math.abs(away - distance) <= .3 && Math.hypot(away, drop) <= range;
+  };
+  return { floor, accepts, down };
+}
+export const shortTurn = (delta: number) => Math.atan2(Math.sin(delta), Math.cos(delta));
+
 /** How the wearer holds the house on its stage: the house point at the stage's middle, its turn and its size. */
 export type Hold = { x: number; z: number; yaw: number; scale: number };
 /** Two pinching hands as the second pinch began: the house point between them, how far apart and which way they lay, and the hold then. */
@@ -93,7 +110,12 @@ export const onHouse = (hold: Hold, x: number, z: number): [number, number] => [
 /** Slide the house so its point `held` lies under a stage point: what a pinch that took hold of the floor does. The middle of the stage never leaves the house. */
 export function pull(hold: Hold, held: readonly [number, number], x: number, z: number) { const [dx, dz] = onHouse({ ...hold, x: 0, z: 0 }, x, z); hold.x = Math.max(-HX, Math.min(HX, held[0] - dx)); hold.z = Math.max(-HZ, Math.min(HZ, held[1] - dz)); }
 /** Two hands: the house point that was between them stays between them, turns as they turn and grows as they part. */
-export function twoHands(hold: Hold, from: Grip, mid: readonly [number, number], wide: number, turn: number) { hold.scale = Math.max(SCALE.min, Math.min(SCALE.max, from.scale * wide / from.wide)); hold.yaw = from.yaw + turn - from.turn; pull(hold, from.held, mid[0], mid[1]); }
+export function twoHands(hold: Hold, from: Grip, mid: readonly [number, number], wide: number, turn: number) {
+  if (from.wide < .035) return;
+  hold.scale = Math.max(SCALE.min, Math.min(SCALE.max, from.scale * wide / from.wide));
+  hold.yaw = from.yaw + shortTurn(turn - from.turn);
+  pull(hold, from.held, mid[0], mid[1]);
+}
 /** Where the unscaled frame the house stands in sits on the stage: `[x, z, turn]`. The head pose is sent in this frame, divided by the size. */
 export const framePlace = (hold: Hold): [number, number, number] => { const fx = hold.x * hold.scale, fz = hold.z * hold.scale, cos = Math.cos(hold.yaw), sin = Math.sin(hold.yaw); return [-(fx * cos + fz * sin), fx * sin - fz * cos, hold.yaw]; };
 
@@ -164,13 +186,17 @@ export function gazeFootprint(head: Head, rim = false, gaze: Gaze = GAZE, points
 /** Something the seeker can pinch: a prop, a mouse, a warm-up target (standing at height `y`), or a table to rattle (`r` is its half-width; default a prop's). */
 export type Suspect = { id: number; x: number; z: number; tall: number; r?: number; y?: number };
 /** Forgiving aim: the suspect closest to the ray's direction, within `aim` plus its own apparent size. */
-export function aimAt(ray: { o: Vec3; d: Vec3 }, suspects: readonly Suspect[], aim = AIM): Suspect | null {
+export function aimAt(ray: { o: Vec3; d: Vec3 }, suspects: readonly Suspect[], aim = AIM, held: number | null = null): Suspect | null {
   let best: Suspect | null = null, least = Infinity;
   for (const suspect of suspects) {
     const v = sub([suspect.x, (suspect.y ?? 0) + suspect.tall / 2, suspect.z], ray.o), distance = Math.hypot(v[0], v[1], v[2]) || 1e-6;
     const angle = Math.acos(Math.max(-1, Math.min(1, (v[0] * ray.d[0] + v[1] * ray.d[1] + v[2] * ray.d[2]) / distance))), size = Math.atan((suspect.r ?? .045) / distance);
     // A table is a big target: it wins only when the ray is on it and no prop or mouse is nearer the ray.
-    if (angle <= (suspect.r ? size : aim + size) && angle - (suspect.r ? 0 : size) < least) { best = suspect; least = angle - (suspect.r ? 0 : size); }
+    if (angle > (suspect.r ? size : aim + size)) continue;
+    // A second mouse darting through the ring cannot steal a pinch. A deliberate slide still cancels it.
+    if (suspect.id === held) return suspect;
+    const gap = angle - (suspect.r ? 0 : size);
+    if (gap < least) { best = suspect; least = gap; }
   }
   return best;
 }
@@ -226,7 +252,9 @@ export type Own = { role: Role; me: Me | null; mice: number[]; props?: number[];
  * running fast enough to leave a trail. A caught mouse is a ghost: `haunt` is the kind of the prop it could shake now (−1:
  * none in reach), `rest` the milliseconds until it may, and `ride` the milliseconds it still has hold of one.
  */
-export type Me = { slot: number; kind: number; carry: 0 | 1 | 2; caught: boolean; exposed: number; watch: 0 | 1 | 2 | 3; heat: number; squeak: number; table: boolean; points: number; done: number; dusty: boolean; haunt: number; rest: number; ride: number };
+export type Me = { slot: number; kind: number; carry: 0 | 1 | 2; caught: boolean; exposed: number; watch: 0 | 1 | 2 | 3; heat: number; squeak: number; table: boolean; points: number; done: number; dusty: boolean; haunt: number; rest: number; ride: number; scouted: number; tried: boolean; quiet: number };
+/** The two different pads visited in warm-up count separately from scored pranks. */
+export const padCount = (mask: number) => mask === 0 ? 0 : (mask & (mask - 1)) === 0 ? 1 : 2;
 export type PropView = { id: number; kind: number; x: number; z: number; turn: number; haunted: boolean };
 export type MouseView = { id: number; slot: number; x: number; z: number; heading: number; exposed: boolean; carry: 0 | 1 | 2; caught: boolean; kind: number };
 const mm = (n: number) => Math.round(n * 1000);

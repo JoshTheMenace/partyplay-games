@@ -7,13 +7,20 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, Con
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ResourceScope } from '../../../party-runtime/src/resources';
 import { roomAt, type House } from './houses';
-import { CRUMB, HX, HZ, THICK, WALL } from './model';
+import { CRUMB, DOOR, HX, HZ, THICK, WALL } from './model';
 
 export const CREAM = '#fff6e5', CORAL = '#ff5748', LIME = '#78d955', SKY = '#28c6e7', SUN = '#ffd24a', GRAPE = '#b58aff', INK = '#0b1030', STEEL = '#c9d6e8', STONE = '#efe6d2', GLASS = '#7fdcf5', WOOD = '#ffa24a', LEAF = '#3fbf5a';
-const BRIGHT = [CORAL, SUN, LIME, SKY, GRAPE, CREAM], PX = 250;
+const BRIGHT = [CORAL, SUN, LIME, SKY, GRAPE, CREAM], PX = 360;
 export const paint = (geometry: BufferGeometry, color: string) => { const c = new Color(color), data = new Float32Array(geometry.attributes.position.count * 3); for (let i = 0; i < data.length; i += 3) data.set([c.r, c.g, c.b], i); return geometry.setAttribute('color', new BufferAttribute(data, 3)); };
-export const slab = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: string) => paint(new BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), color);
-const ball = (radius: number, x: number, y: number, z: number, color: string, sx = 1, sy = 1, sz = 1) => paint(new SphereGeometry(radius, 10, 8).scale(sx, sy, sz).translate(x, y, z), color);
+export function slab(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: string) {
+  const shape = paint(new BoxGeometry(x1 - x0, y1 - y0, z1 - z0), color);
+  // Soft occlusion along the foot of the furniture, in vertex colours so it costs no extra pass.
+  const p = shape.attributes.position, c = shape.attributes.color;
+  const shade = Math.min(.38, (y1 - y0) * 2.8);
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) c.setXYZ(i, c.getX(i) * (1 - shade), c.getY(i) * (1 - shade), c.getZ(i) * (1 - shade * .56));
+  return shape.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+}
+const ball = (radius: number, x: number, y: number, z: number, color: string, sx = 1, sy = 1, sz = 1) => paint(new SphereGeometry(radius, radius <= .01 ? 6 : radius <= .021 ? 8 : 10, radius <= .01 ? 4 : radius <= .021 ? 5 : 8).scale(sx, sy, sz).translate(x, y, z), color);
 const post = (top: number, bottom: number, height: number, x: number, y: number, z: number, color: string, sides = 12) => paint(new CylinderGeometry(top, bottom, height, sides).translate(x, y + height / 2, z), color);
 /** A wheel or a dial: a disc standing on edge, facing along z. */
 const disc = (radius: number, thick: number, x: number, y: number, z: number, color: string, sides = 14) => paint(new CylinderGeometry(radius, radius, thick, sides).rotateX(Math.PI / 2).translate(x, y, z), color);
@@ -32,6 +39,32 @@ export function furniture(h: House): BufferGeometry[] {
     /** A point `along` the long side (0 to 1) and `across` the short one (−1 to 1). */
     const on = (along: number, across = 0): [number, number] => long ? [b.x0 + w * along, cz + d / 2 * across] : [cx + w / 2 * across, b.z0 + d * along];
     switch (b.kind) {
+      case 'desk': {
+        parts.push(box(0, .023, SUN), box(.023, b.y1 - .022, tone, .006), box(b.y1 - .022, b.y1 - .013, SUN), box(b.y1 - .013, b.y1, CREAM));
+        const n = Math.round(Math.max(w, d) * 21);
+        for (let i = 1; i < n; i++) for (const edge of [-1, 1]) {
+          const [x, z] = on(i / n, edge);
+          parts.push(post(.005, .005, b.y1 - .045, x, .023, z, pale, 5));
+        }
+        break;
+      }
+      case 'luggage': {
+        // A rolling brass luggage trolley with a domed handle and two strapped suitcases.
+        parts.push(box(.029, .046, '#773047'));
+        for (const sign of [-1, 1]) {
+          const x = cx + sign * .085;
+          for (const z of [cz - .08, cz + .08]) parts.push(disc(.016, .014, x, .016, z, INK, 8));
+          parts.push(post(.007, .007, .148, x, .046, cz + .08, SUN, 6));
+        }
+        parts.push(paint(new TorusGeometry(.085, .007, 6, 12, Math.PI).translate(cx, .194, cz + .08), SUN));
+        for (const k of [0, 1]) {
+          const y = .046 + k * .068, r = .083 - k * .018;
+          parts.push(slab(cx - r, cz - .07, cx + r, cz + .058, y, y + .068, k ? '#ac4758' : tone));
+          for (const x of [cx - r * .64, cx + r * .64]) parts.push(slab(x - .006, cz - .072, x + .006, cz + .06, y, y + .07, SUN));
+          parts.push(slab(cx - .018, cz - .075, cx + .018, cz - .068, y + .027, y + .04, CREAM));
+        }
+        break;
+      }
       case 'table': case 'bench': legs(); parts.push(box(b.y1 - .014, b.y1, pale), box(b.y0, b.y1 - .014, tone, .008)); break;
       case 'bed': legs(); parts.push(box(b.y0, b.y1 - .03, CREAM), box(b.y1 - .03, b.y1, tone, .004), slab(b.x1 - .03, b.z0, b.x1, b.z1, b.y0, b.y1 + .09, pale), slab(b.x1 - .2, b.z0 + .06, b.x1 - .05, b.z1 - .06, b.y1, b.y1 + .022, CREAM)); break;
       case 'cot': legs(tone); parts.push(box(b.y0, b.y0 + .03, CREAM), box(b.y0 + .03, b.y0 + .045, SKY, .02)); for (const [x0, z0, x1, z1] of [[b.x0, b.z0, b.x1, b.z0 + .012], [b.x0, b.z1 - .012, b.x1, b.z1], [b.x0, b.z0, b.x0 + .012, b.z1], [b.x1 - .012, b.z0, b.x1, b.z1]]) parts.push(slab(x0, z0, x1, z1, b.y0, b.y1, tone)); break;
@@ -123,11 +156,17 @@ export function furniture(h: House): BufferGeometry[] {
 
 /** Walls in short lengths, each face in the colour of the room it looks into. The dollhouse has a cream cap, windows and a picket fence; the keep has battlements, low sills and corner towers; the shop has a striped cap and a window frame for a front. */
 export function walls(h: House): BufferGeometry[] {
-  const keep = h.id === 'castle', shop = h.id === 'toyshop', outer = keep ? STONE : shop ? '#ff8f7d' : '#ffb86b', cap = keep ? STONE : CREAM, half = THICK / 2;
+  const keep = h.id === 'castle', shop = h.id === 'toyshop', hotel = h.id === 'hotel', outer = keep ? STONE : shop ? '#ff8f7d' : hotel ? '#b84454' : '#ffb86b', cap = keep ? STONE : hotel ? '#ffda72' : CREAM, half = THICK / 2;
   const parts: BufferGeometry[] = [slab(-HX - .06, -HZ - .06, HX + .06, HZ + .06, -.04, -.002, h.ground)];
   for (const b of h.walls) {
     const alongX = b.x1 - b.x0 > b.z1 - b.z0, from = alongX ? b.x0 : b.z0, to = alongX ? b.x1 : b.z1, at = alongX ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2, pieces = Math.max(1, Math.round((to - from) / .21));
     const span = (a: number, c: number, lo: number, hi: number, y0: number, y1: number, color: string) => alongX ? slab(a, lo, c, hi, y0, y1, color) : slab(lo, a, hi, c, y0, y1, color);
+    if (b.kind === 'wall') {
+      // Continuous skirting and dado rails, proud of the wallpaper on both sides.
+      const rail = (out: number, y: number, top: number, color: string) => span(from, to, at - half - out, at + half + out, y, top, color);
+      parts.push(rail(.003, 0, .068, keep ? '#9686a7' : shop ? '#156f8f' : hotel ? '#245362' : '#bb6b65'), rail(.008, .06, .074, cap),
+        rail(.007, 0, .015, cap), rail(.002, b.y1 - .026, b.y1 - .014, keep ? '#ad94af' : '#ffcc75'));
+    }
     for (let i = 0; i < pieces; i++) {
       const a = from + (to - from) * i / pieces, c = from + (to - from) * (i + 1) / pieces, mid = (a + c) / 2, rooms = [-1, 1].map(side => alongX ? roomAt(h, mid, at + side * .06) : roomAt(h, at + side * .06, mid)), outside = rooms.includes(-1);
       if (b.kind === 'fence' && !shop) { parts.push(span(a + .012, c - .012, at - .008, at + .008, .025, .04, CREAM), span(a + .012, c - .012, at - .008, at + .008, .06, .075, CREAM), span(a, a + .024, at - .012, at + .012, 0, b.y1 + .012, CREAM)); continue; }
@@ -136,23 +175,74 @@ export function walls(h: House): BufferGeometry[] {
       rooms.forEach((room, side) => parts.push(span(a, c, at + (side ? 0 : -half), at + (side ? half : 0), 0, b.y1 - .012, room < 0 ? outer : h.rooms[room].wall)));
       parts.push(span(a, c, at - half - .005, at + half + .005, b.y1 - .012, b.y1, shop && i % 2 ? CORAL : cap));
       if (b.kind === 'sill') { if (i % 2 === 0) parts.push(span(a + .02, c - .02, at - half - .005, at + half + .005, b.y1, b.y1 + .018, cap)); continue; }
+      if (c - a > .09) {
+        parts.push(span(a + .009, c - .009, at - half - .004, at + half + .004, .022, .054, keep ? '#bcb1cf' : shop ? '#419db7' : hotel ? '#377487' : '#dc8d7f'));
+        if (hotel && !outside && i % 3 === 0) {
+          // A stepped brass sconce on both sides of the partition.
+          for (const [w, lo, hi, r, color] of [[.013, .106, .203, .031, '#7b4237'], [.035, .138, .154, .045, SUN],
+            [.026, .15, .188, .039, CREAM], [.018, .188, .199, .036, '#fff3a7']] as const)
+            parts.push(span(mid - w, mid + w, at - r, at + r, lo, hi, color));
+        }
+        if (!outside && i % 3 === 1) {
+          // A framed print of a little sunrise, or a shield in the castle.
+          const face = (width: number, lo: number, hi: number, out: number, color: string) => span(mid - width, mid + width, at - half - out, at + half + out, lo, hi, color);
+          parts.push(face(.058, .104, .202, .004, '#a35b52'), face(.054, .11, .198, .005, SUN), face(.048, .116, .192, .006, keep ? GRAPE : '#66b6dd'),
+            face(.048, .116, .141, .007, keep ? CORAL : '#369990'), face(.012, .15, .175, .008, CREAM));
+        }
+      }
       // Battlements along the top of the keep's outer walls.
       if (keep && outside) parts.push(span(a, mid - .01, at - half - .005, at + half + .005, b.y1, b.y1 + .035, cap));
       // A window in every third length of an outside wall: panes for the dollhouse and the shop, an arrow slit for the keep.
       if (outside && i % 3 === 1) parts.push(keep ? span(mid - .012, mid + .012, at - half - .004, at + half + .004, .08, .2, SKY) : span(a + .03, c - .03, at - half - .004, at + half + .004, .1, .2, GLASS), ...(keep ? [] : [span(mid - .004, mid + .004, at - half - .006, at + half + .006, .1, .2, CREAM)]));
+      if (outside && !keep && i % 3 === 1) {
+        for (const y of [.093, .146, .197]) parts.push(span(a + .016, c - .016, at - half - .01, at + half + .01, y, y + .009, CREAM));
+        for (const edge of [a + .024, c - .035]) parts.push(span(edge, edge + .011, at - half - .008, at + half + .008, .097, .202, CREAM));
+      }
     }
   }
   if (keep) for (const x of [-1, 1]) for (const z of [-1, 1]) parts.push(post(.1, .11, WALL + .09, x * (HX + .06), -.002, z * (HZ + .06), STONE, 10), cone(.125, .12, x * (HX + .06), WALL + .088, z * (HZ + .06), CORAL, 10), ball(.012, x * (HX + .06), WALL + .215, z * (HZ + .06), SUN));
   if (shop) parts.push(slab(-.6, HZ + .02, .9, HZ + .05, WALL, WALL + .07, CORAL), ...[0, 1, 2, 3, 4, 5, 6].map(i => slab(-.56 + i * .21, HZ + .05, -.46 + i * .21, HZ + .056, WALL + .012, WALL + .058, i % 2 ? SUN : CREAM)));
+  if (hotel) {
+    // Striped awnings and a crown of three luminous macarons on the facade.
+    for (let i = 0; i < 17; i++) {
+      const x = (i - 8.5) * .064;
+      parts.push(slab(x, HZ + .019, x + .064, HZ + .121, .18, .213, i % 2 ? CREAM : '#e14158'));
+    }
+    for (const n of [-1, 0, 1]) {
+      const y = .292 - .029 * Math.abs(n), x = n * .117, color = [SKY, '#ff6a8f', LIME][n + 1];
+      parts.push(post(.013, .013, y - .23, x, .23, HZ, SUN), post(.052, .052, .024, x, y, HZ, CREAM));
+      for (const offset of [-.004, .028]) parts.push(ball(.059, x, y + offset, HZ, color, 1, .34, 1));
+    }
+  }
   // An arch around each mouse hole, on the room's side of its wall.
   for (const hole of h.holes) for (const [geometry, color, out] of [[new SphereGeometry(.05, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.1, .05), INK, half + .003], [new TorusGeometry(.053, .01, 6, 14, Math.PI), CRUMB, half + .005]] as const) parts.push(paint(geometry.rotateY(Math.atan2(hole.nx, hole.nz)).translate(hole.x + hole.nx * out, 0, hole.z + hole.nz * out), color));
   return parts;
 }
 
+/** The origin is the hinge. The panels and brass pull read from either side. */
+export function doorLeaf() {
+  const width = DOOR - .02;
+  return [slab(0, -.006, width, .006, .005, .195, '#dbebff'),
+    ...[.024, .106].flatMap(y => [slab(.021, -.009, width - .021, .009, y, y + .068, '#8d90ad'), slab(.03, -.01, width - .03, .01, y + .008, y + .06, '#ebf6ff')]),
+    ...[-1, 1].map(side => ball(.011, width - .014, .099, side * .011, '#fff3a4'))];
+}
+
+/** Fluted porcelain, hand-painted stripes between two raised bands and a gilded spout. */
+export function teapot() {
+  const band = (r: number, y: number) => paint(new TorusGeometry(r, .0021, 4, 16).rotateX(Math.PI / 2).translate(0, y, 0), SUN);
+  return [ball(.032, 0, .029, 0, CREAM, 1, .82, 1),
+    ...Array.from({ length: 10 }, (_, i) => paint(new SphereGeometry(.0325, 3, 5, i * Math.PI / 5, .23, .62, 1.94).scale(1, .82, 1).translate(0, .029, 0), CORAL)),
+    post(.018, .022, .006, 0, .001, 0, CORAL), band(.02, .008), band(.02, .05),
+    post(.012, .024, .008, 0, .052, 0, CORAL), ball(.0065, 0, .064, 0, SUN),
+    paint(new CylinderGeometry(.005, .011, .036, 8).rotateZ(-.91).translate(.037, .034, 0), CREAM),
+    paint(new CylinderGeometry(.008, .005, .014, 8).rotateZ(-.47).translate(.052, .05, 0), CORAL),
+    paint(new TorusGeometry(.016, .0045, 5, 10, Math.PI).rotateZ(Math.PI / 2).translate(-.026, .03, 0), CORAL)];
+}
+
 /** The twenty props, in the order of KINDS: each about 9 cm tall, standing on the origin. */
 export const PROPS: (() => BufferGeometry[])[] = [
   // Teapot.
-  () => [ball(.03, 0, .028, 0, CREAM, 1, .82, 1), post(.031, .031, .007, 0, .024, 0, CORAL, 14), post(.017, .02, .008, 0, .05, 0, CORAL), ball(.007, 0, .063, 0, CORAL), paint(new CylinderGeometry(.005, .009, .04, 8).rotateZ(-.9).translate(.038, .036, 0), CREAM), paint(new TorusGeometry(.015, .0045, 6, 10, Math.PI).rotateZ(Math.PI / 2).translate(-.028, .03, 0), CREAM)],
+  teapot,
   // A stack of books.
   () => [[.072, .052, LIME, .1], [.064, .046, SKY, -.22], [.056, .042, CORAL, .3], [.046, .034, GRAPE, -.1]].flatMap(([w, d, tone, turn], i) => [paint(new BoxGeometry(w as number, .014, d as number).rotateY(turn as number).translate(0, .007 + i * .015, 0), tone as string), paint(new BoxGeometry(w as number - .008, .009, d as number + .002).rotateY(turn as number).translate(.003, .007 + i * .015, 0), CREAM)]),
   // A plant.
@@ -193,13 +283,50 @@ export const PROPS: (() => BufferGeometry[])[] = [
   () => [post(.017, .02, .05, 0, .018, 0, CREAM, 12), cone(.017, .03, 0, .068, 0, CORAL, 12), post(.012, .016, .01, 0, .008, 0, STEEL, 10), ball(.007, 0, .05, .017, SKY), ...Array.from({ length: 3 }, (_, i) => paint(new BoxGeometry(.004, .034, .022).translate(0, .017, .026).rotateY(i * 2.094 + .5), LIME)), cone(.009, .014, 0, -.006, 0, SUN, 6).rotateX(Math.PI).translate(0, .016, 0)],
 ];
 /** A dust bunny, the warm-up target that sits on the dust sheet: a ball of fluff with ears and a startled face, facing +Z. */
-export const bunny = () => [ball(.04, 0, .04, 0, CREAM, 1, .95, 1), ball(.022, -.028, .03, -.014, '#ffe9c2'), ball(.022, .03, .034, -.01, '#ffe9c2'), ball(.02, 0, .07, -.012, '#ffe9c2'), ball(.012, -.016, .086, 0, CREAM, .6, 2.2, .6), ball(.012, .016, .086, 0, CREAM, .6, 2.2, .6), ball(.008, -.014, .048, .034, INK), ball(.008, .014, .048, .034, INK), ball(.005, 0, .036, .039, CORAL)];
-/** A mouse facing +Z. White takes the player's colour through the instance colour. */
-export const mouse = () => [ball(.02, 0, .019, -.004, '#ffffff', 1, .9, 1.45), ball(.014, 0, .022, .027, '#ffffff'), ball(.0045, 0, .019, .041, '#ff9ab0'), ball(.01, .012, .036, .022, '#ffd2dc', 1, 1, .35), ball(.01, -.012, .036, .022, '#ffd2dc', 1, 1, .35),
-  ball(.0036, .0065, .027, .037, '#101010'), ball(.0036, -.0065, .027, .037, '#101010'), paint(new CylinderGeometry(.0018, .003, .04, 5).rotateX(1.1).translate(0, .016, -.046), '#ffd2dc')];
+export const bunny = () => [
+  ball(.04, 0, .04, 0, CREAM, 1, .95, 1), ball(.022, -.028, .03, -.014, '#ffe9c2'),
+  ball(.022, .03, .034, -.01, '#ffe9c2'), ball(.02, 0, .07, -.012, '#ffe9c2'),
+  ...[-1, 1].flatMap(s => [
+    bead(s * .016, .086, 0, CREAM, .009, .028, .009),
+    bead(s * .016, .09, .006, PINK, .004, .017, .004),
+    bead(s * .014, .048, .034, INK, .008), bead(s * .014, .051, .041, WHITE, .0028),
+    bead(s * .027, .034, .029, PINK, .006, .004, .003),
+    bead(s * .019, .008, .016, CREAM, .014, .008, .021),
+  ]),
+  ball(.005, 0, .036, .039, CORAL),
+];
+/** The coat and the face share a pose. Tint the coat, leave the eyes, feet and scarf bright on every player. */
+const bead = (x: number, y: number, z: number, color: string, w: number, h = w, d = w) =>
+  paint(new SphereGeometry(1, w >= .02 ? 8 : w > .01 ? 7 : 6, w >= .02 ? 6 : w > .01 ? 4 : 3).scale(w, h, d).translate(x, y, z), color);
+const WHITE = '#ffffff', PINK = '#ff849c';
+export const mouse = () => [
+  bead(0, .02, -.009, WHITE, .021, .02, .026), bead(0, .029, .018, WHITE, .023, .022, .022),
+  ...[-1, 1].map(s => bead(s * .02, .044, .014, WHITE, .0135, .0145, .006)),
+];
+/** All the feet, eyes and tails in the house share a single instanced draw. */
+export function details() {
+  const part = (shape: BufferGeometry, joint = 0) => shape.setAttribute('joint', new BufferAttribute(new Float32Array(shape.attributes.position.count).fill(joint), 1));
+  return [
+    part(bead(0, .023, .036, CREAM, .016, .009, .011)), part(bead(0, .027, .046, '#643149', .0052, .004, .004)),
+    part(bead(0, .023, -.001, CORAL, .0225, .018, .006)), part(bead(-.014, .03, -.02, CORAL, .006, .005, .017), 3),
+    part(paint(new TorusGeometry(.023, .0022, 4, 9, 2.45).rotateZ(-2.72).rotateX(Math.PI / 2).translate(.019, .009, -.039), PINK), 3),
+    ...[-1, 1].flatMap(s => [
+      part(bead(.02 * s, .045, .014, PINK, .009, .0105, .007)),
+      part(bead(.01 * s, .034, .036, INK, .004, .0058, .0032), 2),
+      part(bead(.01 * s + .0007, .036, .039, WHITE, .0014), 2),
+      part(bead(.014 * s, .005, -.014, PINK, .008, .005, .011), s),
+      part(bead(.013 * s, .006, .017, PINK, .007, .005, .009), -s),
+    ]),
+  ];
+}
 
 /** Rugs and paths painted over the floors, by house: `[shape, x, z, half width, half depth, fill]`. */
 const RUGS: Record<string, readonly (readonly ['oval' | 'rect' | 'stone', number, number, number, number, string])[]> = {
+  hotel: [['rect', 0, .07, .894, .157, '#c03953'], ['oval', 0, .065, .285, .26, '#9d2243'],
+    ['rect', -.47, -.98, .36, .12, '#a54665'], ['oval', .56, -.94, .215, .21, '#cd717d'],
+    ['oval', 1.53, -.93, .23, .16, '#178b87'], ['oval', -1.52, 1.16, .33, .29, '#57a380'],
+    ['oval', -.52, .996, .36, .34, '#ce6956'], ['oval', .5, 1.04, .265, .22, '#904273'],
+    ['oval', 1.57, .96, .346, .315, '#dc824e']],
   dollhouse: [['oval', -.1, -.9, .46, .3, '#ff8f7d'], ['oval', 1.42, -.62, .3, .2, GRAPE], ['rect', 0, 0, 1.96, .1, CORAL], ['oval', -.25, .95, .34, .2, GLASS], ...[[1.3, .36], [1.45, .56], [1.5, .78], [1.44, 1], [1.5, 1.22], [1.5, 1.4]].map(([x, z]) => ['stone', x, z, .088, .064, '#e8dcc0'] as const)],
   castle: [['rect', 0, -1, .1, .44, CORAL], ['rect', 0, 1.05, .12, .4, '#e8dcc0'], ['oval', 0, .04, .3, .26, '#e8dcc0'], ['oval', 1.5, .78, .26, .14, CORAL], ['rect', -1.5, .05, .08, .5, GRAPE], ...[[-.5, .3], [-.3, -.2], [.25, -.3], [.4, .4]].map(([x, z]) => ['stone', x, z, .07, .05, '#e8dcc0'] as const)],
   toyshop: [['rect', .15, 1.05, .5, .16, CORAL], ['oval', 1.5, .5, .42, .42, '#ffb7d3'], ['oval', -1.28, 1.25, .28, .14, SUN], ['rect', -1.28, .25, .12, .5, SUN], ['oval', .15, 0, .52, .4, '#a5ef6b']],
@@ -220,14 +347,38 @@ export function floorTexture(scope: ResourceScope, h: House) {
       if (room.pattern === 'cobbles') for (let i = 0; i < w * d / 900; i++) { c.beginPath(); c.ellipse(x + random() * w, z + random() * d, 13, 10, random() * 3, 0, Math.PI * 2); c.fill(); c.stroke(); }
       else for (let row = 0; row * 46 < d; row++) for (let at = -random() * 60; at < w; ) { const wide = 50 + random() * 50; c.strokeRect(x + at, z + row * 46, wide, 46); if (random() < .3) c.fillRect(x + at, z + row * 46, wide, 46); at += wide; }
     }
+    else if (room.pattern === 'diamonds') {
+      const tile = 35;
+      c.fillStyle = '#fff6db90';
+      for (let xx = 0; xx <= w + tile; xx += 2 * tile) for (let zz = 0; zz <= d + tile; zz += 2 * tile) {
+        c.save(); c.translate(x + xx, z + zz); c.rotate(Math.PI / 4);
+        c.fillRect(-24, -24, 48, 48);
+        c.fillStyle = '#8d4a3f77'; c.fillRect(-4, -4, 8, 8); c.restore();
+      }
+    }
     // Planks, and a runner's boards.
     else { c.strokeStyle = 'rgba(150,80,20,.25)'; for (let row = 0; row * 40 < d; row++) { c.beginPath(); c.moveTo(x, z + row * 40); c.lineTo(x + w, z + row * 40); c.stroke(); for (let at = row % 2 * 90 + 40; at < w; at += 180) { c.beginPath(); c.moveTo(x + at, z + row * 40); c.lineTo(x + at, z + row * 40 + 40); c.stroke(); } } }
-    c.restore();
+    const daylight = c.createLinearGradient(x, z, x + w, z + d);
+    daylight.addColorStop(0, '#fff0bd47'); daylight.addColorStop(.52, '#fffbe800'); daylight.addColorStop(1, '#59406648');
+    c.fillStyle = daylight; c.fillRect(x, z, w, d); c.restore();
   }
   for (const [shape, x, z, rx, rz, fill] of RUGS[h.id] ?? []) {
     c.fillStyle = fill; c.strokeStyle = shape === 'rect' ? SUN : CREAM; c.lineWidth = shape === 'stone' ? 0 : 6; c.beginPath();
     if (shape === 'rect') { c.rect(px(x - rx), pz(z - rz), rx * 2 * PX, rz * 2 * PX); c.fill(); c.strokeRect(px(x - rx) + 10, pz(z - rz) + 10, rx * 2 * PX - 20, rz * 2 * PX - 20); }
     else { c.ellipse(px(x), pz(z), rx * PX, rz * PX, shape === 'stone' ? .4 : 0, 0, Math.PI * 2); c.fill(); if (shape === 'oval') { c.beginPath(); c.ellipse(px(x), pz(z), rx * PX * .82, rz * PX * .78, 0, 0, Math.PI * 2); c.stroke(); } }
+    if (shape !== 'stone') {
+      c.save(); c.translate(px(x), pz(z)); c.scale(rx * PX, rz * PX);
+      c.fillStyle = '#fff3cd99';
+      for (let i = 0; i < 8; i++) { c.rotate(Math.PI / 4); c.beginPath(); c.ellipse(.32, 0, .21, .078, 0, 0, Math.PI * 2); c.fill(); }
+      c.restore();
+    }
+  }
+  // Bake contact and cast shadows into the floor once. Only static architecture belongs here.
+  for (const b of [...h.walls, ...h.furniture]) {
+    const x = px(b.x0), z = pz(b.z0), w = (b.x1 - b.x0) * PX, d = (b.z1 - b.z0) * PX;
+    c.save(); c.fillStyle = b.y0 ? '#3d25472b' : '#39204552'; c.shadowColor = '#361434ad'; c.shadowBlur = b.y0 ? 23 : 12;
+    c.shadowOffsetX = -b.y1 * 35; c.shadowOffsetY = -b.y1 * 46;
+    c.beginPath(); c.roundRect(x, z, w, d, 4); c.fill(); c.restore();
   }
   const texture = scope.own(new CanvasTexture(canvas)); texture.colorSpace = SRGBColorSpace; texture.anisotropy = 4; return texture;
 }

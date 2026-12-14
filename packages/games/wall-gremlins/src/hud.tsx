@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { flinchWord } from './flinch';
 import { COGS, type House } from './house';
-import { CHARMS, PLAYS, SCARE_NAMES, clock, type GameEvent, type Gremlin, type View } from './model';
+import { CHARMS, PLAYS, SCARE_NAMES, clock, finaleTitle, type GameEvent, type Gremlin, type View } from './model';
 
 /** Re-render a few times a second on the server clock (clocks, fades). */
 export function useNow(serverNowMs: () => number, everyMs = 250) {
@@ -99,12 +99,12 @@ export function Standings({ view, me, limit = 8 }: { view: View; me?: string | n
   const rows = view.standings, top = rows.slice(0, limit), mine = rows.findIndex(row => row.id === me), shown = mine >= limit ? [...top.slice(0, limit - 1), rows[mine]] : top;
   return <div className="wg-standings">
     {!!view.awards.length && <div className="wg-awards">{view.awards.map(award => <p key={award.title} style={{ '--tone': award.color } as CSSProperties}><span>{award.title}</span><b>{award.name}</b><small>{award.detail}</small></p>)}</div>}
-    <ol>{shown.map(row => <li key={row.id} data-me={row.id === me}><i style={{ background: row.color }}>{rows.indexOf(row) + 1}</i><b>{row.name}</b><span>{row.wore ? row.escapeMs === null ? `${row.cogs} of ${COGS} cogs` : `Out in ${clock(row.escapeMs)}` : 'Gremlin'} · {row.mischief} mischief</span><strong>{row.total}</strong></li>)}</ol>
+    <ol>{shown.map(row => <li key={row.id} data-me={row.id === me}><i style={{ background: row.color }}>{row.rank}</i><b>{row.name}</b><span>{row.wore ? row.escapeMs === null ? `${row.cogs} of ${COGS} cogs` : `Out in ${clock(row.escapeMs)}` : 'Gremlin'} · {row.mischief} mischief</span><strong>{row.total}</strong></li>)}</ol>
     {rows.length > shown.length && <p className="wg-more">and {rows.length - shown.length} more</p>}
     {rows.length === 1 && !!view.gremlins.length && <p className="wg-more">Computer gremlins: {view.gremlins.map(gremlin => `${gremlin.name} ${gremlin.total}`).join(' · ')}</p>}
   </div>;
 }
-const LESSON = ['Blink to a wisp', 'Bonk the gremlin', 'Pop the fake cog'];
+const LESSON = ['Point and pinch a wisp', 'Bonk the gremlin', 'Pop the fake cog'];
 const HOW = [['In the glasses', 'Find three cogs. They wake the Great Door. Get out before the clock runs down.'], ['On the phones', 'You are gremlins in the walls. Trap, scare, steal and pull the levers.'], ['Everybody', 'Shout. Help them, or send them the wrong way.']];
 const GremlinRow = ({ gremlin, view, now }: { gremlin: Gremlin; view: View; now: number }) => <li data-dazed={now < gremlin.dazedUntil}><i style={{ background: gremlin.color }}/><b>{gremlin.name}{gremlin.size > 1 && <small> ×{gremlin.size} · {view.people.find(person => person.id === gremlin.paw)?.name ?? 'nobody'}</small>}</b><span className="wg-energy"><span style={{ width: `${gremlin.energy}%` }}/></span><strong>{now < gremlin.dazedUntil ? '★' : gremlin.points}</strong></li>;
 
@@ -136,8 +136,8 @@ export function TvHud({ view, house, watching, serverNowMs }: { view: View; hous
       <ol className="wg-tv-how">{HOW.map(([title, text]) => <li key={title}><b>{title}</b><span>{text}</span></li>)}</ol>
       <p>{solo ? 'Computer gremlins are in the walls.' : `${Math.max(0, people - 1)} ${people === 2 ? 'gremlin' : 'gremlins'} in the walls${view.gremlins.some(gremlin => gremlin.size > 1) ? `, in ${view.gremlins.length} packs` : ''}. Rather not wear them? Tap Pass on your phone.`}</p></div>}
     {turn.phase === 'ready' && (cal ? <div className="wg-tv-card" data-tone={cal.step === 'boo' ? 'lose' : undefined}><p className="kp-eyebrow">Setting the flinch meter to {name}</p>
-      <h1>{cal.step === 'look' ? 'Look around calmly' : cal.step === 'wait' ? 'Wait for it…' : cal.step === 'boo' ? `Boo! Jump! (${cal.n + 1} of 3)` : 'Meter set'}</h1>
-      <p>{cal.step === 'done' && cal.result ? `Looking about now scores ${cal.result.look}. The three jumps score ${cal.result.jumps.join(', ')}.` : cal.step === 'look' ? `${Math.max(0, Math.ceil((cal.until - now) / 1000))} seconds: look left, right, up and down as you would while playing.` : 'Flinch on the cue as if something had jumped out, three times.'}</p></div>
+      <h1>{cal.step === 'look' ? 'Look around calmly' : cal.step === 'wait' ? 'Wait for it…' : cal.step === 'boo' ? `Boo! Flinch in place (${cal.n + 1} of 3)` : 'Meter set'}</h1>
+      <p>{cal.step === 'done' && cal.result ? `Looking about now scores ${cal.result.look}. The flinches score ${cal.result.jumps.join(', ')}.` : cal.step === 'look' ? `${Math.max(0, Math.ceil((cal.until - now) / 1000))} seconds left. Keep your feet still. Pinch Stop to finish early.` : 'Keep your feet still. Flinch in place on each cue.'}</p></div>
       : <div className="wg-tv-card"><p className="kp-eyebrow">{where}{turn.rookie && !solo ? ' · first turn: +30 s' : ''}</p>
         <h1>{lesson && lesson.step < 3 ? `${name} is learning the ropes` : `${name} is picking a charm`}</h1>
         {lesson ? <ol className="wg-tv-lesson">{LESSON.map((text, step) => <li key={text} data-done={lesson.step > step} data-now={lesson.step === step}>{text}</li>)}</ol>
@@ -149,6 +149,6 @@ export function TvHud({ view, house, watching, serverNowMs }: { view: View; hous
       <ul>{recap.best && recap.best.score >= 12 && <li><span>Biggest jump</span><b>{recap.best.score}</b> at {view.people.find(person => person.id === recap.best!.by)?.name ?? credit(view, recap.best.by)}’s {SCARE_NAMES[recap.best.scare]}</li>}
         {recap.top && <li><span>Top gremlin</span><b style={{ color: recap.top.color }}>{recap.top.name}</b> with {recap.top.points} mischief</li>}</ul>
       <p>{turn.index + 1 < turn.count ? 'The glasses go to the next person.' : 'Final scores next.'}</p></div>}
-    {(turn.phase === 'finale' || turn.phase === 'done') && <div className="wg-tv-card wg-tv-finale"><p className="kp-eyebrow">That’s the evening</p><h1>{!view.standings[0] ? 'Wall Gremlins' : solo ? view.standings[0].escapeMs !== null ? 'You got out!' : 'The house wins' : `${view.standings[0].name} wins!`}</h1><Standings view={view}/><p>Play again on any phone or in the glasses, or wait for the results.</p></div>}
+    {(turn.phase === 'finale' || turn.phase === 'done') && <div className="wg-tv-card wg-tv-finale"><p className="kp-eyebrow">That’s the evening</p><h1>{finaleTitle(view)}</h1><Standings view={view}/><p>Play again on any phone or in the glasses, or wait for the results.</p></div>}
   </div>;
 }

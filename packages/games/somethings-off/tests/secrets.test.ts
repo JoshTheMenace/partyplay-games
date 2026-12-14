@@ -8,12 +8,13 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { MAX_PHONES } from '../src/manifest';
 import { KINDS, THINGS, type Look } from '../src/model';
 import { SPECS, game, type Game } from './harness';
 
 const people = { bots: 'off' };
 /** Everything the wearer's own devices are sent this tick, as text. */
-const sent = (g: Game) => JSON.stringify([g.view(), g.secret(SPECS), g.secret(g.wearer)]);
+const sent = (g: Game) => JSON.stringify([g.view(), g.secret(SPECS), g.secret(g.wearer), g.tv()]);
 /** Run two games in step and insist the wearer's devices cannot tell them apart. */
 function together(a: Game, b: Game, ms: number, what: string) { for (let elapsed = 0; elapsed < ms; elapsed += 100) { a.advance(100); b.advance(100); assert.equal(sent(a), sent(b), `${what} (${elapsed} ms in)`); } }
 
@@ -51,7 +52,7 @@ test('the meddlers’ phones know everything; the glasses and their wearer’s p
   const g = game({ settings: people, phones: 4 }), [a, b, c] = g.meddlers, wearer = g.wearer;
   for (const id of [a, b, c, wearer, SPECS]) assert.equal(g.secret(id), null, 'nobody sees the cabinet before the study');
   g.start(); const flip = g.free('flip'); g.pick(a, flip, 'flip');
-  for (const id of [a, b, c]) { const secret = g.secret(id)!; assert.deepEqual(secret.base, g.state.base); assert.deepEqual(secret.changes, [{ by: a, kind: KINDS.indexOf('flip'), a: flip, applied: false, found: false, dares: 0 }]); }
+  for (const id of [a, b, c]) { const secret = g.secret(id)!; assert.deepEqual(secret.base, g.state.base); assert.deepEqual(secret.changes, [{ by: a, kind: KINDS.indexOf('flip'), a: flip, applied: false, found: false, crew: 0, votes: 1 }]); }
   assert.equal(g.secret(wearer), null); assert.equal(g.secret(SPECS), null); assert.equal(g.secret('stranger'), null);
   g.pick(b, g.free('paint', 9), 'paint'); g.pick(c, g.free('grow', 18), 'grow'); g.toDark(); g.advance(2000);
   assert.equal(g.view().scene, null, 'the glasses are not even sent the cabinet while it changes'); assert.equal(g.secret(a)!.changes.filter(change => change.applied).length, 1); assert.notDeepEqual(g.secret(a)!.now, g.state.base);
@@ -61,17 +62,26 @@ test('the meddlers’ phones know everything; the glasses and their wearer’s p
   assert.deepEqual(g.view().reveal!.items.map(item => item.by).sort(), [a, b, c].sort());
 });
 
-test('the TV is told the secrets only when the wearer cannot see it', () => {
-  // A stand-in, or see-through glasses: the wearer can see the TV, so it is sent nothing more than the glasses.
-  for (const mode of ['standin', 'ar'] as const) {
-    const g = game({ settings: people, mode }), [a, b] = g.meddlers; g.start(); g.pick(a, g.free('flip'), 'flip'); g.pick(b, g.free('prank', 9), 'prank');
-    assert.equal(g.view().spoilers, false); assert.equal(g.tv(), null); g.toDark(); assert.equal(g.tv(), null); g.toHunt(); assert.equal(g.tv(), null);
+
+test('TV gets no private payload in any mode, including VR, pauses and mode changes', () => {
+  for (const mode of ['standin', 'ar', 'vr'] as const) {
+    const g = game({ settings: people, mode }), [a, b] = g.meddlers;
+    g.start(); g.pick(a, g.free('flip'), 'flip'); g.pick(b, g.free('prank', 9), 'prank');
+    assert.equal(g.tv(), null); g.toDark(); assert.equal(g.tv(), null); g.toHunt(); assert.equal(g.tv(), null);
+    g.off(); g.until(() => g.view().phase === 'paused'); assert.equal(g.tv(), null);
   }
-  // An opaque VR session: the wearer cannot see the room, so the TV shows it everything.
-  const vr = game({ settings: people, mode: 'vr' }), [a, b] = vr.meddlers; assert.equal(vr.view().spoilers, false, 'not before the glasses say what they are'); vr.start(); assert.equal(vr.view().spoilers, true);
-  const flip = vr.free('flip'); vr.pick(a, flip, 'flip'); vr.pick(b, vr.free('prank', 9), 'prank'); assert.deepEqual(vr.tv()!.changes.map(change => change.by), [a, b]); assert.equal(vr.tv()!.left, 0);
-  vr.toHunt(); assert.deepEqual(vr.tv()!.now, vr.state.now); assert.equal(vr.secret(SPECS), null, 'the glasses still get nothing');
-  // The host can force it either way.
-  const never = game({ settings: { ...people, tv: 'safe' }, mode: 'vr' }); never.start(); assert.equal(never.view().spoilers, false); assert.equal(never.tv(), null);
-  const always = game({ settings: { ...people, tv: 'all' } }); assert.equal(always.view().spoilers, true); assert.equal(always.tv(), null, 'nothing to tell before the study'); always.start(); assert.notEqual(always.tv(), null); assert.equal(always.secret(SPECS), null);
+  assert.throws(() => game({ settings: { ...people, tv: 'all' } }), /Invalid/);
+});
+
+test('a vote which loses, a prediction and a crew member’s dare earn no public identity', () => {
+  const a = game({ phones: MAX_PHONES }), b = game({ phones: MAX_PHONES });
+  a.start(); b.start();
+  for (const g of [a, b]) {
+    const members = g.meddlers.filter(id => g.secret(id)!.crew === 0);
+    const [x, y] = g.secret(members[0])!.slots;
+    g.pick(members[0], x, 'paint'); g.pick(members[1], y, g === a ? 'halo' : 'wings');
+    g.toDark(); g.act(members[1], { kind: 'forecast', found: g === a ? 1 : 3, turn: g.turn });
+    g.toHunt(); g.rattle(members[g === a ? 2 : 3], x);
+  }
+  assert.equal(sent(a), sent(b)); together(a, b, 2000, 'unrevealed ballot, prediction and dare');
 });

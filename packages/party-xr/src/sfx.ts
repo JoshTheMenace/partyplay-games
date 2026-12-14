@@ -36,13 +36,22 @@ export class XrSfx {
     for (let i = 0; i < data.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; data[i] = seed / 2147483648 - 1; }
   }
   /** Play a named recipe. `pan` is −1 (left) to 1 (right): pass the direction of the thing that made the sound. */
-  play(name: string, options: { pan?: number; gain?: number } = {}) {
-    const pan = Math.max(-1, Math.min(1, options.pan ?? 0)), gain = options.gain ?? 1;
-    window.__partyXrSfxLog?.push({ name, t: performance.now(), pan, gain });
-    if (this.context && this.context.state !== 'suspended' && !this.muted) this.recipes[name]?.(this, { pan, gain });
+  play(name: string, options: { pan?: number; gain?: number; delayMs?: number } = {}) {
+    const pan = Math.max(-1, Math.min(1, options.pan ?? 0)), gain = options.gain ?? 1, delay = options.delayMs ?? 0;
+    // Offline contexts start suspended. Fill their schedule before startRendering() without logging a second play.
+    const offline = this.context && 'startRendering' in this.context;
+    if (!offline) window.__partyXrSfxLog?.push({ name, t: performance.now() + delay, pan, gain });
+    if (!this.context || !offline && this.context.state === 'suspended' || this.muted) return;
+    const offset = this.origin;
+    this.origin += delay / 1000;
+    try { this.recipes[name]?.(this, { pan, gain }); }
+    finally { this.origin = offset; }
   }
   private route(gain: number, pan: number, start: number, ms: number, attack: number) {
     const context = this.context!, envelope = context.createGain(), stereo = context.createStereoPanner(); stereo.pan.value = pan;
+    // A scheduled noise source may round its start one sample earlier than the envelope.
+    // Silence the node from creation so its default unity gain cannot leak a click.
+    envelope.gain.value = 0;
     envelope.gain.setValueAtTime(0, start); envelope.gain.linearRampToValueAtTime(gain, start + attack); envelope.gain.exponentialRampToValueAtTime(.0001, start + ms / 1000);
     envelope.connect(stereo); stereo.connect(this.output!); return envelope;
   }

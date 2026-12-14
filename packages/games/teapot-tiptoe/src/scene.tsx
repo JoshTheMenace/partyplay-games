@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Color, Group, Scene, Vector3 } from 'three';
 import type { SceneViewProps } from '../../../party-ui/src/index';
 import { ResourceScope } from '../../../party-runtime/src/index';
-import { PoseTrack, XrHeadsetPanel, XrMirrorFrame, XrSfx, XrStage, gazeRay, isStandInSeat, mountXrHeadset, mountXrMirror, neutralStage, unpackPose, useSlowed, type Vec3, type XrButton, type XrHeadset, type XrPose } from '../../../party-xr/src/client';
+import { PoseTrack, XrHeadsetPanel, XrMirrorFrame, XrSfx, XrStage, gazeRay, inputInFrame, isStandInSeat, mountXrHeadset, mountXrMirror, unpackPose, useSlowed, type Vec3, type XrButton, type XrHeadset } from '../../../party-xr/src/client';
 import { packPose } from '../../../party-xr/src/pose';
 import { HOUSES } from './houses';
-import { HX, HZ, RULES, SCALE, SCALES, TALL, TUNE_KEYS, TUNE_SPEC, aimAt, framePlace, gazeOf, isTuneKey, onHouse, pull, readCrumbs, readDust, readMice, readProps, readTune, scalePose, snapTune, tuned, twoHands, type Grip, type Head, type Hold, type Own, type Settings, type Suspect, type Tune, type TuneKey, type View } from './model';
+import { DUSK, nightStage } from './night';
+import { HX, HZ, RULES, SCALE, SCALES, TALL, TUNE_KEYS, TUNE_SPEC, aimAt, framePlace, gazeOf, isTuneKey, onHouse, placement, pull, shortTurn, readCrumbs, readDust, readMice, readProps, readTune, scalePose, snapTune, tuned, twoHands, type Grip, type Head, type Hold, type Own, type Settings, type Suspect, type Tune, type TuneKey, type View } from './model';
 import { buildHouse, type Draw } from './house';
 import { CUES, OWN, RECIPES, bed, cue } from './audio';
 import { TvHud, clock, headline, news, toast } from './hud';
@@ -49,11 +50,11 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
   };
   useEffect(() => { if (view && props.snapshotTime !== null) track.current.push(props.snapshotTime, view.pose ? unpackPose(view.pose) : null, performance.now()); }, [view, props.snapshotTime]);
   useEffect(() => {
-    const scope = new ResourceScope(props.signal), scene = new Scene(), backdrop = neutralStage(scope, 5), house = buildHouse(scope, { toasts: true }), sfx = new XrSfx(RECIPES);
-    scene.background = new Color(backdrop.color); backdrop.floor.position.y = -.045; scope.defer(() => sfx.dispose());
+    const scope = new ResourceScope(props.signal), scene = new Scene(), backdrop = nightStage(scope), house = buildHouse(scope, { toasts: true }), sfx = new XrSfx(RECIPES);
+    scene.background = new Color(DUSK); scope.defer(() => sfx.dispose());
     const ready = () => latest.current.onReady(), fail = (error: unknown) => latest.current.onError(error);
     // The shell's graphics preference: low drops antialiasing and caps the pixel ratio.
-    let ticked = 0, quality: 'low' | 'balanced' = 'balanced'; try { if (localStorage.getItem('party.sceneQuality') === 'low') quality = 'low'; } catch { /* Storage unavailable. */ }
+    let ticked = 0;
     /**
      * Everything both roles draw from the seeker's view: the sheet or the house, what is in sight, events with their sounds and
      * words, the gaze, the last seconds' tick. `level`: 0 silent, 1 the wearer's own sounds and the clock, 2 everything.
@@ -61,7 +62,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
     const paint = (current: View | null, head: Head | null, placing: boolean, nowMs: number, dt: number, tune: Tune, hint: string, level: number, dwell = 0) => {
       const draw = seen(current), live = current?.phase === 'live', hunt = live && current.sub === 'hunt', hide = live && current.sub === 'hide', h = HOUSES[current?.house ?? 0];
       const second = hunt && current.left < 10000 ? Math.ceil(current.left / 1000) : hide && current.hide < 5000 ? Math.ceil(current.hide / 1000) : 0;
-      house.show(h.index); house.placing(placing, dwell); if (!placing) house.sheet(hide ? { count: String(Math.ceil(current.hide / 1000)), hint } : null, nowMs, head?.p);
+      house.show(h.index); house.placing(placing, dwell); if (!placing) house.sheet(hide ? { count: String(Math.ceil(current.hide / 1000)), hint, popped: current.popped } : null, nowMs, head?.p);
       house.draw(draw, nowMs, dt);
       house.effects(current?.fx ?? [], draw.colors, nowMs, fx => {
         const sound = cue(fx, head, h); if (sound && (level > 1 || level === 1 && OWN.has(sound.name))) sfx.play(sound.name, { pan: sound.pan });
@@ -74,7 +75,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
       const me = props.players.find(player => player.id === props.playerId), standIn = !!me && isStandInSeat(me), stage = new XrStage(scope), frameOf = new Group(), sign = new Group(), spot = new Vector3(), tip = new Vector3();
       // How the wearer holds the house: the house point at the middle of the stage, its turn and its size. `want` is where the hands put it; `hold` eases after.
       const hold: Hold = { x: 0, z: 0, yaw: 0, scale: SCALE.start }, want = { ...hold };
-      let sent: XrPose | null = null, presenting = false, angle = 0, rise = .8, out = .8, note = '', noteUntil = 0, aimedId: number | null = null;
+      let presenting = false, angle = 0, rise = .8, out = .8, note = '', noteUntil = 0, aimedId: number | null = null;
       // A pinch is one thing from the moment it starts: a poke (it began on a ringed suspect), a slide (it began on the floor), or two hands turning and resizing.
       let armed: number | null = null, armedAt = 0, grabbed: [number, number] | null = null, from: [number, number] = [0, 0], two: Grip | null = null;
       // What this turn's wearer has already done once (each turn is somebody new), the steady look that puts the house down, and the tuning as the room has it.
@@ -85,49 +86,64 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
       const inStage = (p: Vec3, out = spot) => stage.group.worldToLocal(out.set(...p));
       const send = (t: 'start' | 'shake' | 'poke', id = 0) => { const current = latest.current.publicView; if (current) void latest.current.sendAction(t === 'poke' ? { t, turn: current.turn, id } : { t, turn: current.turn }).then(result => { if (!result.accepted) say(result.reason ?? 'Not now.', latest.current.serverNowMs()); }, () => {}); };
       const mounted = mountXrHeadset(canvas.current!, {
-        signal: scope.signal, scene, quality, standIn, frameOf, fov: 55, session: { prefer: 'ar', fallback: true, features: ['hand-tracking', 'hit-test', 'anchors'] },
+        signal: scope.signal, scene, standIn, frameOf, fov: 55, session: { prefer: 'ar', fallback: true, features: ['hand-tracking', 'hit-test', 'anchors'] },
         frame(frame) {
           const current = latest.current.publicView, now = latest.current.serverNowMs(), head = frame.local.head, input = frame.input, dt = frame.dtSeconds; let placedNow = false;
           if (current && current.rev !== rev) { rev = current.rev; tune = readTune(current.tune); }
           if (current && !synced) { synced = true; for (const [key, value] of Object.entries(keptTune())) if (isTuneKey(key) && typeof value === 'number' && snapTune(key, value) !== tune[key]) void latest.current.sendAction({ t: 'tune', turn: current.turn, key, value }).catch(() => {}); }
           // A new session always places afresh.
-          if (frame.presenting !== presenting) { presenting = frame.presenting; stage.placed = false; }
+          if (frame.resumed || frame.presenting !== presenting) {
+            presenting = frame.presenting; stage.placed = false; tuning = -1; dwellAt = null; dwellFor = 0;
+            aim.fresh = false; armed = grabbed = null; two = null;
+          }
+          lookDown.mesh.visible = false;
           if (!stage.placed) {
-            // Follow a real surface under the gaze when the session finds one, else the spot on the floor being looked or pointed at.
-            const found = stage.surface(mounted.link, frame.xrFrame), ray = frame.presenting ? gazeRay(head) : frame.local.ray, reach = ray.d[1] < -.05 ? -ray.o[1] / ray.d[1] : 9;
-            const dx = ray.o[0] + ray.d[0] * reach - head.p[0], dz = ray.o[2] + ray.d[2] * reach - head.p[2], far = Math.hypot(dx, dz) || 1, near = Math.max(tune.near / 100 - .3, Math.min(tune.near / 100 + .3, far));
-            const at: Vec3 = found?.p ?? [head.p[0] + dx / far * near, 0, head.p[2] + dz / far * near], yaw = Math.atan2(head.p[0] - at[0], head.p[2] - at[2]);
+            const spot = placement(head.p, frame.presenting ? gazeRay(head) : frame.local.ray, tune);
+            const found = stage.surface(mounted.link, frame.xrFrame, spot.accepts), canPlace = input.worn && spot.down;
+            lookDown.mesh.visible = input.worn && !spot.down;
+            const at = found?.p ?? spot.floor, yaw = Math.atan2(head.p[0] - at[0], head.p[2] - at[2]);
             stage.group.position.set(...at); stage.group.rotation.set(0, yaw, 0); Object.assign(want, { x: 0, z: 0, yaw: 0, scale: tune.size / 100 }); Object.assign(hold, want);
             // A steady look puts the house down as well as a pinch does: a pinch the cameras miss must not leave the wearer stuck before the game has begun.
             // (Counted in real seconds, a second a frame at most: three seconds of looking are three seconds on glasses that draw slowly, too.)
-            if (dwellAt && Math.hypot(at[0] - dwellAt[0], at[2] - dwellAt[2]) < .12) dwellFor += Math.min(1, (frame.nowMs - dwellMs) / 1000); else { dwellAt = at; dwellFor = 0; } dwellMs = frame.nowMs;
+            if (canPlace && dwellAt && Math.hypot(at[0] - dwellAt[0], at[1] - dwellAt[1], at[2] - dwellAt[2]) < .12)
+              dwellFor += Math.min(1, (frame.nowMs - dwellMs) / 1000);
+            else { dwellAt = canPlace ? at : null; dwellFor = 0; }
+            dwellMs = frame.nowMs;
             // A real headset's 2D page only previews the house; a stand-in or a session chooses the spot.
             if (!frame.presenting && !standIn) stage.placeAt(at, yaw);
-            else if (input.pressed && !frame.uiUsed || tune.dwell > 0 && dwellFor >= tune.dwell) { if (found) stage.placeOn(found, head); else stage.placeAt(at, yaw); placedNow = true; dwellAt = null; dwellFor = 0; if (tune.echo) sfx.play('place'); }
+            else if (canPlace && (input.pressed && !frame.uiUsed || tune.dwell > 0 && dwellFor >= tune.dwell)) { if (found) stage.placeOn(found, head); else stage.placeAt(at, yaw); placedNow = true; dwellAt = null; dwellFor = 0; if (tune.echo) sfx.play('place'); }
           }
+          sign.visible = !lookDown.mesh.visible;
           // The turn waits until the house stands somewhere: until then the glasses do not count as worn.
           stage.track(mounted.link, frame.xrFrame); mounted.ready = stage.placed; stage.group.updateWorldMatrix(true, false);
-          const live = current?.phase === 'live', hunt = live && current.sub === 'hunt', hide = live && current.sub === 'hide', h = HOUSES[current?.house ?? 0], mine = sent && stage.placed ? scalePose(sent, 1 / hold.scale) : null;
+          const live = current?.phase === 'live', hunt = live && current.sub === 'hunt', hide = live && current.sub === 'hide', h = HOUSES[current?.house ?? 0], mine = stage.placed && input.worn ? inputInFrame(input, house.group) : null;
           if (current && current.turn !== turnWas) { turnWas = current.turn; slid = sized = false; tuning = -1; }
+          if (hunt) tuning = -1;
           // A hint nobody manages for a while steps aside for the next: hand tracking may simply not see two hands here.
-          const hint = !current ? '' : !current.popped ? HINTS.pop : !slid ? HINTS.slide : !sized ? HINTS.size : shakes(current);
+          const hint = !current ? '' : hide && current.hide <= 7000 ? `PINCH A SUSPECT\nREAL PROPS COST ${RULES.missMs / 1000}S` : !current.popped ? HINTS.pop : !slid ? HINTS.slide : !sized ? HINTS.size : shakes(current);
           if (hint !== hintWas || !hide) { hintWas = hint; hintAt = frame.nowMs; } else if (frame.nowMs - hintAt > 12000) { if (hint === HINTS.slide) slid = true; else if (hint === HINTS.size) sized = true; }
           house.light({ additive: frame.blend === 'additive', glow: tune.glow / 100, dark: current?.rule === 1 && hunt, ring: tune.ring / 100 });
           const draw = paint(current, mine?.head ?? null, !stage.placed, frame.nowMs, dt, tune, hint, tune.echo, tune.dwell ? dwellFor / tune.dwell : 0);
           // What a pinch would poke: a prop or a mouse in sight, a table, bed or bench to rattle, or, under the dust sheet, the warm-up's dust bunny.
           const suspects: Suspect[] = hunt ? [...draw.props.map(prop => ({ id: prop.id, x: prop.x, z: prop.z, tall: TALL.prop })), ...draw.mice.map(mouse => ({ id: mouse.id, x: mouse.x, z: mouse.z, tall: TALL.mouse })), ...h.rattles]
-            : hide && current.drill.length ? [{ id: current.drill[0], x: current.drill[1] / 1000, z: current.drill[2] / 1000, tall: TALL.prop, y: TALL.sheet }] : [];
-          // A tracked hand trembles: the ray that aims is eased a little (the stand-in's pointer is not).
-          if (mine) { const k = aim.fresh && frame.presenting && tune.steady ? 1 - Math.exp(-dt * 1000 / tune.steady) : 1; for (const i of [0, 1, 2] as const) { aim.o[i] += (mine.ray.o[i] - aim.o[i]) * k; aim.d[i] += (mine.ray.d[i] - aim.d[i]) * k; } const long = Math.hypot(...aim.d) || 1; aim.d = [aim.d[0] / long, aim.d[1] / long, aim.d[2] / long]; }
+            : hide && current.drill.length ? [{ id: current.drill[0], x: current.drill[1] / 1000, z: current.drill[2] / 1000, tall: .165, y: TALL.sheet }] : [];
+          // Smooth continuous hover. A press can come from the other hand, so judge both edges on their own rays.
+          if (mine) { const k = aim.fresh && frame.presenting && !input.pressed && !input.released && tune.steady ? 1 - Math.exp(-dt * 1000 / tune.steady) : 1; for (const i of [0, 1, 2] as const) { aim.o[i] += (mine.ray.o[i] - aim.o[i]) * k; aim.d[i] += (mine.ray.d[i] - aim.d[i]) * k; } const long = Math.hypot(...aim.d) || 1; aim.d = [aim.d[0] / long, aim.d[1] / long, aim.d[2] / long]; }
           aim.fresh = !!mine;
-          const aimed = mine && !frame.hover ? aimAt(aim, suspects, tune.aim * Math.PI / 180) : null; aimedId = aimed?.id ?? null;
+          if (!input.worn || input.cancelled) { armed = grabbed = null; two = null; }
+          const aimed = mine && !frame.hover ? aimAt(aim, suspects, tune.aim * Math.PI / 180, armed) : null; aimedId = aimed?.id ?? null;
           // The pointing ray and the pinching hands in the stage's space: the floor point under the ray is what a pinch takes hold of.
           const o = inStage(input.ray.o).clone(), d = inStage([input.ray.o[0] + input.ray.d[0], input.ray.o[1] + input.ray.d[1], input.ray.o[2] + input.ray.d[2]], tip).sub(o), reach = d.y < -.05 ? -o.y / d.y : Infinity, floor = reach < 6 ? [o.x + d.x * reach, o.z + d.z * reach] as const : null;
           const left = input.hands.left, right = input.hands.right;
           if (stage.placed && !placedNow && left?.pinching && right?.pinching) {
             // Two hands: the house point between them stays between them, turns with them, and grows as they part.
             const a = inStage(left.pinch).clone(), b = inStage(right.pinch, tip), mid = [(a.x + b.x) / 2, (a.z + b.z) / 2] as const, wide = a.distanceTo(b), turn = Math.atan2(a.z - b.z, b.x - a.x);
-            two ??= { held: onHouse(want, ...mid), wide, turn, yaw: want.yaw, scale: want.scale }; armed = grabbed = null; twoHands(want, two, mid, wide, turn); sized = true;
+            armed = grabbed = null;
+            if (wide < .035) two = null;
+            else {
+              two ??= { held: onHouse(want, ...mid), wide, turn, yaw: want.yaw, scale: want.scale };
+              twoHands(want, two, mid, wide, turn); sized = true;
+            }
           } else if (stage.placed && !placedNow) {
             two = null;
             if (input.pressed && !frame.uiUsed) { if (aimed) { armed = aimed.id; armedAt = frame.nowMs; } else if (floor) { grabbed = onHouse(want, ...floor); from = [want.x, want.z]; } }
@@ -137,7 +153,8 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
             if (!input.select) armed = grabbed = null;
           }
           // Ease to where the hands put it, and stand the house on the stage: an unscaled frame the pose is sent in, with the house scaled inside it.
-          const ease = tune.glide ? 1 - Math.exp(-dt * 1000 / tune.glide) : 1; for (const key of ['x', 'z', 'yaw', 'scale'] as const) hold[key] += (want[key] - hold[key]) * ease;
+          const ease = tune.glide ? 1 - Math.exp(-dt * 1000 / tune.glide) : 1; for (const key of ['x', 'z', 'scale'] as const) hold[key] += (want[key] - hold[key]) * ease;
+          hold.yaw += shortTurn(want.yaw - hold.yaw) * ease;
           const [fx, fz, turned] = framePlace(hold); frameOf.position.set(fx, 0, fz); frameOf.rotation.y = turned; house.group.scale.setScalar(hold.scale);
           house.aim(aimed, armed !== null); house.hand(aimed || !floor || !stage.placed || frame.hover ? null : two ? two.held : grabbed ?? onHouse(hold, ...floor), !!(two || grabbed));
           // The sign floats just past the far side of the house from the wearer (wherever the house has been slid, turned or stretched to), low enough
@@ -148,7 +165,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
           for (const name of ['prev', 'less', 'more', 'next', 'reset', 'done'] as const) show(name, open);
           if (hunt) { buttons.shake.enabled = current.shakes > 0 && !current.quake; buttons.shake.set({ eyebrow: current.quake ? 'Shaking!' : `${current.shakes} left`, title: 'Shake', tone: current.shakes && !current.quake ? 'coral' : 'cream' }); }
           // While the wearer chooses a spot the sign is small and right where they look: over the middle of the outline, which follows the gaze.
-          const at = inStage(input.head.p), away = Math.atan2(-at.x, -at.z), settle = 1 - Math.exp(-dt / .25); angle += Math.atan2(Math.sin(away - angle), Math.cos(away - angle)) * (1 - Math.exp(-dt / .35));
+          const at = inStage(input.head.p), away = Math.atan2(-at.x, -at.z), settle = 1 - Math.exp(-dt / .25); angle += shortTurn(away - angle) * (1 - Math.exp(-dt / .35));
           const edge = Math.max(...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([sx, sz]) => { const x = sx * HX * hold.scale, z = sz * HZ * hold.scale; return (fx + x * Math.cos(turned) + z * Math.sin(turned)) * Math.sin(angle) + (fz - x * Math.sin(turned) + z * Math.cos(turned)) * Math.cos(angle); }));
           out += ((stage.placed ? Math.max(.8, edge + .15) : 0) - out) * (stage.placed && out ? settle : 1);
           rise += ((stage.placed ? tune.sign / 100 + (buttons.start.mesh.visible || buttons.move.mesh.visible || open ? .32 : 0) : .3) - rise) * settle;
@@ -167,15 +184,18 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
           mounted.ui.point(input.ray, far, aimed ? 'valid' : 'idle', input.rayFrom === 'hand');
         },
         // The server judges sight in the house's own frame and measure: the pose leaves here in the stage frame the house stands in, divided by the house's size.
-        onPose(_packed, pose) { sent = pose; latest.current.setInput({ pose: packPose(scalePose(pose, 1 / hold.scale)), scale: Math.round(Math.max(SCALE.min, Math.min(SCALE.max, hold.scale)) * 1000) / 1000 }); },
+        onPose(_packed, pose) { latest.current.setInput({ pose: packPose(scalePose(pose, 1 / hold.scale)), scale: Math.round(Math.max(SCALE.min, Math.min(SCALE.max, hold.scale)) * 1000) / 1000 }); },
         onReady: ready, onError: fail,
       });
-      mounted.rig.add(stage.group); stage.group.add(frameOf, backdrop.floor, sign); frameOf.add(house.group);
+      mounted.rig.add(stage.group); stage.group.add(frameOf, backdrop, sign); frameOf.add(house.group);
       // A stand-in starts out seated and looking at the floor, where the house goes. (No effect inside a session.)
       mounted.standIn.lean(0, 1.15, 0); mounted.standIn.look(0, -.75);
       // The clock rides the sign with Turn, Size and Shake (or Tune) under it, and Start and Move under those between turns. Wide, tall targets: a pinch wobbles.
       // Tune swaps all of it for the tuning table: one number at a time, with which way to turn it.
       const ui = mounted.ui, status = ui.panel(.8, .3, { title: 'Teapot Tiptoe' }), tuner = ui.panel(.8, .46, {}), step = (by: number) => () => { const key = TUNE_KEYS[tuning]; if (key) retune(key, tune[key] + by * TUNE_SPEC[key].step); };
+      const lookDown = ui.panel(.93, .26, { title: 'Look down to place', lines: ['Choose a spot on a table or the floor.'], tone: 'sky' });
+      lookDown.mesh.visible = false;
+      mounted.hud.group.add(lookDown.mesh);
       const buttons: Record<Button, XrButton> = {
         start: ui.button(.5, .28, { eyebrow: 'Pinch to', title: 'Start', tone: 'lime' }, () => send('start')), move: ui.button(.28, .2, { title: 'Move it', tone: 'sky' }, () => { stage.placed = false; }),
         turn: ui.button(.25, .2, { title: 'Turn', tone: 'grape' }, () => { want.yaw += Math.PI / 2; sized = true; }), size: ui.button(.25, .2, { title: 'Size', tone: 'sky' }, () => { want.scale = SCALES.find(size => size > want.scale + .01) ?? SCALES[0]; sized = true; }),
@@ -200,7 +220,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
       // The TV draws the house life size in its own measure and the wearer as the giant they are to it: the mirror's rig is scaled by one over the size the wearer shows the house at.
       const size = () => (latest.current.publicView?.scale || SCALE.start * 1000) / 1000, music = { at: 0, bar: 0 }; let tune = tuned(), rev = -1, phase: View['phase'] | undefined;
       const mirror = mountXrMirror(canvas.current!, {
-        signal: scope.signal, scene, quality, far: 200,
+        signal: scope.signal, scene, far: 200,
         outside: { place(camera, head, yaw) { const k = 1 / size(); camera.position.set(.8 * k, .55 * k, 1.9 * k).applyAxisAngle(camera.up, yaw).add(head); camera.lookAt(head.x * .35, 0, head.z * .35); } },
         frame(nowMs, dt) {
           const current = latest.current.publicView, pose = track.current.sample(latest.current.serverNowMs()), worn = pose?.worn ? pose : null, scale = size(), live = current?.phase === 'live';
@@ -218,7 +238,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
         },
         onReady: ready, onError: fail,
       });
-      scene.add(house.group, backdrop.floor);
+      scene.add(house.group, backdrop);
     }
     return () => { setHeadset(null); scope.dispose(); };
   }, [props.roundId, props.signal, wearer]);

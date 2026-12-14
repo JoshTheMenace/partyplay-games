@@ -4,8 +4,8 @@
  * size, the glasses' view, both phones, and a caption line that changes as the game is explained. Also cuts stills.
  * Run from the platform root:
  *
- *   node packages/games/somethings-off/tools/compose.mjs [--frames output/xr-prototypes/somethings-off/raw.mp4.frames]
- *     [--captions output/xr-prototypes/somethings-off/captions.json] [--out output/xr-prototypes/somethings-off/demo.mp4]
+ *   node packages/games/somethings-off/tools/compose.mjs [--frames output/astra-xr/somethings-off/raw.mp4.frames]
+ *     [--captions output/astra-xr/somethings-off/captions.json] [--out output/astra-xr/somethings-off/demo.mp4]
  *     [--phone-every 2] [--stills 3:ready,17:study,28.5:dark]     seconds, each with an optional name
  *
  * Text is drawn by ffmpeg with the collection's display font (public/fonts/LilitaOne-Regular.ttf).
@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const DIR = 'output/xr-prototypes/somethings-off';
+const DIR = process.env.XR_OUT ?? 'output/astra-xr/somethings-off';
 const { values: args } = parseArgs({ options: { frames: { type: 'string', default: `${DIR}/raw.mp4.frames` }, captions: { type: 'string', default: `${DIR}/captions.json` }, out: { type: 'string', default: `${DIR}/demo.mp4` }, 'phone-every': { type: 'string', default: '2' }, stills: { type: 'string', default: '' }, fps: { type: 'string', default: '30' } } });
 const fps = Number(args.fps), every = Number(args['phone-every']), work = resolve(args.frames), text = `${work}/text`, font = resolve('public/fonts/LilitaOne-Regular.ttf').replace(/:/g, '\\:');
 const count = pane => existsSync(`${work}/${pane}`) ? readdirSync(`${work}/${pane}`).filter(name => name.endsWith('.jpg')).length : 0, frames = count('tv');
@@ -27,7 +27,7 @@ rmSync(text, { recursive: true, force: true }); mkdirSync(text, { recursive: tru
 
 // The layout, in pixels of a 1920x1080 frame.
 const TV = [24, 92, 1280, 720], GLASSES = [1328, 92, 568, 320], PHONE = [[1328, 456, 280, 606], [1616, 456, 280, 606]], CAPTION = [24, 836, 1280, 226];
-const INK = '0x0b1030', CREAM = '0xfff6e5', SUN = '0xffd24a', SKY = '0x28c6e7';
+const INK = '0x061625', CREAM = '0xfff6e5', SUN = '0xffd67b', SKY = '0x65eadf';
 const file = (name, value) => { writeFileSync(`${text}/${name}.txt`, value); return `${text}/${name}.txt`.replace(/:/g, '\\:'); };
 const label = (name, value, x, y, color, size = 22) => `drawtext=fontfile=${font}:textfile=${file(name, value)}:x=${x}:y=${y}:fontsize=${size}:fontcolor=${color}`;
 const frame = ([x, y, w, h]) => `drawbox=x=${x - 4}:y=${y - 4}:w=${w + 8}:h=${h + 8}:color=${CREAM}:t=fill,drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=black:t=fill`;
@@ -36,9 +36,9 @@ const wrap = (value, width = 54) => { const lines = ['']; for (const word of val
 
 const backdrop = [
   frame(TV), frame(GLASSES), ...phones.map(index => frame(PHONE[index])),
-  `drawbox=x=${CAPTION[0]}:y=${CAPTION[1]}:w=${CAPTION[2]}:h=${CAPTION[3]}:color=0x141b4d:t=fill`, `drawbox=x=${CAPTION[0]}:y=${CAPTION[1]}:w=10:h=${CAPTION[3]}:color=${SUN}:t=fill`,
-  label('title', 'Something’s Off', 24, 14, SUN, 46), label('sub', 'XR prototype  ·  one memoriser in the glasses, everyone else meddling on phones', 400, 32, '0xa9b3e6', 24),
-  label('tv', 'THE TV: OVER THE WEARER’S SHOULDER, WITH THEIR OWN VIEW INSET', TV[0], TV[1] - 30, SUN), label('glasses', 'IN THE GLASSES (STAND-IN HEADSET)', GLASSES[0], GLASSES[1] - 30, SKY),
+  `drawbox=x=${CAPTION[0]}:y=${CAPTION[1]}:w=${CAPTION[2]}:h=${CAPTION[3]}:color=0x113542:t=fill`, `drawbox=x=${CAPTION[0]}:y=${CAPTION[1]}:w=10:h=${CAPTION[3]}:color=${SUN}:t=fill`,
+  label('title', 'Something’s Off', 24, 14, SUN, 46), label('sub', 'Android XR  ·  one detective in the glasses  ·  up to 63 phones', 400, 32, '0x9de3d5', 24),
+  label('tv', 'ON THE TV  ·  OVER THE DETECTIVE’S SHOULDER', TV[0], TV[1] - 30, SUN), label('glasses', 'IN THE GLASSES (STAND-IN HEADSET)', GLASSES[0], GLASSES[1] - 30, SKY),
   ...phones.map(index => label(`phone${index}`, ['SAM’S PHONE', 'BO’S PHONE'][index], PHONE[index][0], PHONE[index][1] - 30, SKY)),
 ].join(',');
 // Captions: each stays until the next one, fading in over a third of a second.

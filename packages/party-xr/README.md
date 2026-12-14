@@ -6,6 +6,11 @@ Game agents: do not edit this package. Append what you need to [REQUESTS.md](REQ
 
 ## Changes
 
+- 2026-12-13. `xrHeadset: true` reserves a single headset place and marks an XR game for the catalog. The lobby receives the optional `cover` and `maxPlayers` props from the platform. Readiness follows confirmation from the room. Keep headset-only messages in the device seat’s private view.
+- `onPose(packed, pose, sampledAtMs, view?)` receives the frame after placement and before rendering. Use the same sample to update hands in board space. A release outside the frame loop has no `view`. After a loss of joint tracking the fingers must open before another joint pinch registers.
+- Short pinches survive a missed frame. Hidden, interrupted and ended sessions release held input. When using the stand-in, the `controls` prop on `XrHeadsetPanel` can explain game-specific controls. The outside view builds an articulated wearer only when the game shows one.
+- `freezeRoom` in `tools/room.mjs` aligns the server with page clocks. `stepped: true` on a test app also paces snapshots and heartbeats against the test clock. The recorder writes `timeline.json` beside captured frames, including takes, errors and disconnects. Real-time QA scripts can use `captureStill(page, path)` to take a PNG of the current viewport without Playwright’s layout wait.
+
 - 2026-12-07, additive (thin-air): `tools/emulated-xr.mjs` takes an optional `--probe "<expression>"`, evaluated on the headset page once the emulated device is drawing two eyes; the value is logged and saved as `probe` in report.json. Left out, the check is exactly as before.
 - 2026-12-06, additive (thin-air): `XrLobbyView` takes an optional `note` that replaces the host's "… is a prototype" line on the display (`null` shows none). Left out, the line is exactly as before.
 - 2026-12-04, additive (tiny-town-tantrum): a `tools/record-demo.mjs` scenario may set `phoneEvery` to photograph the phone panes every Nth video frame. The default is 3 (ten pictures a second), as before; `phoneEvery: 1` gives the phones the video's full frame rate, for games whose phones show fast 3D.
@@ -112,7 +117,7 @@ LobbyView: props => <XrLobbyView {...props} title="My Game" prefer="ar" phones="
 - **Any device:** "This device is the glasses" → "Stand-in headset (no XR)".
 - **Phones:** one Ready button.
 
-The manifest for an XR game: `players: { min: 1, max: 9 }` (the headset alone is a legal room, with computer players), `orientation: { controller: 'any', personalView: 'any' }`, `timing: 'realtime'`, `input: ['state', 'action']`, a `simulation` profile (30 Hz steps and 30 Hz snapshots are enough for a mirror), `privatePlayerViews: true` if the wearer has secrets, `supportsSolo: false`.
+Set `xrHeadset: true` on shared-display XR manifests. For eight player phones use `players: { min: 1, max: 9 }` (the headset alone is a legal room, with computer players), `orientation: { controller: 'any', personalView: 'any' }`, `timing: 'realtime'`, `input: ['state', 'action']`, a `simulation` profile (30 Hz steps and 30 Hz snapshots are enough for a mirror), `privatePlayerViews: true` if the wearer has secrets, `supportsSolo: false`.
 
 ## Turns
 
@@ -165,7 +170,7 @@ const headset = mountXrHeadset(canvas, {
 });
 ```
 
-Other options: `quality` (`'low'` drops antialiasing; read the shell's `party.sceneQuality` preference), `fov`, `near`, `far` for the 2D preview camera, `clock` (see [Judging a moment](#the-mirror)), `configure(renderer)` and `onMetrics`.
+Other options: `quality` (defaults to the local `xrQuality()` setting), `fov`, `near`, `far` for the 2D preview camera, `clock` (see [Judging a moment](#the-mirror)), `configure(renderer)` and `onMetrics`.
 
 `mountXrHeadset` wraps `mountThreeScene` (same readiness barrier, metrics and cleanup) and gives you:
 
@@ -203,7 +208,8 @@ type XrInput = {
 ```
 
 - **Select** is the session's `selectstart` / `selectend`: a pinch with tracked hands, a trigger if a controller ever appears, a click or tap on the stand-in. `pressed` is true for one frame. If a browser tracks hand joints but never fires `select` for them, a thumb-to-index pinch measured from the joints is used instead (it switches itself off at the first real event).
-- **The ray** follows the pinching hand while it pinches, otherwise the right hand's ray, otherwise head gaze. Design for a ray that wobbles: `XrUi` grows every button by about four degrees; do the same for your own targets (snap to the nearest valid one).
+- **Placement on return**. `frame.resumed` is true on the first worn frame after entering, a visibility or reference-space reset, or prolonged loss of tracking. Use it to place a board relative to the wearer’s new pose. Brief tracking losses release a grip but keep the board in place.
+- **The ray** follows the pinching hand. Between pinches it stays on that hand while tracked, otherwise it uses the next valid ray, preferring the right hand, then head gaze. Design for a ray that wobbles: `XrUi` grows every button by about four degrees; do the same for your own targets (snap to the nearest valid one).
 - **Hands** exist only with hand tracking. `tip` is the index fingertip; `pinch` is the midpoint of thumb and index, which is where air-drawn ink should come from; `pinching` is measured from the joints; `palm` is the palm centre and `open` says the fingers are extended (a swat, a wave). The stand-in synthesizes a right hand 45 cm along its pointer ray, pinching while the button is held, so hand games work with a mouse.
 - **`blend`**: on `additive` (see-through optics) black is invisible and dark content disappears. Keep AR content bright and saturated; the UI kit already drops dark fills there. `opaque` and `alpha-blend` can show anything.
 
@@ -323,6 +329,8 @@ if (view.input.pressed && !view.uiUsed) found ? stage.placeOn(found, view.local.
 stage.track(headset.link, view.xrFrame);                                    // follows the anchor, if the session gave one
 ```
 
+Pass an optional third argument to `stage.surface`, such as `(p, up) => up > .94 && p[1] < view.local.head.p[1] - .35`, to choose the first hit on a suitable horizontal surface below the eyes. `up` is the vertical component of the surface normal. Check the user’s gaze and range before placing a fallback.
+
 Pass `frameOf: stage.group` to `mountXrHeadset`. The pose then arrives relative to the stage, the TV leaves `mirror.rig` at the origin, and nobody needs to know where the real table is. `placeAhead` needs no surface and is what a stand-in and a device without hit test use. For a game that plays around the wearer's body rather than on a table, `stage.placeAt([head.x, 0, head.z], yawOf(head.q))` at the start of a turn puts the stage origin under the wearer, facing their way.
 
 ## Flinch meter
@@ -351,7 +359,9 @@ scope.defer(() => sfx.dispose());
 sfx.play('pop', { pan: -0.4 });   // pan: −1 left … 1 right, the direction of the thing relative to the listener's heading
 ```
 
-Oscillators and filtered noise only: no audio files, no music. It follows the shell's Sound switch and unlocks on the first gesture or on entering XR. Give the TV and the headset each their own `XrSfx`.
+Oscillators and filtered noise play through a common limiter. They follow the shell’s Sound switch and unlock on the first gesture or on entering XR. Give the TV and the headset each their own `XrSfx`.
+
+For a TV score, `src/score.ts` turns written bars into ordinary sound recipes. Merge the returned recipes into the TV player, create one conductor per mount and call it with the frame time and a section name. Pass `null` to stop scheduling. The conductor schedules up to 70 ms ahead and skips missed bars when a screen wakes. The recording uses the same scheduled times. See the music-box waltz in Something’s Off and the change of pace in Tiny Town Tantrum.
 
 ## Performance rules for stereo
 
@@ -361,7 +371,7 @@ The glasses are a mobile chipset drawing every frame twice. Software WebGL on th
 - `MeshBasicMaterial` or `MeshLambertMaterial`. No shadows, no post-processing, no render targets, no transparent overdraw near the eyes. One or two lights.
 - Textures 1024 or smaller; UI panels redraw only when their content changes (`XrPanel.set` is already change-checked). Do not redraw a canvas texture every frame.
 - No allocation in `frame`: reuse vectors. A garbage-collection pause is a dropped stereo frame.
-- Leave `framebufferScale` at .85 unless text is unreadable. `quality: 'low'` drops antialiasing.
+- The TV and headset read `xrQuality()` at mount. Pass `quality: xrQuality()` when mounting a 3D phone view directly. The per-device **Use lighter 3D graphics** switch stores `party.xr.quality`. Older installs fall back to `party.sceneQuality`, then `balanced`. Low disables antialiasing, caps pixel ratio at one and limits the immersive framebuffer scale to .72. Leave the normal scale at .85 unless text is unreadable.
 - Never move the wearer's camera for them except by a teleport they asked for. No smooth turning, no forced rotation, no falling, no acceleration. If you animate a move, keep it short and offer blink as the default.
 - Keep text 1.2 m or farther away and near eye level; nothing the wearer must read at the edge of view.
 - DOM over the canvas is not free either. A HUD that follows every snapshot repaints thirty times a second; pass the view through `useSlowed(view, 100)` before rendering DOM from it, and keep large blurred shadows off anything that changes. (`XrMirrorFrame` paints its vignette once, on its own layer.)
@@ -422,6 +432,8 @@ Desktop Chrome with Meta's Immersive Web Emulator extension is another way to po
 
 ### Browser helpers and the emulated-WebXR check
 
+Set `XR_OUT` to a separate directory for each QA run to collect `browser-stats.json` when the browser closes. Each row represents a page, in opening order. The report includes sampled WebGL submissions, scene preparation and action acknowledgement times, and the size and timing of snapshots. `RealMs` uses the QA machine’s clock. `PageMs` and `GameMs` can follow the scenario clock. A stepped run measures draw cost and game timing. Measure frame rate and input lag on the actual device.
+
 `tools/room.mjs` has the Playwright helpers every script here uses (`launch`, `openPage`, `hostGame`, `joinSeat`, `readyPhone`, `claimHeadset`, `standIn`). Playwright is not a dependency: set `PLAYWRIGHT_CORE` to a directory that contains `playwright-core`.
 
 **Use `launch()` from that file, or copy its flags.** On a machine with no GPU, headless Chromium with software WebGL also routes 2D canvases and ordinary page painting through the software GPU and compiles a shader on the CPU for every new kind of shape. The first time a page shows a 2D map or a busy HUD it freezes, for up to a minute under load; the room server's heartbeat then drops it and you see "Connection lost" and a scene that reloads for ever. It looks like a game bug and is not. `--disable-gpu-rasterization --disable-accelerated-2d-canvas` beside the swiftshader flags removes it (measured here: a 57-second freeze became none). `openPage` also sets the shell's graphics preference to low (`localStorage['party.sceneQuality'] = 'low'`); read it in your scene and pass it as `quality` so software frames stay cheap.
@@ -445,7 +457,7 @@ PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node --import tsx packages/party-xr
   --build my-demo-run --scenario packages/games/<id>/tools/demo.mjs --port 4412      # → output/xr-prototypes/<id>/demo.mp4
 ```
 
-Options: `--out <file.mp4>`, `--fps 30`, `--max-seconds 120` (the scenario fails if it runs longer), `--keep-frames` (keep the captured pictures next to the video). The video is 1280 × 720, H.264, yuv420p, 30 fps.
+The recorder defaults to 1280 × 720 H.264 at 30 fps with a 120-second limit. Set the destination, rate and limit with `--out <file.mp4>`, `--fps 30` and `--max-seconds 120`. Add `--keep-frames` to retain the captures beside the video, or `--frames-only` for games with their own composer. The latter saves the captures, timeline and available soundtrack in `<file.mp4>.frames` and skips the generic layout.
 
 **How it stays smooth on a machine that renders in software:** nothing runs in real time. The recorder starts the party server in its own process on a clock it owns, makes the room through the ordinary lobby, and then freezes every page's clock (Date, `performance.now`, timers, `requestAnimationFrame`). For each video frame it moves all the clocks on by exactly one thirtieth of a second, lets the server tick, lets each page run that slice, and takes the picture the compositor already drew (the DevTools screencast). Producing a frame may take a second; the video plays at true speed. Expect roughly ten to thirty minutes of work for a hundred seconds of video, depending on how busy the machine is.
 

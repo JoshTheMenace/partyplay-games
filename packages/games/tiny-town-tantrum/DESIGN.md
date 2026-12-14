@@ -1,119 +1,121 @@
-# Tiny Town Tantrum: design
+# Tiny Town Tantrum design
 
-Prototype, 2026-12-04. One person wears XR glasses and is a giant having a tantrum over a toy town that floats at table height in front of them. Their real hands are the weapons. Everyone else is a tiny driver on a phone, seen in 3D from behind their own car, trying to charge the Tickle Ray in the middle of town. One mode, one complete loop. A giant over a small town is a genre idea; the name, rules, town, models, sounds and UI here are original.
+[Play and verification](README.md) · [XR conventions](../../party-xr/README.md)
 
-Status, how to try it and what was tested: [README.md](README.md). Shared XR pieces: [party-xr](../../party-xr/README.md).
+A giant sees a miniature town within arm's reach. A driver sees that same giant filling the sky. A TV viewer sees both the person looming over the streets and what that person is looking at. The town has to repeatedly cross open streets to charge the Tickle Ray. It can take risks for double charge, draw a pat with an empty car, time a shield or reopen a flattened shop. The giant decides which streets to defend, when to interrupt a repair and where to spend a charged pat.
 
-## Why this shape
+## Turns and seats
 
-- **The giant's verbs are things an arm already knows.** Slam, swat, pinch, lean in. No menus, no pointing ray, no buttons during a turn. Every verb is judged from motion, so the wearer is always moving, which is what makes them worth watching.
-- **The town has a job, not just a hiding place.** Batteries from four corner shops to the ray in the middle means every driver must cross open street under the hands, again and again, and the best route is the most exposed one. Three zaps win; the clock running out loses. Both sides can win a turn and both sides score in every turn.
-- **Nobody is ever out.** A squashed car pops back in 3.6 s. A car thrown off the island parachutes back in. A flattened shop is pumped back up by anyone who parks beside it. The cost of being hit is time and the battery on your roof, never the rest of the turn.
-- **Three screens, three pictures.** The glasses see the town from above with their own hands in it. A phone sees the same town from street level with a giant in the sky. The TV watches the giant from a news helicopter. Nothing is secret, so there are no private views.
+`src/server.ts` wraps the shared XR turn director. A shuffled human queue feeds Sprint (1 turn), Tour (3 turns, 2 for a pair) or Relay (6 turns). In-round rematches rotate that queue and reset match points. A larger group can keep passing the glasses without committing to 32 turns. The wearer gets one scoring seat, even with no phones. With phones present, the headset is a separate device and the wearer is one of the phone players. Bots fill to four cars by default, always when playing alone. They never enter the standings.
 
-## The loop
+- **Handoff and ready.** A stable worn pose opens the placement controls. Either the headset or the named player can confirm start. The named player can pass, and others can skip after 12 seconds. No ready countdown starts play.
+- **Live.** Each turn lasts 45, 60, 90 or 120 seconds, ending immediately on the third zap. A lost headset pauses after a two-second grace period. The clock resumes after 800 ms back on. A minute away gives the town the turn without bonuses. An absent phone stops driving, collecting or scoring team bonuses and resets its input counter on return.
+- **Recap and finale.** Seven seconds to see the winning side and gains, then another handoff or a 16-second final scoreboard. **Play again** works in the glasses and on phones here. Otherwise the platform receives all scores and tied ranks. A platform replay starts a fresh round.
 
-A whole evening is one platform round, so the wearer never leaves XR between turns. The turn director is `packages/party-xr/src/turns.ts`; this game adds the town.
+## Town and drivers
 
-| Phase | Glasses | TV | Phones |
-| --- | --- | --- | --- |
-| `handoff` | The town appears in front of whoever puts them on | "Mira, you're the giant!" | Giant: "put on the glasses". Others: what to do |
-| `ready` | A billboard behind the town, 1.25 m from the eyes with its card at eye level: **Clear a space first**, a big **I have room: start** button, and **Move town here / Higher / Lower** | "Mira is clearing a space…" | Giant: **Start my turn**, **Skip my turn**. Others can skip an absent giant after 12 s |
-| `live` (90 s; 60 or 120 in Settings) | The town, their hands as cartoon gloves, a sign with the clock and the ray's charge, an arrow to the most dangerous battery when it is out of view | Helicopter shot, giant cam, standings, clock, ray meter, a breaking-news line | Third-person driving, stick and Boost |
-| `paused` | (glasses off or lost) | "Waiting for the glasses", clock frozen | A toast; cars stop |
-| `recap` (9 s) | Who won the turn, the tally, points | The same, with every person's gain | Their own gain |
-| `finale` (20 s) | Standings | Standings | Standings, **Play again** (a new evening inside the same round) |
+The 1.02 × 0.64 m island has a five-by-three block grid with seven-centimeter streets, four corner shops and the ray at the center. `src/model.ts` defines the map, collisions, spawn points, shortcuts and tuning. Two blocks open in each district. The same addresses drive art, physics and help.
 
-Everyone is the giant once (twice in Settings); rooms of one play two turns. With people in the room **a turn never starts by itself**: arms are about to swing, so the giant says there is room, in the glasses or on their own phone. A person playing alone has no phone to fall back on if a pinch will not register, so their turn starts after 30 seconds on the card. A giant who leaves the glasses off for a minute forfeits the turn (the town wins it, no bonus).
-
-## The town
-
-A 1.02 m × 0.64 m island: five blocks by three, 12 cm blocks, 7 cm streets. Four battery shops in the corners, the Tickle Ray on the plaza in the middle, towers, houses, cottages and a park between. All positions are in metres in the town's own space (origin at the plaza, y up from the street), which is the space the headset's pose is reported in (`frameOf: stage.group`), so the server never needs to know where the town is in the room.
-
-**Placement and safety.** When the glasses go on, the town is placed 20 cm in front of the wearer's eyes (near edge) and 72 cm below them, clamped to 0.70–1.05 m off the floor: table height for anyone from a small child to a tall adult. The far edge is 84 cm away and the far corners about one metre, so every lot is within a standing arm's reach with a small lean, and nothing asks for a step: it plays standing in 2 m × 2 m. The wearer can re-centre it on themselves (**Move town here**) and nudge it up or down 5 cm at a time before starting. In AR the sky and clouds are hidden and the gloves are not drawn (the wearer sees their own hands); the town is small, opaque and below eye level, so the room stays visible around it.
-
-## Judging the hands (`src/gesture.ts`, `src/sim.server.ts`)
-
-The glasses send one stamped pose per rendered frame as their held input: head, both palms, both index fingertips, open/closed, pinching. The server keeps a short track per hand and reads gestures from consecutive samples. Nothing is judged on the wearer's device and nothing is trusted from a screen.
-
-| Verb | What the hand must do | What it does |
+| District | Landmark | Shortcut |
 | --- | --- | --- |
-| **Slam** | An open hand falling faster than 0.55 m/s (any hand at 1 m/s) that ends within 16 cm of the street. It may stop at roof height: nobody has a table to hit. The hand must lift 6 cm before it can slam again | Squashes vehicles within 7 cm of the palm (3.6 s flat, battery lost), bounces those within 12 cm, flattens the building on the lot under it (9 s; a shop 12 s) |
-| **Swat** | A hand below 8.5 cm moving sideways faster than 0.6 m/s open, or 1.1 m/s closed | Sends vehicles within 6.5 cm of the sweep flying with the hand's velocity; off the island means a parachute back (3 s) |
-| **Pinch** | A pinch starting within 7.5 cm of a vehicle, below 14 cm | Picks it up; it follows the fingertips. Release throws it with the hand's velocity. It wriggles free after 3.5 s, or after half a second of its driver mashing **Wriggle** |
-| **Lean in** | The head within 60 cm of the spot it is looking at on the town | Vehicles within 7.5 cm of that spot drive at 60% speed. A boost breaks away |
+| Spin City | Ferris wheel | Orange strips boost across the central streets |
+| Bubble Bay | Lighthouse | Mint pools protect a car at two outer approaches |
+| Moon Market | Observatory | Purple portals send a loaded car to the plaza |
 
-**A still hand does nothing.** Every verb needs speed between two samples, a slam needs a fall and then a lift, and a hand that is lowered gently, rests on the town, slides slowly or hovers produces no gesture however long it stays (tested in `tests/gesture.test.ts` and `tests/rules.test.ts`). Resting a palm on the ray is worse than nothing: the ray stings a hand that touches it (1.5 s limp, drops what it holds) and shelters cars parked right beside it.
+The shop with a star changes every 10.5 seconds. Its battery gives two charge. A flattened shop takes 12 seconds to recover, with each driver nearby adding three times the base recovery rate. One driver brings that down to three seconds. Other buildings spring back after nine seconds.
 
-**Forgiving on purpose.** These thresholds have never met a real hand. They are set low (a relaxed downward pat is about 1 m/s; the slam needs 0.55), the catch areas are wide (a palm is about 8 cm; the squash radius is 7 cm around its centre, the pinch 7.5 cm around the fingertip), and a closed fist slams too if it comes down hard. They are all in `HAND` in `src/model.ts`.
+A stick points relative to the chase camera. Holding **Route** with a neutral stick uses the street navigation in `src/bot.ts` at 80–98% speed. The driver still handles dodging, shortcuts, boosts and shields. Loaded cars travel at 80% speed. Boost doubles unloaded speed for 650 ms every 3.5 seconds. Shield blocks one hit for up to 1.45 seconds every 8.2 seconds. Street pads have a separate 3.6-second lockout.
 
-**Latency and loss policy.**
+The 32-phone limit leaves one wearer and 31 moving vehicles on a one-meter board. The starting grid offers 24 crossings and eight additional positions along the curbs. Higher traffic would need more road space or another job for extra players. Each shop rotates priority among waiting cars. The full-room test requires all 31 drivers to make a delivery in a Route-only run against a still giant.
 
-- Each pose carries the server-clock time it was sampled. The headset's clock is trusted for the time *between* its samples, not for where they sit in server time: the server keeps one offset for the headset's clock and moves it only as far as it must to keep a stamp within the last 250 ms (`skew` in `src/server.ts`, in front of `PoseHistory(1000, 250)`). Speed is distance over stamped time, so jitter in delivery does not turn into fake speed. Clamping each stamp on its own did: with a clock that ran 17 ms ahead and poses that sometimes missed a tick, a 1.6 m/s slam was judged at 2.1 m/s and a fast one was thrown away as a tracking glitch (found in the demo recorder, now a test).
-- Vehicles are judged **where the server has them now**, not rewound to when the hand moved. The lag favours the driver by the length of the round trip: a driver who saw the shadow and moved is safe. The shadow under each hand is drawn on every screen from the same pose, so it is an honest warning.
-- Samples more than 300 ms apart, or a jump faster than 9 m/s, are a tracking gap: the track starts again and nothing is judged across the gap. (300 ms lets a headset that reports only four or five times a second still play; 9 m/s leaves room for a hard slap, which can pass 6 m/s, while a tracker finding the hand again elsewhere is usually far faster; a pose older than 400 ms has no hands at all.)
-- A hand the cameras lose keeps its grip for 700 ms and then drops what it held. A lost hand never throws.
-- A vehicle that has just come back is safe for 1.1 s.
-- The headset's own gloves are drawn from the pose it just sent, so the wearer sees exactly what the server will judge.
+The starting grid faces open streets. At an outer curb the camera turns toward an interior crossing so the player can steer up to get back into town. The street arrow and compass share a waypoint. They point to the nearest stocked shop, then guide loaded cars toward the ray via a plaza crossing where buildings block the direct route. A nearby hand warns vulnerable drivers and lights Shield when available. Pressing Shield with the other thumb leaves steering active.
 
-## The town's side
+Hits cost cargo and time. A flattened car pops up after 2.8 seconds. A throw uses gravity and lands with a 1.1-second daze or a 2.3-second parachute descent near the curb. Recovering drivers get 1.1 seconds of protection. Cars gently separate with less push in crowded streets. No one is eliminated.
 
-Each phone drives one vehicle (car, van or truck by seat). The stick steers **relative to the camera**: up is away from the lens. Top speed 0.15 m/s (0.12 with a battery on the roof); **Boost** doubles it for 0.65 s every 3.5 s. Streets only: buildings and the island's kerb stop a car.
+## The giant
 
-- Drive into a shop's loading bay to take its battery (the shop restocks in 6 s). Drive it to the plaza: one pip on the ray.
-- The ray needs `2 × vehicles + 1` batteries per zap in a 90-second turn (9 with four vehicles), scaled with the turn's length (6 in a 60-second turn, 12 in a 120-second one) and never more than 12. A zap tickles the giant: both hands go limp for 2.6 s and drop what they hold. **Three zaps win the turn for the town.**
-- A flattened shop sells nothing for 12 s unless vehicles park beside it and pump: each one adds three times the normal speed, so one car has it back in about 3 s.
-- Being stared at slows you; being held, mash **Wriggle**.
+`src/wearer.ts` anchors the near edge 20 cm ahead, with the ground 72 cm below eye level clamped to 70–105 cm from the floor. The board faces the wearer after handoff, re-entry and pause recovery. Recenter or use 5 cm height steps up to 25 cm either way. The sign stands 1.47 m ahead. The scene keeps camera motion under the wearer's control. A green edge arrow points to Start or Play again. During play the arrow points to the loaded car nearest the ray. The gloves, reticle and cue use the same pose after board placement. A UI pinch must end before a new pinch can pat the town.
 
-**Scoring** (people only; computer drivers score nothing that counts):
+`src/gesture.ts` reads consecutive hand samples. `src/sim.server.ts` resolves contact and scoring in town coordinates.
 
-| Giant | | Town | |
-| --- | --- | --- | --- |
-| Squash, swat or grab a vehicle | 15 | Deliver a battery | 20 |
-| Flatten a shop / another building | 10 / 2 | Pump a shop back up | 10 |
-| The clock runs out | 100 + 20 per zap not suffered | Each zap, every driver | 10 |
-| | | Third zap, every driver | 40 |
-
-**Balance** was set with `tools/balance.ts`, which plays whole turns in-process: the scripted giant against four computer drivers. In a 90-second turn a giant who does nothing loses in about 42 s; the scripted giant wins four or five turns in six. When it wins, the town is at two zaps with 21–26 of its 27 batteries delivered; when the town wins, it does so between 79 and 87 s. Either way the result is open until the last quarter minute. A 60-second turn (18 batteries) goes to the town about as often as to the giant; a 120-second turn (36) went to the scripted giant in eleven runs of twelve, the town reaching 26–34. These numbers are for a script against a script; real hands and real thumbs will move them.
-
-## Computer players
-
-- **Drivers** (`src/bot.ts`, server only). Rooms with fewer than four vehicles are topped up to four; `bots: off` removes them when at least two people play. A bot drives through the same steering input as a person: fetch, deliver, pump the nearest flattened shop when that is the quickest battery, and bolt when a hand hangs overhead, each with its own nerve and a slow reaction. They never score on the board.
-- **The giant** cannot be a computer in a real room: the glasses are a device a person wears. For a room with no glasses at all, any laptop can be a **stand-in headset**: the mouse is the right hand (click slams, drag swats, Shift+click pinches). A checkbox there, "Let the computer be the giant", hands both hands to a scripted giant (`src/hands.ts`) that reaches with arm-like motion and sends the same stamped poses real glasses would. It exists for demos, QA and a phones-only try-out.
-
-## Screens
-
-- **Phone** (`src/scene.tsx` `mountPhone`, `src/phone.tsx`): a chase camera 21 cm behind and 20 cm above the player's own vehicle, pitched down about 36°, turning lazily to follow the heading (and not at all when you drive toward the lens). Buildings between the camera and the car fade to 20%. A hand's shadow is on the street while the hand still hovers, tightening and darkening as it drops; the landing is dust, a comic word (half size on phones, whose lens is a hand's width away) and a screen shake, and the phone buzzes when its own car is hit. Squashed or held, the camera swings to the far side of the car from the giant and tilts up, so the hand and the face behind it are both in shot; a sleeve that would pass within about 25 cm of the lens fades out. Between turns the card sits low and an upright phone's wide shot tilts down, so the giant and the town fill the screen above it.
-- **TV** (`mountTv`, `src/hud.tsx`): a slow orbiting helicopter shot of the giant over the town from the far side, zooming a little toward whatever just happened, with the giant's own view inset bottom right (party-xr's mirror, with the camera placement overridden). No video is streamed: both are drawn from the pose. The giant on the TV is an avatar: head, striped body and sleeves follow the head and palms.
-- **Glasses** (`src/wearer.ts`): everything is in the world, since an immersive session shows no DOM. The billboard stands 40 cm behind the town, leaning back to face the wearer, about 1.25 m from their eyes (party-xr's floor for readable text is 1.2 m). Narrow glasses see only a slice of it, so an arrow at the edge of view points at the loaded vehicle nearest the ray whenever it is out of sight, turning red when the next delivery would fire.
-
-## Wire
-
-Realtime, 30 Hz simulation and snapshots. Public view only: phases, the packed pose, one six-number tuple per vehicle (mm, degrees, state, flags), per-lot flat timers, shop stock, the ray, a short list of events for effects, scores. `roster` and `drivers` ride the snapshot cache (`rev`). Inputs: `{ k: 'h', t, p }` from the glasses, `{ k: 'd', x, z, b }` from a phone (stick in town axes, a press counter). Actions: `start`, `skip`, `again`, each carrying the turn number.
-
-## Modules
-
-| File | What |
+| Input | Effect |
 | --- | --- |
-| `src/model.ts` | The map, every tuning number, wire types. Shared by server and client |
-| `src/gesture.ts` | Pure: stamped hand samples in, gestures out |
-| `src/sim.server.ts` | One turn: hands, vehicles, shops, the ray, scoring. Server only |
-| `src/bot.ts` | Computer drivers. Server only |
-| `src/server.ts` | `GameRules`: seats, the turn director, validation, views |
-| `src/hands.ts` | The stand-in's mouse hand and the scripted giant (client side) |
-| `src/wearer.ts` | Placement, in-world UI, cue arrow, stand-in hands |
-| `src/scene.tsx`, `src/chase.ts` | The three scenes: glasses, TV, phone |
-| `src/render/*` | Asset kit, ground and sky, town, giant, effects, the shared world |
-| `src/phone.tsx`, `src/hud.tsx`, `src/client.tsx`, `src/style.css` | DOM over the scenes; lobby, settings, results |
-| `src/audio.ts` | Synthesized sound recipes |
-| `tools/build-assets.py` | Blender script that models every asset into `public/games/tiny-town-tantrum/models/town.glb` |
-| `tools/balance.ts`, `tools/drive.mjs`, `tools/qa-room.mjs`, `tools/demo.mjs`, `tools/compose.mjs` | Balance probe, seat drivers, room QA, the demo scenario and its video composer |
-| `dev/` | A one-page sandbox on the real rules |
+| Pat down in open air | An open palm crossing 0.55 m/s within 16 cm of the road can squash cars in a 7 cm radius and flatten a lot. Lift 6 cm to rearm. A resting hand does nothing. |
+| Sweep low | A sideways open hand above 0.6 m/s within 8.5 cm of the ground swats along its path. |
+| Pinch low | Start within 7.5 cm of a car and below 14 cm to lift it. Release to toss. The hold lasts at most 3.5 seconds and each Wriggle removes 500 ms. |
+| Aim and select | With fingers higher up, or joints unavailable, mark the street for a pat in 460 ms. The warning gives drivers a chance to dodge. Cooldown is 1.15 seconds. |
+| Look close | Looking at a spot from within 60 cm slows unprotected cars nearby to 60% speed. Boost escapes. |
 
-## Not built
+Three hits, each within 4.8 seconds of the previous one, charge the next pat to 1.65 times its normal radius. Popping a driver's shield counts toward this chain. A mega pat spends the chain after resolving every car in its radius. A crowded shop cannot immediately recharge that same pat. Touching the center ray stings one hand for 1.5 seconds. A zap disables both hands for 2.6 seconds, releases held cars and primes a mega pat when the giant recovers.
 
-- No physics between vehicles; a thrown car does not knock others over.
-- The giant cannot pick up buildings or throw one car at another.
-- One town layout. One giant avatar.
-- No haptics beyond `navigator.vibrate` on phones.
-- No music (sound effects only).
+### Tracking and network policy
+
+The server adjusts a shared clock offset to keep stamps within 250 ms of server time while preserving differences between samples. It judges current car positions, so moving out of the shadow in time works. A hand gap over 300 ms or jump above 9 m/s resets the gesture. A pose older than 400 ms clears tracks. A lost grip gets 700 ms of grace, then drops the car without throwing it. Ready selections cannot carry into live play.
+
+Simulation runs at 30 Hz and public snapshots at 20 Hz. The cache revision covers roster and drivers. Each car packs millimeter x/z/y, heading, state, flags and two cooldowns in tenths of a second. Phone state carries stick, boost press count and optional Route. The headset sends stamped packed poses. Reliable start, skip, again and shield actions carry the current turn. No private view is needed.
+
+## Scoring and tuning
+
+| Giant earns | Points | Driver earns | Points |
+| --- | ---: | --- | ---: |
+| Hit empty / loaded car | 3 / 6 before scaling | Deliver normal / star battery | 20 / 30 |
+| Flatten building / shop | 1 / 3 | Repair shop / block hit | 10 / 8 |
+| Survive to timeout | 40 + 5 per zap avoided | Each zap / town win | 5 / 40 per connected driver |
+
+The first six hits pay full points. Further hits scale by `min(1, sqrt(4 / cars))`, rounded to at least one. Intercepting a star adds two points and popping a shield is worth one. The giant earns at most eight points per pat, including flattened buildings and popped shields. Every affected car still reacts and every successful block still pays its driver in full.
+
+`zapNeed` grows with fleet size and turn length. At 60 seconds, four cars need seven charge per zap and 31 need 63. `shopDelay` starts at six seconds and shrinks above four cars to keep the counters moving. **Expert drivers** adds `ceil(need / 5)` charge to each zap without changing controls, cooldowns or points. Use it when the group consistently wins with time to spare. At capacity the 45 / 60 / 90 / 120 second targets rise from 47 / 63 / 94 / 125 to 57 / 76 / 113 / 150.
+
+```sh
+# phones, seconds, optional headset sample interval in ms, optional active defense
+tools=packages/games/tiny-town-tantrum/tools
+nice -n 10 node --import tsx "$tools/balance.ts" 32 60 33
+nice -n 10 node --import tsx "$tools/balance.ts" 32 60 33 defend
+# Full fleet, two seeds per district, four turn lengths and four giant strategies
+nice -n 10 node --import tsx "$tools/traffic.ts" --seeds 6 > traffic-standard.csv
+nice -n 10 node --import tsx "$tools/traffic.ts" --seeds 6 --groups mixed,regular,all,practiced --extra-charge > traffic-extra.csv
+```
+
+Six fixed seeds per case, 60-second turns, 33 ms samples. The town won all passive-giant probes. Against the scripted giant, the second row samples a nearby palm every 300 ms and boosts when loaded.
+
+| Town wins out of six | 2 phones | 5 | 10 | 16 | 32 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Route alone | 1 | 0 | 4 | 3 | 3 |
+| Route plus active defense | 5 | 6 | 6 | 6 | 6 |
+
+The four computer drivers won three of six against the scripted giant in solo. In the 32-phone defense test the scripted giant scored 80–114 points.
+
+### At 31 cars
+
+`traffic.ts` drives all 31 phones using public snapshots, held inputs and the same danger cue as the phone UI. Each driver samples every 100 ms. Add 100 ms of modeled delay to their reaction. The **mixed** group has 16 boosters and 10 shield users. **All** has 31 of each. Both react in 230–650 ms. **Practiced** narrows that to 110–290 ms. Six other profiles vary usage, timing and time spent holding Route.
+
+The **aware** giant samples five possible aim points about every two seconds, with up to 4.5 cm error on each axis. **Focused** scans all cars about every 1.6 seconds with up to 2.6 cm error. Both see positions four ticks late, lead traffic, favor star cargo and mix physical gestures with remote pats. **Select** uses the same precise aim with no tracked hands.
+
+| Giant wins out of six | 45 s | 60 s | 90 s | 120 s |
+| --- | ---: | ---: | ---: | ---: |
+| Casual vs Route alone | 2 | 3 | 4 | 2 |
+| Aware vs mixed | 3 | 3 | 2 | 3 |
+| Focused vs all | 6 | 3 | 5 | 4 |
+| Select vs all | 5 | 5 | 4 | 4 |
+| Focused vs practiced | 0 | 0 | 0 | 0 |
+| Expert drivers · aware vs all | 4 | 3 | 2 | 3 |
+| Expert drivers · focused vs practiced | 3 | 5 | 6 | 5 |
+| Expert drivers · select vs practiced | 6 | 5 | 3 | 3 |
+
+At 60 seconds, spending the chain after the splash moved aware vs mixed and focused vs all from 6/6 to 3/6. In 216 matched turns the eight-point cap changed only the giant’s points. The giant placed first or tied in 114 of 117 wins and zero of 99 losses, down from 12 of 99 losses before the cap. Across all four time limits, the giant still led 12 of 391 standard turns the town won. The match awards points individually.
+
+A separate 24-seed check at 60 seconds gave aware vs mixed and focused vs all 11 wins each. Select vs all won 21. Against practiced drivers, focused and select both lost every standard run, then won 20 and 18 respectively with Expert drivers. Reproduce a case by adding `--seeds 24 --seconds 60 --giants focused --groups practiced` to the tool invocation, with or without `--extra-charge`.
+
+Use these scripted cases to test sensitivity. The panel assumes intact tracking and consistent attention. Players who frequently let go of Route reached just 81–85% of the target against the casual giant. Keep Expert off for new groups, explain Route, and measure completion time, wins and points in real groups before adjusting charge again. Preserve comfortable gesture thresholds.
+
+## Rendering and assets
+
+`src/scene.tsx` mounts the glasses, TV mirror and chase camera. `src/render/` draws an instanced toy town, animated landmarks, the articulated giant and pooled effects. Pure-white parts of the model kit take each instance's colour while the trim keeps its own paint in the same draw. Phone buildings and the ray fade when they obscure the car, then return to full opacity in overview. `src/audio.ts` synthesizes event cues. `src/client.tsx`, `src/phone.tsx`, `src/hud.tsx` and `src/style.css` own lobby settings, controls, TV news and results.
+
+Rebuild the original model kit from the platform root with Blender 5.2.
+
+```sh
+blender --background --python packages/games/tiny-town-tantrum/tools/build-assets.py -- public/games/tiny-town-tantrum/models/town.glb
+```
+
+The CPU scene test loads the actual kit at maximum traffic across all districts. Its peak was 45 mesh submissions and 59,934 triangles before frustum culling and in-world UI. Profile both eyes on physical glasses before treating that estimate as a frame-time budget.

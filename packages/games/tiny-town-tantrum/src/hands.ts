@@ -21,11 +21,15 @@ export class MouseHand {
   private at: Vec3 | null = null;
   private mode: 'hover' | 'slam' | 'pinch' = 'hover';
   private held = 0;
+  private pat = 0;
   step(cursor: { x: number; z: number } | null, down: boolean, shift: boolean, dt: number): Hand | null {
-    if (!cursor) { this.at = null; this.mode = 'hover'; return null; }
+    if (!cursor) { this.at = null; this.mode = 'hover'; this.held = this.pat = 0; return null; }
     const x = clamp(cursor.x, -W / 2 - .12, W / 2 + .12), z = clamp(cursor.z, -D / 2 - .12, D / 2 + .12);
-    if (!this.at) this.at = [x, HOVER, z];
-    if (!down) { this.mode = 'hover'; this.held = 0; } else if (this.mode === 'hover') this.mode = shift ? 'pinch' : 'slam';
+    // A cold touch has no preceding hover. Send a raised sample before descending at low frame rates.
+    if (!this.at) { this.at = [x, HOVER, z]; dt = 0; }
+    if (down && this.mode === 'hover') { this.mode = shift ? 'pinch' : 'slam'; this.pat = shift ? 0 : .16; }
+    if (!down && this.pat <= 0) { this.mode = 'hover'; this.held = 0; }
+    this.pat = Math.max(0, this.pat - dt);
     const pinching = this.mode === 'pinch' && (this.at[1] <= .08 || this.held > 0); if (pinching) this.held += dt;
     // A pinch that has closed lifts what it holds.
     const want = this.mode === 'slam' ? .03 : this.mode === 'pinch' ? this.held > .16 ? .2 : .056 : HOVER, speed = this.mode === 'slam' ? 1.7 : this.mode === 'pinch' ? .5 : .9, k = 1 - Math.exp(-dt / .035);

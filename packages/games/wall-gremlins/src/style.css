@@ -34,6 +34,8 @@
 .wg-plan-trap text { font: 900 .8px Nunito, system-ui, sans-serif; fill: var(--kp-ink); text-anchor: middle; pointer-events: none; }
 .wg-plan-bug { fill: #4a6cc0; stroke: var(--kp-coral); stroke-width: .14; }
 .wg-plan-vent { fill: var(--kp-ink); stroke: #d0a850; stroke-width: .2; } .wg-plan-vent:focus { outline: none; } .wg-plan-vent:focus-visible { stroke: var(--kp-cream); stroke-width: .34; } .wg-plan-vent[data-mine='true'] { stroke: var(--kp-lime); stroke-width: .3; }
+.wg-plan-vent[data-scout='true']:not([data-mine='true']) { stroke: var(--kp-sky); stroke-width: .4; fill: white; }
+.wg-signal-ring { fill: none; stroke: var(--kp-sky); stroke-width: .23; stroke-dasharray: .7 .28; pointer-events: none; }
 .wg-plan-gremlin { stroke: var(--kp-ink); stroke-width: .14; } .wg-plan-gremlin[data-me='true'] { stroke: var(--kp-cream); stroke-width: .2; } .wg-plan-gremlin[data-dazed='true'] { fill-opacity: .4; }
 .wg-plan-wearer circle { fill: var(--kp-sun); stroke: var(--kp-ink); stroke-width: .14; }
 .wg-plan-wearer .wg-plan-pulse { fill: none; stroke: var(--kp-sun); stroke-width: .12; animation: wg-pulse 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
@@ -66,19 +68,28 @@
 .wg-vent canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .wg-vent-off { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: var(--muted-foreground); }
 .wg-vent-label { position: absolute; left: .5rem; top: .45rem; margin: 0; padding: .1rem .6rem; border-radius: 99px; background: rgba(5, 7, 26, .78); font-size: .78rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; pointer-events: none; }
-.wg-pack-tag { position: absolute; right: .5rem; top: .45rem; margin: 0; display: grid; justify-items: end; padding: .1rem .6rem; border-radius: .7rem; background: rgba(5, 7, 26, .78); font-size: .74rem; font-weight: 800; pointer-events: none; } .wg-pack-tag b { color: var(--me); }
+.wg-vent:has(.wg-pack-tag, .wg-shortcut) .wg-vent-label { max-width: 46%; line-height: 1.15; font-size: .68rem; }
+.wg-shortcut, .wg-signal { display: grid; align-content: center; padding: .3rem .5rem; border: 2px solid #bcf6ff; border-radius: .8rem; background: var(--kp-sky); font: inherit; font-size: .8rem; font-weight: 800; line-height: 1.15; color: var(--kp-ink); cursor: pointer; min-height: 44px; }
+.wg-shortcut { position: absolute; right: .35rem; top: .35rem; max-width: 47%; font-size: .74rem; z-index: 1; }
+.wg-signal:disabled { background: var(--secondary); color: var(--kp-cream); border-color: var(--border); cursor: default; }
+.wg-signal b { font-size: .94rem; } .wg-signal span { margin-top: .2rem; }
+.wg-pack-tag { max-width: 48%; overflow-wrap: anywhere; position: absolute; right: .5rem; top: .45rem; margin: 0; display: grid; justify-items: end; padding: .1rem .6rem; border-radius: .7rem; background: rgba(5, 7, 26, .78); font-size: .74rem; font-weight: 800; pointer-events: none; } .wg-pack-tag b { max-width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: var(--me); }
 .wg-board[data-paw='true'] .wg-vent { border-color: var(--me); }
-.wg-coach { position: absolute; left: 50%; top: 2.1rem; translate: -50% 0; margin: 0; padding: .25rem .9rem; border-radius: 99px; background: var(--kp-lime); color: var(--kp-ink); font-weight: 900; font-size: .95rem; white-space: nowrap; pointer-events: none; animation: wg-ring .6s ease-in-out infinite alternate; }
-.wg-vent:not([data-state='vent']) .wg-rings, .wg-vent:not([data-state='vent']) .wg-coach { display: none; }
+.wg-coach { color: var(--kp-lime); font-weight: 900; }
+.wg-vent:not([data-state='vent']) .wg-rings { display: none; }
 .wg-vent[data-state='dazed'] canvas { filter: blur(3px) saturate(.6); }
-.wg-rings button { position: absolute; left: 0; top: 0; width: 4.4rem; height: 4.4rem; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
-.wg-rings button span { width: 3.4rem; height: 1.9rem; border-radius: 50%; border: 3px dashed rgba(120, 220, 255, .7); background: rgba(120, 220, 255, .08); }
+.wg-rings button { position: absolute; left: 0; top: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
+.wg-rings button:not([style]) { visibility: hidden; }
+.wg-rings button:disabled { pointer-events: none; }
+.wg-rings button::before { content: ''; position: absolute; left: 50%; top: 50%; width: var(--leader); height: 2px; background: var(--kp-cream); box-shadow: 0 1px 2px var(--kp-ink); transform-origin: left center; rotate: var(--angle); pointer-events: none; }
+.wg-rings button span { width: 36px; height: 22px; border-radius: 50%; border: 3px dashed rgba(120, 220, 255, .9); box-shadow: 0 1px 4px var(--kp-ink); background: rgba(5, 7, 26, .3); pointer-events: none; }
 .wg-rings button[data-shut='true'] span { border-color: rgba(255, 246, 229, .25); background: none; }
 .wg-rings[data-holding='true'] button:not([data-shut='true']) span { border: 3px solid var(--kp-lime); background: rgba(120, 217, 85, .25); animation: wg-ring .8s ease-in-out infinite alternate; }
 @keyframes wg-ring { to { scale: 1.18; } }
 .wg-stars { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; background: rgba(5, 7, 26, .55); color: var(--kp-sun); font: 400 2rem/1.1 'Lilita One', system-ui, sans-serif; }
 .wg-stars span { font-size: 3rem; color: var(--kp-cream); }
-.wg-combo { position: absolute; left: 50%; bottom: .5rem; translate: -50% 0; margin: 0; padding: .2rem .8rem; border-radius: 99px; background: var(--kp-sun); color: var(--kp-ink); font-weight: 900; font-size: .85rem; white-space: nowrap; animation: wg-ring .5s ease-in-out infinite alternate; }
+.wg-combo { color: var(--kp-sun); font-weight: 900; }
+.wg-pull:disabled { cursor: default; }
 .wg-phone-plan { max-width: min(100%, 28dvh); margin: 0 auto; }
 .wg-drive { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .8rem; }
 .wg-drive p { margin: 0; } .wg-drive b { display: block; font: 400 1.6rem/1 'Lilita One', system-ui, sans-serif; color: var(--kp-sun); }
@@ -86,12 +97,13 @@
 .wg-controls { display: grid; gap: .45rem; }
 .wg-meter { position: relative; height: 1.7rem; border-radius: 99px; background: var(--kp-ink); overflow: hidden; border: 2px solid var(--border); }
 .wg-meter span { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--kp-sky), var(--kp-lime)); border-radius: 99px; transition: width .2s linear; }
-.wg-meter b { position: relative; display: block; line-height: calc(1.7rem - 4px); text-align: center; color: var(--kp-cream); text-shadow: 0 1px 2px var(--kp-ink), 0 0 6px var(--kp-ink); }
+.wg-meter i { font-style: normal; }
+.wg-meter b { position: relative; display: block; white-space: nowrap; line-height: calc(1.7rem - 4px); text-align: center; color: var(--kp-cream); text-shadow: 0 1px 2px var(--kp-ink), 0 0 6px var(--kp-ink); }
 .wg-tray, .wg-pulls { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: .4rem; }
 .wg-pulls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.wg-wind { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: .4rem; }
-.wg-wind-key { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .6rem; align-items: center; min-height: 88px; padding: .4rem .8rem; border: 3px solid var(--me); border-radius: 1rem; background: var(--secondary); color: var(--kp-cream); font: inherit; text-align: left; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
-.wg-wind-key i { grid-row: span 2; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--me); color: var(--kp-ink); font: 900 2rem/1 Nunito, system-ui, sans-serif; font-style: normal; } .wg-wind-key:active i { rotate: 120deg; transition: rotate .12s; }
+.wg-wind { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.35fr) minmax(0, 1fr); gap: .4rem; }
+.wg-wind-key { display: grid; justify-items: center; align-items: center; min-height: 88px; padding: .4rem .8rem; border: 3px solid var(--me); border-radius: 1rem; background: var(--secondary); color: var(--kp-cream); font: inherit; text-align: left; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.wg-wind-key i { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--me); color: var(--kp-ink); font: 900 2rem/1 Nunito, system-ui, sans-serif; font-style: normal; } .wg-wind-key:active i { rotate: 120deg; transition: rotate .12s; }
 .wg-wind-key b { font-size: 1.1rem; } .wg-wind-key span { font-size: .78rem; color: var(--muted-foreground); }
 .wg-token, .wg-pull { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .35rem; min-height: 50px; padding: .3rem .45rem; border: 3px solid transparent; border-radius: .9rem; background: var(--secondary); color: var(--kp-cream); font: inherit; text-align: left; cursor: pointer; }
 .wg-token { touch-action: none; user-select: none; -webkit-user-select: none; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'glyph cost' 'name name'; justify-items: start; cursor: grab; }
@@ -116,7 +128,7 @@
   .wg-token, .wg-pull { min-height: 44px; padding: .2rem .35rem; } .wg-token b, .wg-pull b { font-size: .76rem; } .wg-token i, .wg-pull i { width: 1.5rem; height: 1.5rem; font-size: 1rem; }
   .wg-meter { height: 1.4rem; } .wg-meter b { line-height: calc(1.4rem - 4px); font-size: .8rem; } .wg-toast { min-height: 0; padding: .25rem .5rem; font-size: .76rem; }
   .wg-drive p { font-size: .8rem; } .wg-drive .kp-steer-control > span { display: none; } .wg-drive .kp-steer-pad { width: 136px; }
-  .wg-wind-key { min-height: 60px; } .wg-wind-key i { width: 2.2rem; height: 2.2rem; font-size: 1.5rem; } .wg-wind-key b { font-size: .92rem; } .wg-wind-key span { font-size: .7rem; } .wg-coach { top: 1.7rem; font-size: .8rem; } .wg-pack-tag { font-size: .66rem; }
+  .wg-wind-key { min-height: 60px; padding: .1rem; } .wg-wind-key i { width: 1.4rem; height: 1.4rem; font-size: 1.1rem; } .wg-signal { font-size: .68rem; padding: .2rem; } .wg-signal b { font-size: .78rem; } .wg-wind-key b { font-size: .92rem; } .wg-wind-key span { font-size: .7rem; } .wg-coach { font-size: .8rem; } .wg-pack-tag { font-size: .66rem; }
 }
 /* Upright and short: the trap tray moves up beside the plan, and what just happened is said over the foot of the picture, so a gremlin has everything on one screen. */
 @media (orientation: portrait) and (max-height: 700px) {
@@ -129,10 +141,27 @@
   /* Steering: the pad and the seconds left. The sentence beside them is still there for a screen reader. */
   .wg-drive { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .2rem; } .wg-drive p { font-size: 0; }
 }
+/* Give a scout a taller view of the room and keep all three actions next to a larger plan. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .wg-board[data-paw='false'] { grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr); }
+  .wg-board[data-paw='false'] .wg-vent { aspect-ratio: 16 / 8.15; max-height: 28dvh; }
+  .wg-board[data-paw='false'] .wg-wind { grid-column: 2; grid-row: 4; grid-template-columns: 1fr; gap: .3rem; }
+  .wg-board[data-paw='false'] .wg-controls > .wg-toast { grid-row: 5; margin: 0; min-height: 3em; display: grid; align-items: center; }
+  .wg-board[data-paw='false'] .wg-wind-key, .wg-board[data-paw='false'] .wg-pull { grid-template: 'glyph name cost' / auto 1fr auto; min-height: 44px; align-items: center; }
+  .wg-board[data-paw='false'] .wg-wind-key span { display: none; }
+  .wg-board[data-paw='false'] .wg-signal { min-height: 48px; }
+  .wg-board[data-paw='false'] .wg-meter b { font-size: .73rem; }
+  .wg-board[data-paw='false'] .wg-vent-label { font-size: .74rem; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .wg-board[data-paw='false'] .wg-vent { min-height: min(67dvh, 15rem); }
+  .wg-board[data-paw='false'] .wg-vent-label { max-width: none; left: .25rem; top: .25rem; right: .25rem; padding: .18rem .3rem; border-radius: .4rem; overflow-wrap: anywhere; }
+  .wg-board[data-paw='false'] .wg-pack-tag { max-width: none; top: 2.45rem; right: .25rem; padding: .2rem .32rem; font-size: .67rem; }
+}
 /* Sideways: three columns (the room, the plan, the controls). */
 @media (orientation: landscape) and (max-height: 520px) {
   .wg-board { grid-template: 'vent plan head' auto 'vent plan meter' auto 'vent plan tray' auto 'vent plan pulls' 1fr / minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1.4fr); max-width: none; column-gap: .6rem; }
-  .wg-controls { display: contents; } .wg-board header { grid-area: head; grid-template-columns: minmax(0, 1fr) auto auto; } .wg-board header output { font-size: 1.3rem; } .wg-points b { font-size: 1.2rem; } .wg-vent { grid-area: vent; aspect-ratio: auto; min-height: 8rem; }
+  .wg-controls { display: contents; } .wg-board header { grid-area: head; grid-template-columns: minmax(0, 1fr) auto auto; } .wg-board header output { font-size: 1.3rem; } .wg-points b { font-size: 1.2rem; } .wg-vent { grid-area: vent; container-type: inline-size; aspect-ratio: auto; min-height: 8rem; }
   .wg-phone-plan, .wg-drive { grid-area: plan; align-self: center; max-width: none; } .wg-drive { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .2rem; } .wg-drive p { font-size: 0; }
   .wg-meter { grid-area: meter; } .wg-tray { grid-area: tray; } .wg-pulls { grid-area: pulls; align-self: start; } .wg-wind { grid-area: tray / tray / pulls / pulls; align-self: start; } .wg-controls > .wg-toast { grid-area: vent; }
   .wg-token, .wg-pull { gap: .1rem .3rem; padding: .15rem .3rem; } .wg-token b, .wg-pull b { font-size: .66rem; } .wg-token i, .wg-pull i { width: 1.3rem; height: 1.3rem; font-size: .9rem; } .wg-token span, .wg-pull span { height: 1.25rem; min-width: 1.25rem; font-size: .76rem; }
@@ -140,17 +169,20 @@
 /* On a short screen either way up, the line about what just happened lies over the foot of the picture. */
 @media (orientation: portrait) and (max-height: 700px), (orientation: landscape) and (max-height: 520px) {
   .wg-controls > .wg-toast { align-self: end; z-index: 2; margin: 0 .3rem .3rem; background: rgba(5, 7, 26, .86); pointer-events: none; } .wg-controls > .wg-toast[data-ok='false'] { background: rgba(110, 22, 16, .92); } .wg-controls > .wg-toast[data-news='true'] { background: rgba(30, 84, 22, .92); }
-  .wg-combo { bottom: 2.3rem; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  @container (width < 220px) {
+    .wg-board[data-paw='true'] .wg-vent:has(.wg-pack-tag, .wg-shortcut) .wg-vent-label { left: 4px; top: 4px; max-width: none; font-size: .62rem; padding: 2px 4px; }
+    .wg-board[data-paw='true'] .wg-vent :is(.wg-pack-tag, .wg-shortcut) { left: 4px; right: 4px; top: 30px; max-width: none; font-size: .68rem; padding: 2px 4px; }
+  }
 }
 .wg-settings { display: grid; gap: .8rem; }
 .wg-settings label { display: grid; gap: .3rem; }
-.wg-lobby { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 1rem; align-items: center; margin-top: .6rem; }
-.wg-lobby img { width: 100%; border-radius: 1rem; border: 3px solid var(--kp-sun); display: block; }
-.wg-lobby ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.wg-lobby ol { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .45rem; }
 .wg-lobby li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .7rem; align-items: center; padding: .4rem .8rem; border-radius: .8rem; background: rgba(255, 246, 229, .07); text-align: left; }
 .wg-lobby li i { grid-row: span 2; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--kp-sun); color: var(--kp-ink); font: 400 1.2rem/1 'Lilita One', system-ui, sans-serif; font-style: normal; }
 .wg-lobby li span { color: var(--muted-foreground); font-size: .9em; }
-@media (max-width: 700px) { .wg-lobby { grid-template-columns: minmax(0, 1fr); } }
+
 .wg-how p { margin: .4rem 0; }
 .wg-results { display: grid; gap: .6rem; }
 .wg-results h1 { margin: 0; }
@@ -216,4 +248,4 @@
 @keyframes wg-in { from { opacity: 0; translate: 0 1cqh; } }
 @keyframes wg-pop { from { scale: .6; opacity: 0; } }
 @keyframes wg-listen { from { margin-left: 0; } to { margin-left: 78%; } }
-@media (prefers-reduced-motion: reduce) { .wg-tv-feed li, .wg-tv-flinch, .wg-tv-stamp, .wg-coach, .wg-combo, .wg-pull[data-now='true'], .wg-tv[data-awake='true'] .wg-tv-clock, .wg-plan-wearer .wg-plan-pulse, .wg-rings[data-holding='true'] button:not([data-shut='true']) span, .wg-tv-flinch[data-open='true'] .wg-meter span { animation: none; } .wg-tv-flinch .wg-meter span, .wg-meter span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .wg-tv-feed li, .wg-tv-flinch, .wg-tv-stamp, .wg-pull[data-now='true'], .wg-tv[data-awake='true'] .wg-tv-clock, .wg-plan-wearer .wg-plan-pulse, .wg-rings[data-holding='true'] button:not([data-shut='true']) span, .wg-tv-flinch[data-open='true'] .wg-meter span { animation: none; } .wg-tv-flinch .wg-meter span, .wg-meter span { transition: none; } }

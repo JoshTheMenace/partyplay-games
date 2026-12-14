@@ -8,7 +8,7 @@ import { KINDS, PER_BAY, SLOTS, sameLook, whyNot, type Look } from './model';
 export type BotMind = { pickAt: number; rattles: number[]; bold: number };
 export const newMind = (random: () => number, huntMs: number): BotMind => ({ pickAt: 2500 + random() * 11000, rattles: Array.from({ length: 1 + Math.floor(random() * 3) }, () => 3000 + random() * (huntMs - 9000)).sort((a, b) => a - b), bold: random() });
 /** How often a bot reaches for each kind, in the order of `KINDS`: a little of everything, repaints a touch more. */
-const TASTE = [2, 2, 2, 2, 2, 3, 2];
+const TASTE = [2, 2, 2, 2, 2, 3, 2, 2, 2];
 /** A legal change to a slot nobody has taken. */
 export function choose(now: readonly Look[], taken: ReadonlySet<number>, random: () => number): { slot: number; change: number; other?: number } {
   const free = Array.from({ length: SLOTS }, (_, slot) => slot).filter(slot => !taken.has(slot)), pick = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)], total = TASTE.reduce((sum, weight) => sum + weight, 0);

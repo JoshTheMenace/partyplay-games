@@ -77,8 +77,16 @@ const pick = <T,>(state: State, list: readonly T[]) => list[Math.floor(rand(stat
 const tens = (points: number) => Math.round(points / 10) * 10;
 const order = (state: State) => Array.from({ length: turnCount(state.settings.length, state.cycle.length) }, () => state.cycle[state.cursor++ % state.cycle.length]);
 const fresh = (state: State) => { const wearer = xrWearer(state.turns); return state.settings.tutorial && !!wearer && !state.taught.has(wearer); };
+const present = (person: Person, nowMs: number) => person.connected || nowMs - person.awayAt < AWAY_MS;
 /** Somebody who can take the glasses now: not sitting out, and their phone not long gone. */
-const usable = (state: State, id: string, nowMs: number) => { const person = state.roster.find(item => item.id === id); return id === state.headsetId || !!person && !person.sit && (person.connected || nowMs - person.awayAt < AWAY_MS); };
+const usable = (state: State, id: string, nowMs: number) => { const person = state.roster.find(item => item.id === id); return id === state.headsetId || !!person && !person.sit && present(person, nowMs); };
+const nextArtist = (state: State, nowMs: number) => state.cycle.findIndex((_, i) => usable(state, state.cycle[(state.cursor + i) % state.cycle.length], nowMs));
+/** A hat word needs somebody besides the artist and the writer to guess it. */
+const canOffer = (state: State, word: HatWord, nowMs: number) => state.roster.some(person => person.id !== xrWearer(state.turns) && person.id !== word.by && present(person, nowMs));
+function cards(state: State, nowMs: number) {
+  const { choices, offered } = state.turn;
+  return offered && !canOffer(state, offered, nowMs) ? choices.slice(0, 3) : choices;
+}
 
 /** A fresh turn: one unused word of each difficulty from different packs, perhaps one out of the hat, an empty sky. */
 function deal(state: State, nowMs: number): Turn {
@@ -89,7 +97,7 @@ function deal(state: State, nowMs: number): Turn {
     const entry = pick(state, varied.length ? varied : unused.length ? unused : all);
     state.used.add(entry.word); packs.add(entry.cat); return entry;
   });
-  const hat = settings.hat ? state.hat.filter(item => item.by !== wearer) : [], offered = hat.length ? pick(state, hat) : null;
+  const hat = settings.hat ? state.hat.filter(item => item.by !== wearer && canOffer(state, item, nowMs)) : [], offered = hat.length ? pick(state, hat) : null;
   if (offered) choices.push({ word: offered.word, level: 2, cat: 'hat' });
   // A first-time wearer has enough to learn without a twist.
   const twist = settings.twists === 'off' || settings.twists === 'some' && (turns.index === 0 || state.twisted || fresh(state) || rand(state) >= TWIST_CHANCE) ? null : pick(state, TWIST_IDS.filter(id => id !== state.lastTwist));
@@ -155,14 +163,14 @@ function thin(strokes: readonly Stroke[]): string[] {
     if (tolerance > .1 || ink.reduce((sum, item) => sum + pointCount(item.slice(1)), 0) <= GALLERY_POINTS) return ink;
   }
 }
-/** Everyone who could have guessed this turn: not the artist, not whoever wrote the word, and nobody whose phone was gone throughout. */
-const guessers = (state: State) => { const wearer = xrWearer(state.turns); return state.roster.flatMap((person, index) => person.id !== wearer && index !== state.turn.author && (person.bot || person.connected || state.turn.got.includes(index)) ? [index] : []); };
+/** A brief reload keeps an unsolved phone in play. A correct guess always counts. */
+const guessers = (state: State, nowMs: number) => { const wearer = xrWearer(state.turns); return state.roster.flatMap((person, index) => person.id !== wearer && index !== state.turn.author && (present(person, nowMs) || state.turn.got.includes(index)) ? [index] : []); };
 /** The turn is over. The artist (and whoever wrote the word) scores the room's average speed, weighted by how hard the card was. */
 function settle(state: State, nowMs: number) {
   const { turn, roster } = state, by = roster.findIndex(person => person.id === xrWearer(state.turns));
   close(state, nowMs);
   if (!turn.entry || by < 0) return;
-  const room = guessers(state), mean = room.reduce((sum, index) => sum + turn.times[index], 0) / Math.max(1, room.length);
+  const room = guessers(state, nowMs), mean = room.reduce((sum, index) => sum + turn.times[index], 0) / Math.max(1, room.length);
   const points = tens(mean * (turn.entry.cat === 'hat' ? LEVEL_FACTOR[2] : LEVEL_FACTOR[turn.entry.level]) * (turn.twist ? TWIST_FACTOR : 1));
   for (const index of new Set([by, turn.author])) if (index >= 0) { turn.gains[index] += points; roster[index].score += points; }
   // The reveal shows everything that was drawn, whatever a twist wiped.
@@ -219,6 +227,7 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
   parseLobbyChoice: raw => parseXrSeat(raw),
   validateStart(players, settings) {
     validateXrStart(players, { minPeople: 0, maxPeople: 63 });
+    if (settings.bots === 'off' && players.length < 3) throw new Error('You need two phones so one person can guess. Add a phone or switch on computer guessers.');
     if (settings.teams && players.length < 5) throw new Error('Teams need at least four people on phones. Turn teams off, or wait for more players.');
   },
   parseInput(raw) {
@@ -257,7 +266,8 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
     const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' ? computerPlayers(computerFill(Math.max(0, people.length - 1), 3)) : [], memory = remember(ctx.roomId);
     const seat = (person: { id: string; name: string; color: string }, bot: boolean): Person => ({ id: person.id, name: person.name, color: person.color, bot, connected: true, awayAt: 0, score: 0, sit: false, hits: 0, fastest: Infinity, close: 0, laughs: 0 });
     const state: State = {
-      headsetId: headset.id, roster: [...(people.length ? people : [headset]).map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))], settings,
+      headsetId: headset.id, roster: [...(people.length ? people : [headset]).map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))],
+      settings: { ...settings, hat: settings.hat && people.length >= 2 && people.length + bots.length >= 3 },
       // readyMs 0: the glasses may still be changing heads, so only the wearer starts a turn.
       config: { ...XR_TURN_DEFAULTS, turnMs: settings.seconds * 1000, recapMs: 11000, finaleMs: 48000, readyMs: 0, abandonMs: 60000 },
       turns: null!, turn: null!, cycle: [], cursor: 0, requeued: new Set(), used: memory.used, hat: memory.hat, tuning: memory.tuning, taught: memory.taught, records: [], gallery: [], awards: null, fave: null, twisted: false, lastTwist: null,
@@ -289,7 +299,11 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
     if (action.kind === 'hat' || action.kind === 'unhat') {
       if (!phone) throw new Error('Words for the hat come from phones.');
       const at = state.hat.findIndex(item => fold(item.word).compact === fold(action.text).compact);
-      if (action.kind === 'unhat') { if (at >= 0 && state.hat[at].by === playerId && state.hat[at] !== turn.offered) state.hat.splice(at, 1); return; }
+      if (action.kind === 'unhat') {
+        if (at < 0 || state.hat[at].by !== playerId) throw new Error('That word isn’t in your hat.');
+        if (state.hat[at] === turn.offered && (turns.phase === 'handoff' || turns.phase === 'ready')) throw new Error('That word is on a card. Try again after the pick.');
+        state.hat.splice(at, 1); return;
+      }
       if (!state.settings.hat) throw new Error('The hat is switched off for this room.');
       if (isRude(action.text)) throw new Error('Keep it friendly: that one is not going in the hat.');
       if (at >= 0) throw new Error('That one is already in the hat.');
@@ -325,8 +339,9 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
         if (turns.phase !== 'ready') throw new Error(turn.entry ? 'The word is already chosen.' : 'Put the glasses on first.');
         if (action.kind === 'pick') {
           if (!turn.unlocked || fresh(state)) throw new Error(turn.unlocked ? 'Finish the lesson first.' : 'Pinch the big button first.');
-          if (!turn.choices[action.index]) throw new Error('There is no such card.');
-          turn.entry = turn.choices[action.index];
+          const entry = cards(state, nowMs)[action.index];
+          if (!entry) throw new Error('There is no such card.');
+          turn.entry = entry;
         }
         startXrTurn(turns, nowMs, config); begin(state); return;
       case 'tool':
@@ -364,12 +379,17 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
         if (before) before.laughs--;
         item.laughs++; turn.votes.set(playerId, item.n); return;
       }
-      case 'again':
+      case 'again': {
         if (!headset && !person) throw new Error('Only players can start another evening.');
         if (turns.phase !== 'finale') throw new Error('The evening is not over yet.');
+        const offset = nextArtist(state, nowMs);
+        if (offset < 0) throw new Error('Someone needs to opt in on their phone first.');
+        // A whole quick evening might otherwise pass over people who opted out and end before anyone draws.
+        if (offset >= turnCount(state.settings.length, state.cycle.length)) state.cursor += offset;
         for (const item of roster) Object.assign(item, { score: 0, hits: 0, fastest: Infinity, close: 0, laughs: 0 });
         Object.assign(state, { records: [], gallery: [], awards: null, fave: null, requeued: new Set() });
         restartXrTurns(turns, order(state), nowMs); arrive(state, nowMs); return;
+      }
     }
   },
   tick(state, inputs, dtSeconds, nowMs) {
@@ -397,7 +417,7 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
     }
     if (turn.points + pointCount(turn.open?.d ?? '') >= 12) turn.inkMs += dtSeconds * 1000;
     for (const bot of turn.bots) while (bot.plan.length && bot.plan[0].at <= turn.inkMs && !turn.got.includes(bot.index)) guess(state, bot.index, bot.plan.shift()!.text, nowMs);
-    const room = guessers(state);
+    const room = guessers(state, nowMs);
     if (room.length && room.every(index => turn.got.includes(index)) && finishXrTurn(turns, nowMs)) settle(state, nowMs);
   },
   onPresenceChange(state, playerId, connected, nowMs) { const person = state.roster.find(item => item.id === playerId); if (person) { person.connected = connected; person.awayAt = nowMs; } },
@@ -412,19 +432,20 @@ export const rules: GameRules<State, Input, Action, Settings, PublicView, Privat
       ...(drawing && (shown || turn.packShown || turn.entry!.cat === 'hat' || state.settings.pack !== 'mix') ? { pack: turn.entry!.cat } : {}),
       ...(turn.twist && !over ? { twist: turn.twist } : {}),
       ...(shown ? { word: turn.entry!.word, wrong: turn.wrong.map(item => ({ ...item })), gains: [...turn.gains], ...(turn.author >= 0 ? { author: turn.author } : {}) } : {}),
-      got: [...turn.got], of: guessers(state).length, feed: turn.feed.map(item => ({ ...item })), scores: roster.map(person => person.score), away: roster.flatMap((person, index) => !person.bot && !person.connected ? [index] : []),
+      got: [...turn.got], of: shown ? state.records.at(-1)?.of ?? 0 : guessers(state, ctx.nowMs).length, feed: turn.feed.map(item => ({ ...item })), scores: roster.map(person => person.score), away: roster.flatMap((person, index) => !person.bot && !person.connected ? [index] : []),
       ...(state.settings.teams ? { teams: teamTotals(roster) } : {}),
       pose: input ? packPose(input.pose) : null, tip: input?.tip ?? '', pen: turn.open ? { t: turns.turn, k: turn.open.k, c: turn.open.c, ...tailOf(turn.open.d) } : null,
-      used: Math.min(1, (turn.points + pointCount(turn.open?.d ?? '')) / INK.points), lastCall: turn.lastCall, ...(state.settings.hat ? { hat: state.hat.length } : {}),
+      used: Math.min(1, Math.max((turn.strokes.length + turn.faded.length) / INK.strokes, (turn.points + pointCount(turn.open?.d ?? '')) / INK.points)), lastCall: turn.lastCall, ...(state.settings.hat ? { hat: state.hat.length } : {}),
+      ...(turns.phase === 'finale' && nextArtist(state, ctx.nowMs) < 0 ? { needsArtist: true } : {}),
       nudge: waiting && ctx.nowMs - turn.at >= NUDGE_MS, lesson: turns.phase === 'ready' && turn.unlocked && fresh(state), ...(turn.step && turns.phase === 'ready' && fresh(state) ? { step: turn.step } : {}),
       ...(state.fave && (waiting || over) ? { fave: state.fave } : {}), ...(over && state.awards ? { awards: state.awards } : {}),
     };
   },
-  playerView(state, playerId) {
+  playerView(state, playerId, ctx) {
     const { turns, turn } = state, running = turns.phase === 'live' || turns.phase === 'paused';
     if (playerId === state.headsetId) return {
       seat: 'headset', closed: turn.closed, locked: !turn.unlocked, fresh: fresh(state),
-      choices: turns.phase === 'ready' && turn.unlocked && !fresh(state) ? turn.choices.map(({ word, level, cat }) => ({ word, level, pack: cat })) : null,
+      choices: turns.phase === 'ready' && turn.unlocked && !fresh(state) ? cards(state, ctx.nowMs).map(({ word, level, cat }) => ({ word, level, pack: cat })) : null,
       word: turn.entry && (running || turns.phase === 'recap') ? turn.entry.word : null,
     };
     const index = state.roster.findIndex(person => person.id === playerId);

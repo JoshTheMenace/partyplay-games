@@ -39,7 +39,7 @@ export const SIZES = [.62, 1, 1.42] as const;
 export type Thing = { id: string; name: string; h: number; colors: readonly number[]; flip: boolean; face: boolean; silly?: true };
 const thing = (id: string, name: string, h: number, colors: number[], flags: { flip?: false; face?: false; silly?: true } = {}): Thing => ({ id, name, h, colors, flip: flags.flip !== false, face: flags.face !== false, ...(flags.silly ? { silly: true as const } : {}) });
 export const THINGS: readonly Thing[] = [
-  thing('teapot', 'Teapot', .17, [3, 0, 5]), thing('globe', 'Globe', .22, [3, 7, 4]), thing('cactus', 'Cactus', .24, [0, 1, 4]), thing('duck', 'Rubber Duck', .17, [1, 5, 3], { face: false }),
+  thing('teapot', 'Teapot', .17, [3, 0, 5]), thing('globe', 'Globe', .22, [3, 7, 4]), thing('cactus', 'Cactus', .24, [0, 1, 4]), thing('duck', 'Royal Duck', .23, [1, 1, 1, 5, 3], { face: false }),
   thing('tophat', 'Top Hat', .16, [7, 4, 0]), thing('candle', 'Candle', .22, [6, 5, 2]), thing('books', 'Stack of Books', .15, [0, 4, 2]), thing('clock', 'Alarm Clock', .2, [0, 3, 2]),
   thing('toadstool', 'Toadstool', .2, [0, 4, 3]), thing('trophy', 'Trophy', .22, [1, 6, 3]), thing('robot', 'Toy Robot', .24, [3, 2, 0], { face: false }), thing('crystal', 'Crystal Ball', .19, [4, 3, 5]),
   thing('potion', 'Potion Bottle', .21, [2, 4, 5]), thing('hourglass', 'Hourglass', .22, [1, 5, 3], { flip: false }), thing('birdhouse', 'Birdhouse', .25, [3, 1, 5]), thing('cupcake', 'Cupcake', .19, [5, 3, 1]),
@@ -47,33 +47,51 @@ export const THINGS: readonly Thing[] = [
   thing('bell', 'Hand Bell', .22, [1, 0, 6]), thing('king', 'Chess King', .25, [6, 7, 0]), thing('boat', 'Toy Sailboat', .23, [0, 7, 2]), thing('vase', 'Flower Vase', .26, [7, 5, 2]),
   thing('dice', 'Pair of Dice', .16, [0, 2, 4]), thing('drum', 'Toy Drum', .15, [0, 3, 4]), thing('crown', 'Crown', .13, [1, 6, 5]), thing('pumpkin', 'Pumpkin', .15, [0, 1, 2]),
   thing('can', 'Watering Can', .17, [2, 3, 0]), thing('magnet', 'Magnet', .17, [0, 7, 4]), thing('teacup', 'Teacup', .12, [5, 3, 1]), thing('owl', 'Wooden Owl', .19, [4, 0, 3], { face: false }),
+  thing('fox', 'Little Fox', .21, [0, 1, 5], { face: false }), thing('acorn', 'Lucky Acorn', .20, [0, 1, 2]), thing('flower', 'Sunflower', .25, [1, 5, 4]),
+  thing('snail', 'Snail', .17, [0, 3, 4], { face: false }), thing('whale', 'Whale', .16, [3, 4, 7], { face: false }), thing('lighthouse', 'Lighthouse', .25, [0, 4, 7]),
+  thing('pearl', 'Pearl Shell', .16, [5, 4, 3]), thing('buoy', 'Life Ring', .2, [0, 2, 7], { flip: false }), thing('planet', 'Saturn', .2, [1, 3, 5]),
+  thing('telescope', 'Telescope', .23, [3, 5, 7]), thing('alien', 'Space Pet', .21, [2, 3, 5], { face: false }), thing('ufo', 'Flying Saucer', .15, [0, 4, 7]),
+  thing('tent', 'Big Top', .22, [0, 3, 7]), thing('popcorn', 'Popcorn', .22, [0, 4, 7]), thing('bunny', 'Show Rabbit', .24, [6, 5, 4], { face: false }),
+  thing('balloon', 'Hot Air Balloon', .25, [0, 3, 5]),
   thing('gnome', 'Garden Gnome', .25, [0], { face: false, silly: true }), thing('cone', 'Traffic Cone', .23, [0], { silly: true }), thing('chicken', 'Rubber Chicken', .25, [1], { face: false, silly: true }),
   thing('plunger', 'Plunger', .25, [0], { silly: true }), thing('banana', 'Banana', .14, [1], { silly: true }),
 ];
 /** What stands in the cabinet when it is dealt, and what a prank puts there instead. */
 export const PLAIN = THINGS.flatMap((item, index) => item.silly ? [] : [index]), SILLY = THINGS.flatMap((item, index) => item.silly ? [index] : []);
 
-/** How one slot looks: which thing, its paint, its size step, upside down or not, a stuck-on face or not. The whole truth about a slot, and nothing about how it came to be so. */
-export type Look = [item: number, color: number, size: number, flip: number, face: number];
+/** The fifth number is an accessory (bare, face, halo, wings). No history travels with a look. */
+export type Look = [item: number, color: number, size: number, flip: number, accessory: number];
 export const sameLook = (a: Look, b: Look) => a.every((value, index) => value === b[index]);
 /** How tall a look stands, in metres. */
 export const lookHeight = (look: Look) => THINGS[look[0]].h * SIZES[look[2]];
 /** A plain description of a look, for labels and the reveal. */
 export function lookName(look: Look) {
   const item = THINGS[look[0]];
-  return `${look[2] === 0 ? 'tiny ' : look[2] === 2 ? 'giant ' : ''}${look[3] ? 'upside-down ' : ''}${COLOR_NAMES[look[1]]} ${item.name}${look[4] ? ' with a face' : ''}`;
+  return `${look[2] === 0 ? 'tiny ' : look[2] === 2 ? 'giant ' : ''}${look[3] ? 'upside-down ' : ''}${COLOR_NAMES[look[1]]} ${item.name}${['', ' with a face', ' with a halo', ' with wings'][look[4]]}`;
 }
 
-/** The kinds of mischief, boldest first. `value` is what a change is worth: bold ones are a safe laugh, subtle ones a risky score. */
-export const KINDS = ['prank', 'flip', 'grow', 'shrink', 'face', 'paint', 'swap'] as const;
+/** A conspicuous change is harder to hide and pays more if it survives. */
+export const KINDS = ['prank', 'flip', 'grow', 'shrink', 'face', 'paint', 'swap', 'halo', 'wings'] as const;
 export type Kind = typeof KINDS[number];
 export const KIND: Record<Kind, { label: string; value: number; hint: string; heard: string }> = {
-  prank: { label: 'Replace', value: 1, hint: 'Something silly stands there instead', heard: 'a pop' }, flip: { label: 'Flip', value: 1, hint: 'Upside down', heard: 'a clunk' },
-  grow: { label: 'Grow', value: 2, hint: 'A size bigger', heard: 'a stretch' }, shrink: { label: 'Shrink', value: 2, hint: 'A size smaller', heard: 'a squeak' },
-  face: { label: 'Face', value: 2, hint: 'Googly eyes on, or off', heard: 'a boop' }, paint: { label: 'Repaint', value: 3, hint: 'A new colour', heard: 'a splat' },
-  swap: { label: 'Swap', value: 3, hint: 'Trades places with another', heard: 'a shuffle' },
+  prank: { label: 'Replace', value: 4, hint: 'A silly impostor', heard: 'Pop' }, flip: { label: 'Flip', value: 4, hint: 'Turn it over', heard: 'Clunk' },
+  grow: { label: 'Grow', value: 3, hint: 'A size bigger', heard: 'Stretch' }, shrink: { label: 'Shrink', value: 3, hint: 'A size smaller', heard: 'Squeak' },
+  face: { label: 'Face', value: 3, hint: 'Googly eyes on or off', heard: 'Boop' }, paint: { label: 'Repaint', value: 2, hint: 'A new colour', heard: 'Splat' },
+  swap: { label: 'Swap', value: 2, hint: 'Trade places', heard: 'Shuffle' },
+  halo: { label: 'Halo', value: 3, hint: 'Golden halo on or off', heard: 'Chime' },
+  wings: { label: 'Wings', value: 4, hint: 'Wings on or off', heard: 'Flutter' },
 };
-export const kindValue = (kind: number) => KIND[KINDS[kind]].value;
+export const COLLECTIONS = [
+  { title: 'Star Observatory', ink: '#29254e', gem: '#af92ff', scan: 'bay', bonus: ['halo', 'paint'], stock: 'planet telescope alien ufo rocket globe robot crystal magnet hourglass lamp clock books duck' },
+  { title: 'Coral Arcade', ink: '#062f44', gem: '#42e6e9', scan: 'shelf', bonus: ['flip', 'swap'], stock: 'whale lighthouse pearl buoy boat globe boot duck bell teacup vase trophy potion' },
+  { title: 'Glass Garden', ink: '#113c37', gem: '#8feb9d', scan: 'col', bonus: ['grow', 'shrink'], stock: 'fox acorn flower snail cactus birdhouse owl toadstool pineapple vase pumpkin can teapot duck' },
+  { title: 'Velvet Circus', ink: '#4e1943', gem: '#ff91bc', scan: 'bay', bonus: ['wings', 'face'], stock: 'tent popcorn bunny balloon tophat drum duck cupcake bell trophy dice crown king' },
+] as const;
+export const scanLabels = (collection: number) => ({ bay: BAY_NAMES, shelf: SHELF_NAMES, col: COL_NAMES })[COLLECTIONS[collection].scan];
+export const kindValue = (kind: number, collection: number) => {
+  const bonus: readonly string[] = COLLECTIONS[collection].bonus;
+  return KIND[KINDS[kind]].value + Number(bonus.includes(KINDS[kind]));
+};
 /** Why this kind cannot be done to this look, or null when it can. Every legal change shows from where the wearer stands. */
 export function whyNot(kind: Kind, look: Look): string | null {
   const item = THINGS[look[0]];
@@ -93,7 +111,10 @@ export function meddled(look: Look, kind: Kind, salt: number): Look {
     case 'flip': return [look[0], look[1], look[2], look[3] ? 0 : 1, look[4]];
     case 'grow': return [look[0], look[1], look[2] + 1, look[3], look[4]];
     case 'shrink': return [look[0], look[1], look[2] - 1, look[3], look[4]];
-    case 'face': return [look[0], look[1], look[2], look[3], look[4] ? 0 : 1];
+    case 'face': case 'halo': case 'wings': {
+      const accessory = kind === 'face' ? 1 : kind === 'halo' ? 2 : 3;
+      return [look[0], look[1], look[2], look[3], look[4] === accessory ? 0 : accessory];
+    }
     case 'paint': { const far = farColors(look[1]); return [look[0], far[salt % far.length], look[2], look[3], look[4]]; }
     case 'swap': return look;
   }
@@ -108,7 +129,9 @@ export function deed(kind: Kind, before: Look, after: Look, other?: Look) {
     case 'grow': return `grew ${name}`;
     case 'shrink': return `shrank ${name}`;
     case 'paint': return `painted ${name} ${COLOR_NAMES[after[1]]}`;
-    case 'face': return before[4] ? `wiped the face off ${name}` : `gave ${name} a face`;
+    case 'face': return before[4] === 1 ? `wiped the face off ${name}` : `gave ${name} a face`;
+    case 'halo': return before[4] === 2 ? `took the halo off ${name}` : `gave ${name} a halo`;
+    case 'wings': return before[4] === 3 ? `took the wings off ${name}` : `gave ${name} wings`;
     case 'swap': return `swapped ${name} and the ${other ? THINGS[other[0]].name : 'thing beside it'}`;
   }
 }
@@ -116,18 +139,21 @@ export function deed(kind: Kind, before: Look, after: Look, other?: Look) {
 /** Timings, in milliseconds of live turn time (the clock stops while the glasses are off). */
 export const TIME = {
   study: 20000,
-  /** In the dark: a breath, then one change is made every `each`; picks are waited for until `wait`, then the dark picks for you. */
-  darkLead: 1800, darkEach: 1300, darkWait: 10000, darkTail: 1500,
+  darkLead: 1500, darkEach: 1200, darkTail: 1800, darkMin: 5500,
   /** A wrong accusation costs this much of the hunt and freezes the wearer's pinch for a moment. */
   wrongCost: 4000, lockout: 1500,
   /** A phone may rattle this often; a wrong accusation within `decoy` of your rattle on that thing pays you. */
-  rattleEvery: 3000, rattleShake: 1300, decoy: 8000,
+  rattleEvery: 5000, rattleShake: 1200, decoy: 8000, notice: 400, scanHold: 900,
   /** The reveal: the cabinet as it was, then each change in turn, then the sums. */
   revealLead: 2400, revealEach: 3200, revealTail: 5500,
 } as const;
 /** Each phone gets this many rattles a hunt: bait on an innocent thing, or a dare on its own. */
-export const RATTLES = 3;
-export const PAY = { sweep: 3, wrong: 1, decoy: 2, room: 1, dare: 1 } as const;
+export const RATTLES = 2, SEALS = 2;
+export const CREWS = ['Foxes', 'Owls', 'Hares', 'Whales', 'Bees'];
+export const PAY = { catches: 8, sweep: 2, wrong: 1, decoy: 3, notice: 1, forecast: 2, dare: 1, cap: 10 } as const;
+export const detectivePay = (found: number, total: number, wrong: number) =>
+  Math.max(0, Math.round(found * PAY.catches / total) + (found === total ? PAY.sweep : 0) - wrong * PAY.wrong);
+export const darkMs = (changes: number) => Math.max(TIME.darkMin, TIME.darkLead + (changes - 1) * TIME.darkEach + TIME.darkTail);
 /** Half-angle of what counts as "looking straight at it" for the reveal's "walked right past it" line. */
 export const STARE_DEG = 9;
 export const revealMs = (changes: number) => TIME.revealLead + changes * TIME.revealEach + TIME.revealTail;
@@ -162,45 +188,35 @@ export function slotOnRay(ray: { o: readonly number[]; d: readonly number[] }, l
 
 export type Seat = { id: string; name: string; color: string; bot: boolean };
 export type Stage = 'study' | 'dark' | 'hunt';
-/**
- * Things that happen, newest last, stamped with server time. `meddle` (one change made in the dark) says only its kind:
- * each has its own noise. `rattle` never says who. `wrong` names who baited it, if anyone; `found` whose change it was:
- * by then neither is a secret.
- */
-export type Happening = { n: number; t: number; k: 'meddle' | 'rattle' | 'wrong' | 'found'; s?: number; kind?: number; by?: string };
-export type Found = { a: number; b?: number; kind: number; by: string };
-/** One change as the reveal tells it. `stared` is how long the wearer looked straight at it without accusing it, in milliseconds. */
-export type RevealItem = { by: string; kind: number; a: number; b?: number; found: boolean; stared: number; dares: number; pay: number };
-export type Reveal = { base: Look[]; items: RevealItem[]; wrongs: number; sweep: boolean; gains: number[]; abandoned?: true };
-/**
- * What every screen is sent, the glasses included. `scene` is the cabinet as it now is, or null while the blinds are down:
- * never which things were changed or by whom, until a change is found (`found`) or the turn is over (`reveal`).
- */
+/** Only a solved trick names a culprit. Dark events carry a sound, rattles carry a location. */
+export type Happening = { n: number; t: number; k: 'meddle' | 'rattle' | 'wrong' | 'found' | 'seal' | 'scan'; s?: number; kind?: number; by?: string };
+export type Pick = { a: number; b?: number; kind: number };
+export type Found = Pick & { by: string };
+export type RevealItem = Found & { crew: number; found: boolean; stared: number; pay: number };
+export type Receipt = { survival: number; bait: number; dare: number; forecast: number };
+export type Reveal = { base: Look[]; items: RevealItem[]; wrongs: number; sweep: boolean; gains: number[]; receipts: Receipt[]; abandoned?: true };
+/** A seal identifies a whole shelf. Only the aggregate number of unsolved spots is public. */
+export type Seal = [shelf: number, spots: number];
 export type View = {
-  /** Snapshot cache revision: bumps when `roster` changes. */
-  rev: number; roster: Seat[];
+  rev: number; roster: Seat[]; scores: number[]; scene: Look[] | null; reveal: Reveal | null;
   headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null;
-  /** The part of a live turn, how long it has left and how long it is in all (the dark counts up to `total` instead: how long it waits for stragglers). */
-  stage: Stage | null; left: number; total: number;
-  scene: Look[] | null; pose: number[] | null;
-  /** How many will meddle this turn, how many have chosen, and the kinds of the changes made so far in the dark. */
-  saboteurs: number; locked: number; heard: number[];
-  found: Found[]; events: Happening[];
-  /** Milliseconds the wearer's pinch stays frozen after a wrong accusation, and the wearer's finds and misses so far. */
-  frozen: number; tally: { found: number; wrong: number; gain: number };
-  scores: number[]; reveal?: Reveal;
-  /** The TV is being sent the secrets (the wearer cannot see it). False: the TV knows no more than the glasses. */
-  spoilers: boolean; away: string[];
+  stage: Stage | null; left: number; total: number; collection: number; pose: number[] | null;
+  saboteurs: number; locked: number; heard: number[]; grouped: boolean; seals: Seal[]; scan: number[] | null;
+  found: Found[]; accused: number[]; events: Happening[];
+  frozen: number; tally: { found: number; wrong: number; gain: number }; away: string[];
 };
-export type SecretChange = { by: string; kind: number; a: number; b?: number; applied: boolean; found: boolean; dares: number };
-/**
- * What the room knows and the wearer must not: sent to each saboteur's phone, and to the TV only when the wearer cannot see
- * it. `base` is the cabinet as it was studied, `now` as it stands behind the blinds. `left` and `cool` are this phone's own
- * rattles and the wait before the next; `who` says who made each rattle.
- */
-export type Secret = { base: Look[]; now: Look[]; changes: SecretChange[]; left: number; cool: number; who: [n: number, by: string][] };
-export type Settings = { hunt: 30 | 45 | 60; laps: 1 | 2; bots: 'auto' | 'off'; tv: 'auto' | 'all' | 'safe'; xr: 'vr' | 'ar' };
-export type Action = { kind: 'start' | 'skip' | 'again'; turn: number } | { kind: 'pick'; turn: number; slot: number; change: number; other?: number } | { kind: 'accuse' | 'rattle'; turn: number; slot: number };
+export type SecretChange = Found & { crew: number; applied: boolean; found: boolean; votes: number };
+/** A meddler receives the case file, personal vote and forecast. TV, glasses and the detective's phone receive null. */
+export type Secret = {
+  base: Look[]; now: Look[]; changes: SecretChange[]; crew: number; members: number; slots: number[];
+  pick: Pick | null; forecast: number | null; dared: boolean; left: number; cool: number; bait: number;
+  decoys: { slot: number; noticed: boolean; left: number }[];
+};
+export type Settings = { hunt: 30 | 45 | 60; length: 'single' | 'tour' | 'long'; collection: number; bots: 'auto' | 'off'; xr: 'vr' | 'ar' };
+export type Action = { kind: 'start' | 'skip' | 'again' | 'scan'; turn: number }
+  | { kind: 'pick'; turn: number; slot: number; change: number; other?: number }
+  | { kind: 'forecast'; turn: number; found: number }
+  | { kind: 'accuse' | 'rattle' | 'seal'; turn: number; slot: number };
 export const clockText = (ms: number) => { const seconds = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
 /** The looks a screen should draw for a slot list plus one phone's not-yet-made pick, so the phone sees what it is about to do. */
 export function withPick(looks: readonly Look[], pick: { kind: number; a: number; b?: number } | null, turn: number): Look[] {

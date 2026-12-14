@@ -1,5 +1,6 @@
 /** Types and tuning shared by the server rules and the client. Nothing here is secret. */
 import type { XrTurnPhase } from '../../../party-xr/src/index';
+import type { House } from './house';
 import type { Tuning } from './tuning';
 
 export type Settings = {
@@ -63,7 +64,7 @@ export const TUNING = {
   /** Once the wearer has every cog the house wakes up and gremlins refill this much faster. */
   awakeRefill: 1.6,
   /** A pack refills at `windBase` of a lone gremlin's rate with nobody winding and `windBase + windBoost` with everybody at it; a phone counts as winding for this long after a tap. */
-  windBase: .75, windBoost: .5, windMs: 1600,
+  windBase: .75, windBoost: .5, windMs: 1600, signalMs: 8000, shortcut: .25,
   /** How long one member of a pack holds the paw: the turn shared out, within these limits. */
   pawMinMs: 12000, pawMaxMs: 20000,
   hopCooldownMs: 300, gooCooldownMs: 1100, gooMs: 7000, tiedMs: 3000,
@@ -100,9 +101,11 @@ export type Gremlin = {
   /** Seeing stars after a bonk; then safe from another for a moment so it can run. */
   dazedUntil: number; safeUntil: number;
   /** Hanging out of its vent after doing something: easy to spot. Rattling its grille until `rattleUntil`. */
-  peekUntil: number; rattleUntil: number;
+  peekUntil: number; rattleUntil: number; rattleReadyAt: number;
   /** How many of its other members are winding the spring, 0 to 1. */
   wind: number;
+  /** A pack's suggested vent and how many scouts back it. Never a player's individual ballot. */
+  signal?: { vent: number; votes: number };
 };
 export type Bug = { id: number; by: string; x: number; y: number; z: number; yaw: number; until: number; /** When the wearer flipped it on its back, or 0. */ flippedAt: number };
 export type GameEvent = {
@@ -118,7 +121,13 @@ export type GameEvent = {
   /** Points awarded, a flinch score, or seconds, depending on the kind. */
   points?: number; score?: number;
 };
-export type Standing = { id: string; name: string; color: string; escapeMs: number | null; cogs: number; escapeScore: number; mischief: number; total: number; wore: boolean };
+export type Standing = { id: string; name: string; color: string; escapeMs: number | null; cogs: number; escapeScore: number; mischief: number; total: number; wore: boolean; rank: number };
+export function finaleTitle(view: View) {
+  const [first, second] = view.standings;
+  if (!view.people.length) return first.escapeMs !== null ? 'You got out!' : 'The house wins';
+  if (!first.total) return 'No points scored';
+  return second?.rank === 1 ? `Tied at ${first.total} points` : `${first.name} wins!`;
+}
 /** A line of the evening's honours: who, for what. */
 export type Award = { title: string; name: string; color: string; detail: string };
 /** The wearer's first half minute: one thing to do at a time. 0 blink to a wisp, 1 bonk the gremlin, 2 pop the fake cog, 3 pick a charm. */
@@ -164,6 +173,7 @@ export type Action =
   | { k: 'hop'; turn: number; node: number }
   | { k: 'bonk'; turn: number; hit: 'gremlin'; id: string } | { k: 'bonk'; turn: number; hit: 'trap' | 'bug'; id: number } | { k: 'bonk'; turn: number; hit: 'nothing' }
   | { k: 'go'; turn: number; vent: number }
+  | { k: 'signal'; turn: number; vent: number }
   | { k: 'play'; turn: number; kind: TrapKind; node: number } | { k: 'play'; turn: number; kind: 'lever' | 'dark' | 'bug' | 'pounce' | 'snatch' | 'rattle' }
   | { k: 'wind'; turn: number }
   | { k: 'start'; turn: number; charm?: Charm } | { k: 'pass'; turn: number } | { k: 'again'; turn: number }
@@ -175,3 +185,7 @@ export type Held = number[] | { sx: number; sy: number } | null;
 export const clock = (ms: number) => { const seconds = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
 /** A gremlin is at its vent (not in the ducts) at `nowMs`. */
 export const atVent = (gremlin: Pick<Gremlin, 'arriveAt'>, nowMs: number) => nowMs >= gremlin.arriveAt;
+/** A ring is a location, even before a trap is picked. A decoy also needs a spot without a real cog. */
+export const openSpot = (house: House, view: View, vent: number, node: number, kind: TrapKind | null) =>
+  house.nodes[node]?.room === house.vents[vent].room && node !== view.wearer.node && node !== house.exit &&
+  !view.traps.some(trap => trap.node === node) && !(kind === 'decoy' && view.cogs.includes(node));

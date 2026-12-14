@@ -1,46 +1,20 @@
-/**
- * The world every screen draws: the cabinet, the things in it, and what happens to them. It is given the cabinet as this
- * screen is allowed to know it (see `looksFor` in scene.tsx): it never looks for secrets itself.
- */
-import { AdditiveBlending, BoxGeometry, CanvasTexture, CapsuleGeometry, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, RingGeometry, SRGBColorSpace, SphereGeometry, Sprite, SpriteMaterial, Vector3, type Camera, type Object3D } from 'three';
+/** Cabinet, exhibits and public effects shared by the TV and glasses. */
+import { AdditiveBlending, CanvasTexture, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, Quaternion, RingGeometry, Sprite, SpriteMaterial, type Camera } from 'three';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 import { yawOf, type XrPose } from '../../../../party-xr/src/pose';
 import type { XrSfx } from '../../../../party-xr/src/sfx';
-import { KIND_SOUNDS } from '../audio';
-import { PLACES, SIZES, SLOTS, THINGS, TIME, gazeOff, lookHeight, type Look, type View } from '../model';
-import type { Label, Mark } from '../show';
-import { THIRD_LAYER, buildRoom } from './room';
-import { faceShape, thingShape } from './things';
+import { XrPanel } from '../../../../party-xr/src/ui';
+import { COLS, KINDS, PLACES, SEALS, SIZES, SLOTS, TIME, lookHeight, sameLook, type Look, type View } from '../model';
+import { revealNow, type Mark } from '../show';
+import { buildRoom } from './room';
+import { GOLD, WHITE, at, ball, box, faceShape, merge, releaseShapes, ring, thingShape, type Part } from './things';
 
-export type Role = 'wearer' | 'tv' | 'phone';
-export type Frame = {
-  view: View;
-  /** The cabinet as this screen may draw it, or null: blinds down. */
-  looks: readonly Look[] | null;
-  pose: XrPose | null; nowMs: number; seconds: number; dt: number; camera: Camera;
-  marks: readonly Mark[]; labels: readonly Label[];
-  /** Colour of the puff when a slot changes in front of this screen (its meddler's, when the screen knows). */
-  puff?(slot: number): string;
-  /** Lights never go out in see-through glasses: the wearer's own room is lit. */
+type Frame = {
+  view: View; looks: readonly Look[] | null; pose: XrPose | null;
+  nowMs: number; seconds: number; dt: number; camera: Camera; marks: Mark[];
   passthrough?: boolean;
 };
 const ease = (dt: number, tau: number) => 1 - Math.exp(-dt / tau), PI = Math.PI;
-
-class Tag {
-  readonly sprite: Sprite; private canvas = document.createElement('canvas'); private texture: CanvasTexture; private key = '';
-  constructor(scope: ResourceScope) {
-    this.canvas.width = 320; this.canvas.height = 80; this.texture = scope.own(new CanvasTexture(this.canvas)); this.texture.colorSpace = SRGBColorSpace;
-    this.sprite = new Sprite(scope.own(new SpriteMaterial({ map: this.texture, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }))); this.sprite.scale.set(.36, .09, 1); this.sprite.renderOrder = 820; this.sprite.visible = false;
-  }
-  set(label: Label) {
-    const key = `${label.text}|${label.color}|${label.style}`; if (key === this.key) return; this.key = key;
-    const g = this.canvas.getContext('2d')!, claim = label.style === 'claim', mark = label.style === 'found' ? '✔ ' : ''; g.clearRect(0, 0, 320, 80);
-    g.font = '900 40px "Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif'; let text = `${mark}${label.text}`; while (g.measureText(text).width > 270 && text.length > 4) text = `${text.slice(0, -2)}…`;
-    const width = Math.min(312, g.measureText(text).width + 44), x = (320 - width) / 2;
-    g.beginPath(); g.roundRect(x, 8, width, 60, 30); g.fillStyle = claim ? 'rgba(5,7,26,.72)' : label.color; g.fill(); g.lineWidth = 6; g.strokeStyle = claim ? label.color : '#05071a'; if (claim) g.setLineDash([12, 8]); else g.setLineDash([]); g.stroke();
-    g.fillStyle = claim ? label.color : '#05071a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 160, 40); this.texture.needsUpdate = true; this.sprite.material.opacity = label.style === 'found' ? .78 : 1;
-  }
-}
 function burstTexture(scope: ResourceScope) {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128; const g = canvas.getContext('2d')!, glow = g.createRadialGradient(64, 64, 4, 64, 64, 62);
   glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(.35, 'rgba(255,255,255,.55)'); glow.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = glow; g.fillRect(0, 0, 128, 128);
@@ -48,102 +22,214 @@ function burstTexture(scope: ResourceScope) {
   return scope.own(new CanvasTexture(canvas));
 }
 
-export type World = ReturnType<typeof buildWorld>;
-export function buildWorld(scope: ResourceScope, parent: Object3D, role: Role, sfx: XrSfx) {
-  const shared = scope.own(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })), room = buildRoom(scope, parent, shared), group = room.group, loud = role !== 'phone';
-  const eyes = faceShape();
-  const slots = PLACES.map(place => {
-    const node = new Group(), pivot = new Group(), mesh = new Mesh(thingShape(0, 0).geometry, shared), face = new Mesh(eyes, shared);
-    node.position.set(...place.p); node.rotation.y = place.yaw; node.visible = false; pivot.add(mesh, face); node.add(pivot); group.add(node);
-    return { node, pivot, mesh, face, look: null as Look | null, h: .2, flip: 0, size: 1, grin: 0, pop: 0, shake: 0, nope: 0 };
+/** Each accessory costs at most one draw call, however many exhibits wear it. */
+function accessories(scope: ResourceScope, group: Group, material: MeshLambertMaterial) {
+  const halo = scope.own(merge([
+    [at(ring(.065, .007), [0, 0, 0], [1.32, 0, -.12]), '#ffdd49'],
+    [at(ball(.012, 7), [.045, .008, -.04], [0, 0, -.3], [.6, 1.65, .6]), WHITE],
+  ]));
+  const wings = scope.own(merge([-1, 1].flatMap((side): Part[] => [0, 1, 2].map((i): Part => [
+    at(ball(.028, 8), [side * (.099 - i * .006), .028 - i * .023, .009], [0, 0, side * (-.64 - i * .26)], [.56, 1.96 - i * .2, .42]),
+    i === 1 ? '#ffda86' : WHITE,
+  ]))));
+  const attachments = [faceShape(), halo, wings].map(shape => {
+    const mesh = scope.own(new InstancedMesh(shape, material, SLOTS));
+    mesh.frustumCulled = false; group.add(mesh);
+    return mesh;
   });
-  // Names read from across a room on the TV: drawn larger there.
-  const tags = Array.from({ length: 18 }, () => { const tag = new Tag(scope); group.add(tag.sprite); return tag; }), tagSize = role === 'tv' ? 1.4 : role === 'phone' ? 1.2 : 1;
+  const matrix = new Matrix4(), dummy = new Object3D();
+  return {
+    reset() { for (const mesh of attachments) mesh.count = 0; },
+    attach(trim: number, node: Group, pivot: Group, h: number, front: [number, number], size: number, t: number) {
+      const mesh = attachments[trim - 1];
+      dummy.rotation.set(0, 0, 0);
+      if (trim === 1) {
+        dummy.position.set(0, front[0] - h / 2, front[1] + .006);
+        dummy.scale.setScalar(h < .16 ? .78 : 1);
+        pivot.updateMatrix();
+        matrix.multiplyMatrices(node.matrix, pivot.matrix);
+      } else {
+        matrix.copy(node.matrix);
+        dummy.position.set(0, pivot.position.y + (trim === 2 ? h * size / 2 + .03 + .005 * Math.sin(t * 3) : h * .09), 0);
+        dummy.rotation.set(trim === 2 ? .05 : Math.sin(t * 4) * .14, pivot.rotation.y, (trim === 2 ? .08 : .035) * Math.sin(t * 2));
+        dummy.scale.setScalar(trim === 2 ? Math.min(1.16, size) : Math.min(1.02, .87 + size * .14));
+      }
+      dummy.updateMatrix();
+      mesh.setMatrixAt(mesh.count++, matrix.multiply(dummy.matrix));
+    },
+    finish() { for (const mesh of attachments) { mesh.visible = mesh.count > 0; if (mesh.visible) mesh.instanceMatrix.needsUpdate = true; } },
+  };
+}
+
+export function buildWorld(scope: ResourceScope, parent: Object3D, role: 'wearer' | 'tv', sfx: XrSfx) {
+  const shared = scope.own(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  const room = buildRoom(scope, parent, shared), group = room.group, trim = accessories(scope, group, shared);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  scope.defer(releaseShapes);
+  const slots = PLACES.map(place => {
+    const node = new Group(), pivot = new Group(), mesh = new Mesh(thingShape(0, 0).geometry, shared);
+    node.position.set(...place.p); node.rotation.y = place.yaw; node.updateMatrix(); node.matrixAutoUpdate = false;
+    node.visible = false; pivot.add(mesh); node.add(pivot); group.add(node);
+    return { node, pivot, mesh, look: null as Look | null, h: .2, face: [0, 0] as [number, number], flip: 0, size: 1, pop: 0, shake: 0, nope: 0 };
+  });
+  const seals = Array.from({ length: SEALS }, () => {
+    const material = scope.own(new MeshBasicMaterial({ color: GOLD }));
+    const rail = new Mesh(scope.own(box(.966, .021, .014)), material), panel = scope.own(new XrPanel(.252, .096, { overlay: false, density: 1850 }));
+    const node = new Group();
+    panel.mesh.position.set(0, -.012, .012); node.add(rail, panel.mesh); group.add(node);
+    return { node, material, panel };
+  });
+  const checks = scope.own(new InstancedMesh(scope.own(box(.165, .021, .017)), scope.own(new MeshBasicMaterial()), SLOTS));
+  checks.frustumCulled = false;
+  group.add(checks);
+  const tint = new Color(), pin = new Object3D();
+  const flag = (slot: number, color: string) => {
+    const place = PLACES[slot];
+    pin.position.set(...place.p); pin.rotation.y = place.yaw;
+    pin.translateZ(.13); pin.translateY(-.014); pin.updateMatrix();
+    checks.setMatrixAt(checks.count, pin.matrix); checks.setColorAt(checks.count++, tint.set(color));
+  };
   const hoop = scope.own(new RingGeometry(.86, 1, 40)), rings = Array.from({ length: 6 }, () => { const mesh = new Mesh(hoop, scope.own(new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: DoubleSide }))); mesh.renderOrder = 800; mesh.visible = false; group.add(mesh); return mesh; });
-  // Names and rings are for whoever stands outside the wearer: the TV's small first-person view leaves them out.
-  if (role !== 'wearer') for (const item of [...tags.map(tag => tag.sprite), ...rings]) item.layers.set(THIRD_LAYER);
   const spark = burstTexture(scope), bursts = Array.from({ length: 10 }, () => { const sprite = new Sprite(scope.own(new SpriteMaterial({ map: spark, transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false }))); sprite.visible = false; sprite.renderOrder = 810; group.add(sprite); return { sprite, age: 1, life: .6, size: .5 }; });
   const burst = (slot: number, color: string, size = .55, life = .6) => { const item = bursts.reduce((oldest, next) => next.age / next.life > oldest.age / oldest.life ? next : oldest), [x, y, z] = PLACES[slot].p; item.age = 0; item.life = life; item.size = size; item.sprite.material.color.set(color); item.sprite.position.set(x, y + (slots[slot].look ? lookHeight(slots[slot].look!) / 2 : .1), z); item.sprite.visible = true; };
-
-  // The wearer as everyone else sees them: head and glasses, shoulders in their own colour, hands, and a beam along the pointing ray.
-  const avatar = new Group(), skin = scope.own(new MeshLambertMaterial({ color: '#ffd9a8' })), coat = scope.own(new MeshLambertMaterial({ color: '#28c6e7' })), lens = scope.own(new MeshBasicMaterial({ color: '#05071a' })), light = scope.own(new MeshBasicMaterial({ color: '#ffe58a', transparent: true, opacity: .6, depthWrite: false }));
-  const head = new Group(), skull = new Mesh(scope.own(new SphereGeometry(.125, 18, 14)), skin), visor = new Mesh(scope.own(new BoxGeometry(.25, .075, .1)), lens), shine = new Mesh(scope.own(new BoxGeometry(.2, .02, .012)), light);
-  visor.position.set(0, .02, -.085); shine.position.set(0, .03, -.138); head.add(skull, visor, shine);
-  const body = new Mesh(scope.own(new CapsuleGeometry(.18, .5, 4, 12)), coat), palm = scope.own(new SphereGeometry(.05, 10, 8)), hands = [new Mesh(palm, skin), new Mesh(palm, skin)], beam = new Mesh(scope.own(new BoxGeometry(.022, .022, 1).translate(0, 0, -.5)), light);
-  avatar.add(head, body, ...hands, beam); avatar.traverse(child => child.layers.set(THIRD_LAYER)); avatar.visible = false; if (role !== 'wearer') group.add(avatar);
-
-  const aim = new Vector3(), FORWARD = new Vector3(0, 0, -1), turn = new Quaternion(), mine = new Quaternion(), tint = new Color();
-  let seen = 0, turnId = -1, stage: View['stage'] | 'none' = 'none', phase = '', ticked = 0, wasShut = true;
+  const turn = new Quaternion(), mine = new Quaternion();
+  let seen = 0, turnId = -1, stage: View['stage'] = null, phase = '', ticked = 0, shown = -1, lastRattle = -Infinity;
   const world = {
-    group, room, slots, avatar, head,
-    /** The slot the wearer's head points at (within 12 degrees), or -1. */
-    gaze: -1,
-    /** How hard this screen should shake its camera: a wrong accusation thumps. */
-    thump: 0,
+    room, thump: 0,
     update(frame: Frame) {
-      const { view, looks, pose, seconds, dt, camera } = frame, playing = view.phase === 'live' || view.phase === 'paused';
-      if (view.turn !== turnId) { turnId = view.turn; seen = 0; for (const slot of slots) slot.shake = slot.nope = 0; }
-      const dark = playing && view.stage === 'dark' && !frame.passthrough;
-      room.update(looks ? 0 : 1, dark ? 1 : 0, role !== 'wearer', seconds, dt); world.thump = Math.max(0, world.thump - dt * 2.4);
+      const { view, looks, pose, seconds, nowMs, dt, camera, marks } = frame, still = reduced.matches;
+      const dark = view.stage === 'dark' && !frame.passthrough;
+      room.update(looks ? 0 : 1, dark ? 1 : 0, role === 'tv', seconds, dt, view.collection, still);
+      world.thump = Math.max(0, world.thump - dt * 2.4);
+      if (view.turn !== turnId) {
+        turnId = view.turn; seen = ticked = 0; shown = -1;
+        for (const slot of slots) slot.shake = slot.nope = slot.pop = 0;
+      }
 
-      // Things. A slot that changes while it is on show puffs and pops; one that appears as the blinds go up just appears.
-      const shut = !looks;
+      // Never pop a changed piece when the shutters open. The reveal animates each trick in turn.
+      trim.reset();
       slots.forEach((slot, index) => {
-        const look = looks?.[index] ?? null, before = slot.look; slot.node.visible = !!look; slot.shake = Math.max(0, slot.shake - dt); slot.nope = Math.max(0, slot.nope - dt); slot.pop = Math.max(0, slot.pop - dt / .45);
+        // While the cloth rolls down, keep the last *public* look in place behind it.
+        const before = slot.look, look = looks?.[index] ?? (view.stage === 'dark' && !room.covered ? before : null);
+        slot.node.visible = !!look;
+        slot.shake = Math.max(0, slot.shake - dt);
+        slot.nope = Math.max(0, slot.nope - dt);
+        slot.pop = Math.max(0, slot.pop - dt / .44);
         if (!look) { slot.look = null; return; }
-        const changed = !before || before.some((value, i) => value !== look[i]);
-        if (changed) {
-          if (!before || before[0] !== look[0] || before[1] !== look[1]) { const shape = thingShape(look[0], look[1]); slot.mesh.geometry = shape.geometry; slot.h = shape.h; slot.mesh.position.y = -shape.h / 2; slot.face.position.set(0, shape.face[0] - shape.h / 2, shape.face[1] + .004); }
-          if (!before || wasShut) { slot.flip = look[3] * PI; slot.size = SIZES[look[2]]; slot.grin = look[4]; }
-          else { slot.pop = 1; burst(index, frame.puff?.(index) ?? '#fff6e5'); }
-          slot.look = [...look] as Look;
+        if (!before || !sameLook(before, look)) {
+          if (!before || before[0] !== look[0] || before[1] !== look[1]) {
+            const shape = thingShape(look[0], look[1]);
+            slot.mesh.geometry = shape.geometry; slot.h = shape.h;
+            slot.mesh.position.y = -shape.h / 2;
+            slot.face = shape.face;
+          }
+          if (!before || phase !== 'recap' || still) { slot.flip = look[3] * PI; slot.size = SIZES[look[2]]; }
+          else { slot.pop = 1; burst(index, '#ffefaf'); }
+          slot.look = look;
         }
-        slot.flip += (look[3] * PI - slot.flip) * ease(dt, .12); slot.size += (SIZES[look[2]] - slot.size) * ease(dt, .11); slot.grin += (look[4] - slot.grin) * ease(dt, .08);
-        const wobble = slot.shake > 0 ? Math.sin(seconds * 36 + index) * .2 * Math.min(1, slot.shake * 2.5) : 0, hop = slot.shake > 0 ? Math.abs(Math.sin(seconds * 18 + index)) * .018 : 0, bounce = 1 + Math.sin(slot.pop * PI) * .3;
-        slot.pivot.position.y = slot.h * slot.size / 2 + hop; slot.pivot.rotation.set(0, slot.nope > 0 ? Math.sin(seconds * 30) * .5 * slot.nope : 0, slot.flip + wobble); slot.pivot.scale.setScalar(slot.size * bounce);
-        slot.face.visible = slot.grin > .02; slot.face.scale.setScalar(Math.max(.02, slot.grin) * (THINGS[look[0]].h < .16 ? .8 : 1));
+        slot.flip += (look[3] * PI - slot.flip) * ease(dt, .11);
+        slot.size += (SIZES[look[2]] - slot.size) * ease(dt, .12);
+        const jolt = slot.shake && !still ? Math.min(1, slot.shake * 2.5) : 0;
+        const wobble = Math.sin(seconds * 36 + index) * .22 * jolt, hop = Math.abs(Math.sin(seconds * 18 + index)) * .016 * jolt;
+        const bounce = still ? 1 : 1 + Math.sin(slot.pop * PI) * .19;
+        slot.pivot.position.y = slot.h * slot.size / 2 + hop;
+        slot.pivot.rotation.set(0, still ? 0 : Math.sin(seconds * 30) * .55 * slot.nope, slot.flip + wobble);
+        slot.pivot.scale.setScalar(slot.size * bounce);
+        if (look[4]) trim.attach(look[4], slot.node, slot.pivot, slot.h, slot.face, slot.size, still ? 0 : seconds + index);
       });
-      wasShut = shut;
+      trim.finish();
 
-      // What just happened: noises for the screens that make them, and what a thing does about it.
-      const heading = pose ? yawOf(pose.head.q) : 0, pan = (slot: number) => role === 'wearer' ? Math.max(-1, Math.min(1, -Math.sin(PLACES[slot].yaw + (PLACES[slot].col - 1) * -.2 - heading) * 1.4)) : 0;
+      seals.forEach(({ node, material, panel }, index) => {
+        const seal = view.seals[index];
+        node.visible = !!seal && (view.stage === 'study' || view.stage === 'hunt');
+        if (!node.visible) return;
+        const [row, count] = seal, place = PLACES[row * COLS + 1];
+        node.position.set(...place.p); node.rotation.y = place.yaw; node.translateZ(.116); node.translateY(-.018);
+        material.color.set(count === 0 ? '#99f9aa' : '#ffda62');
+        panel.set({ title: count < 0 ? 'Marked' : count ? `${count} left` : 'Clear', tone: count === 0 ? 'lime' : 'sun' }, frame.passthrough ? 'additive' : 'opaque');
+      });
+      checks.count = 0;
+      if (view.stage === 'hunt') {
+        for (const item of view.found) {
+          flag(item.a, '#96ffac');
+          if (item.b !== undefined) flag(item.b, '#96ffac');
+        }
+        for (const slot of view.accused) flag(slot, '#ff655b');
+        // A visible cue is needed even with sound and motion turned off.
+        for (let slot = 0; slot < slots.length; slot++) if (slots[slot].shake > 0 && !view.accused.includes(slot) && !view.found.some(item => item.a === slot || item.b === slot)) flag(slot, '#fff0bd');
+      }
+      checks.visible = !!checks.count;
+      if (checks.count) { checks.instanceMatrix.needsUpdate = true; checks.instanceColor!.needsUpdate = true; }
+const heading = pose ? yawOf(pose.head.q) : 0;
+      const pan = (slot: number) => Math.max(-1, Math.min(1, -Math.sin(PLACES[slot].yaw + (PLACES[slot].col - 1) * -.2 - (role === 'wearer' ? heading : 0)) * 1.25));
       for (const event of view.events) {
-        if (event.n <= seen) continue; seen = event.n; const slot = event.s ?? 0;
-        if (frame.nowMs - event.t > 2500) continue;
-        if (event.k === 'rattle') { slots[slot].shake = TIME.rattleShake / 1000; if (loud) sfx.play('rattle', { pan: pan(slot) }); }
-        else if (event.k === 'found') { burst(slot, '#78d955', .8, .8); slots[slot].pop = 1; if (loud) sfx.play('found', { pan: pan(slot) }); }
-        else if (event.k === 'wrong') { burst(slot, '#ff5748', .7, .5); slots[slot].nope = .7; world.thump = 1; if (loud) sfx.play('wrong', { pan: pan(slot) }); }
-        else if (event.k === 'meddle') { if (shut) room.shudder(); if (loud) sfx.play(KIND_SOUNDS[event.kind ?? 0]); }
-      }
-      const now = playing ? view.stage : null;
-      if (now !== stage || view.phase !== phase) {
-        if (loud && now === 'dark' && stage === 'study') sfx.play('lightsOut'); if (loud && (now === 'hunt' && stage === 'dark' || now === 'study' && stage !== 'study')) sfx.play('lightsOn'); if (loud && view.phase === 'finale' && phase && phase !== 'finale') sfx.play('fanfare');
-        stage = now; phase = view.phase;
-      }
-      if (loud && now === 'hunt' && view.phase === 'live' && view.left <= 5000 && view.left > 0 && Math.ceil(view.left / 1000) !== ticked) { ticked = Math.ceil(view.left / 1000); sfx.play('tick'); }
-
-      // Names, rings and puffs.
-      tags.forEach((tag, index) => { const label = frame.labels[index]; tag.sprite.visible = !!label; if (!label) return; tag.set(label); const [x, y, z] = PLACES[label.slot].p, slot = slots[label.slot];
-        // In a busy cabinet only the thing being talked about keeps a full-size name.
-        tag.sprite.scale.set(.36, .09, 1).multiplyScalar(tagSize * (frame.labels.length > 3 && !frame.marks.some(mark => mark.slot === label.slot) ? .7 : 1)); tag.sprite.position.set(x, y + (slot.look ? slot.h * slot.size : .2) + .075, z); });
-      group.getWorldQuaternion(mine).invert(); camera.getWorldQuaternion(turn); turn.premultiply(mine);
-      rings.forEach((ring, index) => {
-        const mark = frame.marks[index]; ring.visible = !!mark; if (!mark) return;
-        const [x, y, z] = PLACES[mark.slot].p, slot = slots[mark.slot], tall = slot.look ? slot.h * slot.size : .2;
-        ring.position.set(x, y + tall / 2, z); ring.quaternion.copy(turn); ring.scale.setScalar((mark.size ?? 1) * Math.max(.15, tall * .62 + .05) * (mark.pulse ? 1 + Math.sin(seconds * 6) * .07 : 1)); ring.material.color.set(mark.color); ring.material.opacity = mark.pulse ? .75 + Math.sin(seconds * 6) * .2 : .95;
-      });
-      for (const item of bursts) { if (!item.sprite.visible) continue; item.age += dt; const k = item.age / item.life; if (k >= 1) { item.sprite.visible = false; continue; } item.sprite.scale.setScalar(item.size * (.25 + k * .9)); item.sprite.material.opacity = (1 - k) ** 1.5; item.sprite.material.rotation = k * 1.2; }
-
-      // The wearer, for cameras that stand outside them.
-      world.gaze = -1; avatar.visible = !!pose && role !== 'wearer';
-      if (pose) {
-        let off = 12; if (looks) for (let slot = 0; slot < SLOTS; slot++) { const angle = gazeOff(pose.head, slot, looks[slot] ? lookHeight(looks[slot]) / 2 : .1); if (angle < off) { off = angle; world.gaze = slot; } }
-        if (avatar.visible) {
-          const k = ease(dt, .08); head.position.lerp(aim.set(...pose.head.p), k); head.quaternion.slerp(turn.set(...pose.head.q), k); body.position.set(head.position.x, Math.max(.4, head.position.y - .55), head.position.z);
-          tint.set(view.roster.find(seat => seat.id === view.wearer)?.color ?? '#28c6e7'); if (!coat.color.equals(tint)) coat.color.copy(tint);
-          hands.forEach((mesh, index) => { const side = index ? 'right' : 'left', at = pose.palms?.[side] ?? pose.hands?.[side]; mesh.visible = !!at; if (at) mesh.position.set(...at); });
-          beam.position.set(...pose.ray.o); beam.quaternion.setFromUnitVectors(FORWARD, aim.set(...pose.ray.d)); beam.scale.z = pose.select ? 2.2 : 1.5; light.opacity = pose.select ? 1 : .7;
+        if (event.n <= seen) continue;
+        seen = event.n;
+        if (nowMs - event.t > 1900) continue;
+        const slot = event.s ?? 0;
+        if (event.k === 'rattle') {
+          slots[slot].shake = TIME.rattleShake / 1000;
+          if (nowMs - lastRattle > 300) {
+            lastRattle = nowMs;
+            sfx.play('rattle', { pan: pan(slot) });
+          }
+        } else if (event.k === 'meddle') {
+          if (!still) room.shudder();
+          sfx.play(KINDS[event.kind!]);
+        } else {
+          if (event.k === 'found') { burst(slot, '#78d955', .63, .66); slots[slot].pop = 1; }
+          if (event.k === 'wrong') { burst(slot, '#ff5748', .57, .5); slots[slot].nope = .7; world.thump = 1; }
+          sfx.play(event.k, { pan: event.s === undefined ? 0 : pan(slot) });
         }
+      }
+      if (stage !== view.stage) {
+        if (view.stage === 'dark') sfx.play('lightsOut');
+        if (view.stage === 'study' || view.stage === 'hunt') sfx.play('lightsOn');
+        stage = view.stage;
+      }
+      if (view.phase === 'finale' && phase !== 'finale') sfx.play('fanfare');
+      phase = view.phase;
+      if (stage === 'hunt' && phase === 'live' && view.left <= 5000 && view.left > 0 && Math.ceil(view.left / 1000) !== ticked) {
+        ticked = Math.ceil(view.left / 1000);
+        if (view.tally.found < view.saboteurs) sfx.play('tick');
+      }
+      const reveal = revealNow(view, nowMs);
+      if (reveal) {
+        const item = view.reveal!.items[reveal.index];
+        if (item) {
+          const color = item.found ? '#78d955' : '#ffae65';
+          marks.push({ slot: item.a, color, pulse: true });
+          if (item.b !== undefined) marks.push({ slot: item.b, color, pulse: true });
+        }
+        if (shown !== reveal.made && reveal.made > 0) {
+          const changed = view.reveal!.items[reveal.made - 1];
+          sfx.play('poof', { pan: pan(changed.a) });
+          sfx.play(changed.found ? 'caught' : 'survived');
+        }
+        shown = reveal.made;
+      }
+      group.getWorldQuaternion(mine).invert();
+      camera.getWorldQuaternion(turn); turn.premultiply(mine);
+      rings.forEach((hoop, index) => {
+        const mark = marks[index];
+        hoop.visible = !!mark;
+        if (!mark) return;
+        const [x, y, z] = PLACES[mark.slot].p, slot = slots[mark.slot], tall = slot.h * slot.size;
+        const pulse = mark.pulse && !still ? Math.sin(seconds * 6) : 0;
+        hoop.position.set(x, y + tall / 2, z);
+        hoop.quaternion.copy(turn);
+        hoop.scale.setScalar(Math.max(.135, tall * .53 + .035) * (1 + pulse * .045));
+        hoop.material.color.set(mark.color);
+        hoop.material.opacity = .85 + pulse * .12;
+      });
+      for (const item of bursts) {
+        if (!item.sprite.visible) continue;
+        item.age += dt;
+        const k = item.age / item.life;
+        if (k >= 1) { item.sprite.visible = false; continue; }
+        item.sprite.scale.setScalar(item.size * (still ? .6 : .25 + k * .9));
+        item.sprite.material.opacity = (1 - k) ** 1.5;
+        item.sprite.material.rotation = still ? 0 : k * 1.2;
       }
     },
   };

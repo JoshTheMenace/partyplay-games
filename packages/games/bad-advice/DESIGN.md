@@ -1,130 +1,56 @@
-# Bad Advice — design
+# Bad Advice
 
-A loud game of trust for XR glasses. One person wears them and stands at Professor Bodge's machine, which keeps
-putting contraptions on the bench: a row of levers, ropes, bottles or snapping plants. Exactly one is right. Everyone
-else knows something about which and shouts it. One or two of them are secretly lying and score when it goes wrong.
-The wearer does the deed with their own hands, takes whatever the machine does to them, and at the end of their turn
-points at whoever they think lied.
+Professor Bodge built a machine that runs on advice. Its brass face watches the inventor’s hands. Give the wrong lever a tug and the room gets to see a close-up of the inventor covered in custard.
 
-The rule that shapes everything: **no screen but an adviser's own phone is ever sent which thing is right or who
-lies**, until that is over. The TV mirrors the wearer and knows what the wearer knows, in AR and VR alike.
+The person in the glasses needs help. Every helper has a useful piece of evidence. A liar knows the answer and has exactly the same controls. The best bluff can sound more convincing than an honest guess. Flags force people to leave a record before the inventor acts.
 
-## The place
+## Around the bench
 
-Professor Bodge's workshop, at night: brick, pipes, a big round window, shelves of jars. The machine (the
-"Bodge-o-Matic") is a brass boiler with two gauge eyes, a screen for a mouth that shows the task and the clock, a
-chimney that puffs, cogs and bulbs. It is a character: it watches the wearer, grins when it works and gloats when it
-does not. A curved bench stands between it and the wearer; each contraption rises out of the bench.
+1. One device joins as the glasses. The wearer can also keep their own phone seat, which is silent during that turn. With just the glasses, three computer advisers play against the wearer. With one or two people advising, computer players fill the empty speaking parts.
+2. The wearer stays in one spot. Point at a part or its number plate. Pinch until the ring fills, or release early to cancel. A downward stroke works on levers, bells and cakes. Lift bottles or hives. The one-second hold works everywhere. Release before a second selection.
+3. Helpers read a true clue out loud. Liars get a plausible false one and the right answer. Everyone can improvise. A phone shows the same paint, symbol and left-to-right numbers as the bench, plus live aim and hold progress. Tap a number, then plant a flag or use the one stamp for this turn.
+4. Once per turn the inventor can pinch **Scan** above the bench. One true clue appears for everyone. Spend it to break a tie or save it for the second half of a hard machine.
+5. The last machine’s result opens a private prediction on every advising phone. Guess who the inventor will accuse. The result lasts up to 10 seconds and ends early after the animation if all connected advisers have voted. Predictions close before the TV shows which card the inventor points at. The inventor has 16 seconds to check the named cards and the track record of each public flag. Hold one name for 800 ms. The cards turn over in order, followed by personal gains, rankings and the next handoff.
+6. Final scores stay in the same XR session for 14 seconds. A phone or the glasses can start a rematch. Waiting players get priority. Let the timer expire for the platform results and lobby replay.
 
-In VR the wearer stands in the workshop. In AR (a setting) the walls go and the machine, bench and contraption stand
-in the wearer's own room. Everything is built in code from a handful of merged meshes; no downloaded art.
+## Machines
 
-## A turn
+Paint and shape stay on the bench even when the moving part turns away. The machine’s sign, bench fuse and phone countdown share one server clock. There are no repeated machines in a turn.
 
-Whoever is named puts the glasses on and pinches (or taps Start on their phone). Then, three contraptions by default
-(a setting: 2, 3 or 4), each quicker to read than to solve:
-
-1. **It comes up** (3 s). The machine names the job: "Pull the right lever".
-2. **Advice** (30 s by default; 20 or 45 as a setting). Everyone shouts. The wearer points at a thing and pinches to
-   take hold of it; holding the pinch for a second does the deed, and so does dragging the hand the way the thing
-   moves (a lever comes down, a bottle goes up). Letting go early lets it spring back, and the room sees the half-pull,
-   so "NOT THAT ONE" is part of the game.
-3. **What happens** (5–6 s). Right: bulbs, a fanfare, confetti, the machine beams. Wrong (or out of time): the
-   contraption does its worst and the right thing lights up, too late.
-
-| Contraption | Deed | When it goes wrong |
+| Machine | Under the pinch | A wrong choice |
 | --- | --- | --- |
-| The Lever Bank | pull a lever | the custard cannon fires in the wearer's face |
-| The Rope Rack | cut a rope | the trapdoor opens under them |
-| The Potion Bar | pour a bottle into the funnel | kaboom: purple smoke and soot |
-| The Snapper Patch | feed a plant | it is very offended, swells up and spits |
+| Lever Bank | Handle pivots down | A custard splat and a close-up |
+| Rope Rack | Rope stretches, snaps and swings | A trapdoor opens under the TV scientist |
+| Potion Bar | Bottle tips into its funnel | A purple cloud leaves a sooty face |
+| Snapper Patch | Teeth close around the food | A plant spits green goo |
+| Alarm Choir | Bell plunger sinks and rebounds | The whole choir rings out |
+| Honey Heist | Hive lifts off its stand | Bees swarm and honey sticks |
+| Wind-up Vault | Key turns under tension | The spring releases a burst of confetti |
+| Cake Press | Frosting squashes down | Jam flies out of the cake |
 
-They get harder: 3 things, then 4, then 5 things of which two must be done in the right order, then 6 (two in
-order). A turn of two contraptions uses the 4 and the 5. A wrong first deed fails at once. Each failure is staged
-for the room: the cannon is seen to aim before the cut to the wearer's custard-covered face; the wearer drops
-through the trapdoor with their arms up, then hangs on its edge and looks out; the smoke clears on a sooty figure.
+A fast two-machine turn uses four parts then five. A standard turn starts with three, then four, then five. A long turn adds a six-part finale. Rows of five or six require two picks in order. A successful first pick refreshes clues, flags and computer speech, and guarantees at least seven seconds for the second pick.
 
-After the last contraption the **accusation** (15 s): every adviser's name card floats in front of the wearer, who
-points at one and holds the pinch. Not choosing accuses nobody. Then the **reveal**, staged for the room: a drum roll
-on the accused card, it flips (LIAR / HONEST), any other liar is unmasked, then the sums. The glasses pass on.
+## Deductions, crews and scoring
 
-## Things, clues and lies
+The answer is independent of the visible row. Clues include colour, symbol, exclusions, side, ends, odd/even plates, neighbours, repeated properties and pairs. Every individual clue leaves at least two usable possibilities and rules at least one out. Two of the honest clues together identify the answer. A supplied bluff always contradicts the current answer. Computer liars can build trust by telling the truth early. Watch the advice as well as the flags.
 
-Every thing has a paint (red, yellow, blue) and a badge (star, moon, bolt), and a place in the row. The right thing
-always shares its paint with another thing and its badge with another, so no single word names it.
+Through eight phones each adviser gets a card. From nine phones, four to seven named crews share the bench. Each crew has one allegiance and its members get separate clues or bluffs. Each member sees their crew’s private vote counts and can use a stamp to break a tie. The leading weighted vote becomes its public flag. A stamp counts twice in this vote. A tie follows the crew’s shuffled seat order. One card lies through four adviser cards. Two cards lie at five or more. The inventor only needs to catch one.
 
-- A **helper** gets one true clue per deed that never settles it alone: "It's blue." "It's not a star." "It's left
-  of the middle." "It's not at either end." Two helpers always hold a pair that together names the thing; more
-  helpers get other true clues. A helper who guesses beyond their clue can be wrong, and that is the liar's cover.
-- A **liar** sees the right thing ringed, who their partner is, and what each helper was told, so they can lie
-  around it.
-- Each adviser has **one silent nudge** per contraption, from the moment it starts to rise: tap a thing on the
-  phone and a flag with their name stands over it in the wearer's world and on every screen. It cannot be moved.
-  Flags on one thing stack; from the wearer's eye the sign is right above the tall things (ropes, levers, plants),
-  so a stack that would climb onto the sign's words hangs down over the thing instead.
+Points settle at the turn reveal. Phone scores use each member’s own choices even if the crew went another way. Bot scores never appear in the rankings. Equal totals share a rank.
 
-## Who lies
+| Player | Earns |
+| --- | --- |
+| Inventor | 2 for a one-part solve, 3 for a two-part solve, 3 for catching a liar |
+| Helper | 1 for every solved machine, 1 for each flag on the correct part even if the inventor missed |
+| Liar | 1 per spoiled machine, 2 when the inventor chooses that liar’s wrong flag, 1 for escaping accusation |
+| Any adviser | 1 extra for a successful stamped flag, 2 for predicting the accused card |
 
-Roles are dealt per turn and hold for all its contraptions, so a liar can earn trust on the easy one and spend it on
-the last. Always at least one liar: one among 3–4 advisers, two among 5–7. The part goes to whoever has lied least.
-There is never a turn with none: the accusation always has a right answer.
+A failed first pick ends the machine. Time running out counts as a spoiled machine but earns no wrong-flag bonus. A missed accusation pays no predictions. An abandoned turn pays nobody.
 
-## Points
+## Pacing and comfort
 
-| Who | For | Points |
-| --- | --- | --- |
-| Wearer | each contraption solved | 1, 2, 3, 4 (the later ones are worth more) |
-| Wearer | accusing a liar | 3 |
-| Helper | each contraption solved | 1 |
-| Helper | their nudge stood on a thing the wearer rightly did | +1 |
-| Liar | each contraption botched | 1, 2, 3, 4 |
-| Liar | the wearer did the wrong thing they nudged | +1 |
-| Liar | not being the one accused | 3 |
+The short option is **Quick**, **Two**, **20 seconds**. Party gives two to four turns. Tour gives up to two turns each, capped at eight. Quick gives one. These caps keep a 63-phone room moving. At capacity there are seven crews of eight or nine advisers and one wearer. All 63 scores appear on the TV. Each phone also shows its owner’s rank. A rematch inside the same round resets scores, preserves turn history, then favours those who wore the glasses least.
 
-An abandoned turn (glasses left off for a minute) pays nobody.
+No walking, jumping, ducking or real grabbing is required. The bench faces the wearer at eye height after handoff, re-entry and pause recovery. The TV can cut to the action and drop the scientist through the floor. The wearer’s camera stays under head tracking. Flying blobs shrink away before reaching the wearer and the visor mark is brief and off-centre. Reduced motion removes splats, flashes and TV shake. In see-through AR the workshop walls disappear. Additive optics get bright names, flags and speech.
 
-## Rooms
-
-Advisers are everyone but the wearer. Three is the fewest that makes a liar worth hunting, so computer advisers make
-the number up: little propeller robots that hover by the machine, say their clue in a speech bubble in the wearer's
-world (voices cannot be faked) and sometimes nudge. A lying one says something bold and false and points at a decoy;
-before the last contraption it sometimes tells the truth instead.
-
-| Phones | Advisers | Liars |
-| --- | --- | --- |
-| 0 (one person, glasses only) | 3 computer | 1 |
-| 1 | 3 computer (the phone takes turns wearing) | 1 |
-| 2 | 1 person + 2 computer | 1 |
-| 3 | 2 people + 1 computer | 1 |
-| 4–5 | 3–4 people | 1 |
-| 6–8 | 5–7 people | 2 |
-
-The smallest *good* room is the glasses and four phones: three human voices, one lying. Eight phones is the most.
-Everyone wears the glasses once (twice as a setting; one or two people play two turns each).
-
-## Screens
-
-- **Glasses**: the bench and the machine in front of them; the mouth-screen shows the job and the clock; nudge flags
-  and bubbles in the world; the name cards for the accusation, below the sign. A fuse along the bench lip burns down
-  with the clock, for glasses too narrow to show bench and sign at once. Attached to the head, and brief: a line as
-  each contraption comes up and as it ends, a computer adviser's words as it says them, an arrow at the edge of view
-  toward whoever spoke or back to the bench, and whatever lands on the visor. The wearer is never moved: the
-  trapdoor opens under them and only the room sees them fall.
-- **TV**: a camera in the workshop on the wearer (drawn as a goggled figure in a coat of their own colour, arms out
-  to their real hands) that cuts with the turn: the whole machine as a contraption comes up, high over their
-  shoulder for the advice so every thing is clear of their head, from the thing's side for the deed, in front
-  of their face (wherever they were looking) when a disaster lands on it, from the side for the trapdoor, a long
-  lens on the cards, framed clear of the score panel and the inset. The wearer's own
-  view is inset. Computer advisers' lines are also listed beside their names. It is sent only the public view.
-- **Phones**: role and clue (or the answer) in large type, the row of things as tap targets for the nudge, and
-  behind it a live 3D view from above and behind the wearer, framed into whatever the controls leave free. Once the
-  deed is done the controls shrink to a strip and the view has the screen for the failure, the cards and the reveal.
-  A liar's phone marks the right thing in the 3D view; a helper's marks what its clue rules out. Role text carries
-  no colour or shape that a neighbour could read from across the sofa. The wearer's own phone shows Start and Skip,
-  then "you have the glasses".
-
-## What is server truth
-
-The server judges the deed from the pose the glasses already send (the pointing ray, the pinch, the fingertip): there
-is no "I pulled lever 3" message to forge, and the TV and phones animate the same grip the server sees. Speech bubbles
-and nudges are public. Answers, clues and roles travel only in `playerView`, to advisers' phones, during the turn.
+If the glasses go quiet, machine time stops immediately. The room shows a pause after the shared grace period, then waits for a stable worn pose. A 45-second pause abandons the turn. Players can pass before play. After 12 seconds anyone can skip an unattended ready seat. A disconnected individual adviser gets temporary computer advice. Returning players can replace an automatic flag but their own submitted choices stay locked. Large crews can carry a missing member.

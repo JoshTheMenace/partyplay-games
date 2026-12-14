@@ -1,159 +1,350 @@
-/**
- * Real-browser check of Something's Off on an isolated build: a TV page, a stand-in headset page and phone pages play
- * through the shell's own UI, in real time. Run from the platform root against a server you started:
- *
- *   HOST=127.0.0.1 npm run serve:isolated -- <run> 4450
- *   PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules node --import tsx packages/games/somethings-off/tools/qa-room.mjs --port 4450 --mode phones
- *
- * phones: two people. One starts the turn from their phone; the other chooses a thing and a change through the real 3D
- *         view; the stand-in points and pinches at that change and at a thing the phone rattled as bait; the glasses go
- *         quiet (pause, resume); the reveal; the second turn starts from the in-world button; final scores; results; Play again.
- * solo:   the glasses and computer meddlers: two turns, final scores, results, Play again, a second round starts.
- * pass:   one person who passes every turn: final scores, the rematch button on their phone, passing again, results, Play again.
- * full:   eight phones and the glasses (the advertised maximum), all headless: one turn with seven meddlers, then every
- *         other wearer passes. Ten software-rendered 3D pages may not load in time on a busy machine; the real-socket test
- *         (tests/room.test.ts) covers the same roster without a browser.
- * On every look, the script also checks who was sent the secret: never the glasses, never the wearer's own phone, and the
- * TV only when the room says so. Screenshots and report.json go to --out (default output/xr-prototypes/somethings-off/qa-<mode>).
- */
+/** Browser checks against a caller-owned isolated server. At most two real phone pages,
+ * plus the TV, stand-in glasses and up to 61 additional WebSocket players. */
+import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { claimHeadset, click, hostGame, joinSeat, launch, openPage, readyPhone } from '../../../party-xr/tools/room.mjs';
-import { KIND, KINDS, SLOTS, whyNot } from '../src/model.ts';
-import { Wearer, press, sent, sleep, tapSlot } from './drive.mjs';
+import { captureStill, claimHeadset, click, hostGame, joinSeat, launch, openPage, readyPhone } from '../../../party-xr/tools/room.mjs';
+import { MAX_PHONES } from '../src/manifest.ts';
+import { COLS, CREWS, KINDS, SLOTS } from '../src/model.ts';
+import { Puppet, aimAndPinch, forecast, press, sent, sleep, standIn, tapKind, tapSlot } from './drive.mjs';
 
-const { values: args } = parseArgs({ options: { port: { type: 'string', default: '4450' }, mode: { type: 'string', default: 'phones' }, out: { type: 'string' } } });
-const base = `http://127.0.0.1:${args.port}`, out = args.out ?? `output/xr-prototypes/somethings-off/qa-${args.mode}`, report = { mode: args.mode, base, steps: [], errors: [], warnings: [] };
+const { values: args } = parseArgs({ options: {
+  port: { type: 'string', default: '4450' }, mode: { type: 'string', default: 'phones' },
+  out: { type: 'string' }, quick: { type: 'boolean', default: false },
+} });
+const { mode } = args, base = `http://127.0.0.1:${args.port}`;
+const out = args.out ?? `${process.env.XR_OUT ?? 'output/astra-xr/somethings-off'}/qa-${mode}`;
+const count = { full: MAX_PHONES, solo: 0, pass: 1, phones: 2 }[mode];
+assert(Number.isInteger(count), 'Choose solo, phones, full or pass');
+const full = mode === 'full', single = full || args.quick;
+const names = Array.from({ length: count }, (_, n) => full ? 'W'.repeat(14) + String(n).padStart(2, '0') : ['Sam', 'Bo'][n]);
+const report = { mode, base, steps: [], errors: [], warnings: [] }, pages = [], sockets = [], phones = [];
+const note = (step, detail = {}) => { report.steps.push({ step, ...detail }); console.log(step, JSON.stringify(detail)); };
 mkdirSync(out, { recursive: true });
-const browser = await launch(), pages = [], note = (step, detail = {}) => { report.steps.push({ step, ...detail }); console.log(new Date().toISOString().slice(11, 19), step, JSON.stringify(detail)); };
-const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` }).catch(error => note(`screenshot ${name} failed`, { reason: String(error.message).slice(0, 80) }));
-const until = async (check, what, ms = 120000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { const value = await check(); if (value) return value; } throw new Error(`Timed out: ${what}`); };
-/** The public view the TV was sent, or `{ phase: 'results' }` once the platform's results screen is up (every wait ends there). */
-const seen = async tv => (await tv.locator('.kp-round-results').count()) ? { phase: 'results', scores: [] } : (await sent(tv))?.view ?? null;
-const phase = (tv, wanted, ms) => until(async () => { const view = await seen(tv); return view && (view.phase === 'results' || wanted.includes(view.phase)) ? view : null; }, `TV phase ${wanted}`, ms);
-const stage = (tv, wanted, ms) => until(async () => { const view = await seen(tv); return view && (view.phase !== 'live' && view.phase !== 'paused' || wanted.includes(view.stage)) ? view : null; }, `stage ${wanted}`, ms);
-/** Anything wider than its box, or a page that scrolls sideways. */
-const layout = page => page.evaluate(() => ({ width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth, clipped: [...document.querySelectorAll('.so-hud *, .so-phone *')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflow !== 'visible' && !node.closest('.so-scores')).map(node => node.className || node.tagName).slice(0, 6) }));
-const checkLayout = async (page, label) => { const found = await layout(page); note(`layout ${label}`, found); if (found.scrollWidth > found.width + 1 || found.clipped.length) report.errors.push(`${label}: layout overflows (${JSON.stringify(found)})`); };
-const sizes = [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 320, height: 568 }, { width: 568, height: 320 }, { width: 360, height: 640 }, { width: 320, height: 568 }, { width: 390, height: 844 }, { width: 360, height: 640 }];
-const NAMES = ['Sam', 'Bo', 'Maximiliana-Rose', 'Kit', 'Juno', 'Wilhelmina Fitzy', 'Ed', 'Zofia'];
+const browser = await launch(), shot = (page, name) => captureStill(page, `${out}/${name}.png`);
+const until = async (check, what, ms = 15000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) { const value = await check(); if (value) return value; }
+  throw Error(`Timed out waiting for ${what}`);
+};
+async function layout(page, label, expectedNames) {
+  const size = await page.evaluate(() => {
+    const labels = element => element.className || element.closest('li')?.querySelector('span')?.textContent || element.parentElement.className;
+    const clipped = [...document.querySelectorAll('.so-hud, .so-phone, .so-controls, .so-desk, .so-sheet, .so-caption, .so-rank, .so-grid, .so-gains, .so-gains span, .so-card')]
+      .filter(el => el.scrollWidth > el.clientWidth + 2).map(labels);
+    const small = [...document.querySelectorAll('.so-phone button')].filter(el => el.offsetHeight < 44 || el.offsetWidth < 44).map(labels);
+    const tvStage = document.querySelector('.so-hud')?.getBoundingClientRect();
+    const outside = [...document.querySelectorAll('.so-hud > *, .so-hud .so-gains li, .so-desk button')].filter(el => {
+      const r = el.getBoundingClientRect();
+      const bounds = tvStage ?? document.querySelector('.so-controls').getBoundingClientRect();
+      return r.top < bounds.top - 1 || r.left < bounds.left - 1 || r.right > bounds.right + 1 ||
+        r.bottom > bounds.bottom + 1 || r.bottom > innerHeight + 1;
+    }).map(labels);
+    const rows = [...document.querySelectorAll('.so-gains > li')];
+    const gaps = [];
+    if (tvStage) for (const row of rows) {
+      const name = row.querySelector('span'), number = row.querySelector('em:not(:empty), strong');
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      const gap = number.getBoundingClientRect().left - text.getBoundingClientRect().right;
+      gaps.push(gap);
+      if (gap < 1) clipped.push(`${name.textContent} overlaps ${number.textContent}`);
+    }
+    const replay = document.querySelector('.so-phone .so-rank + .kp-btn');
+    if (replay) {
+      const box = replay.getBoundingClientRect();
+      if (replay.previousElementSibling.getBoundingClientRect().bottom > box.top || box.bottom > innerHeight + 1) outside.push('Play again');
+    }
+    return { width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth, clipped, small, outside,
+      names: rows.length, minScoreGap: gaps.length ? Math.floor(Math.min(...gaps)) : null };
+  });
+  note(`layout ${label}`, size);
+  if (size.scrollWidth > size.width + 1 || size.clipped.length || size.small.length || size.outside.length ||
+    expectedNames !== undefined && size.names !== expectedNames) report.errors.push(`${label} layout · ${JSON.stringify(size)}`);
+}
+const track = async (page, name) => { pages.push([name, page]); return page; };
+const waitForView = (page, test, what, ms) => until(async () => {
+  const data = await sent(page);
+  return data && test(data.view, data.secret) ? data : null;
+}, what, ms);
+const shots = async entries => Promise.all(entries.map(([page, name]) => shot(page, name)));
+const viewport = [{ width: 390, height: 844 }, { width: 320, height: 568 }];
 
 try {
-  const tv = await openPage(browser, { viewport: { width: 1280, height: 720 } }), glasses = await openPage(browser, { viewport: { width: 800, height: 450 } }); pages.push(['tv', tv], ['glasses', glasses]);
-  const code = await hostGame(tv, base, 'somethings-off'); note('room created', { code });
-  // The shortest hunt keeps the run short; the setting goes through the host's own settings sheet.
-  await click(tv, 'Settings'); await click(tv, 'Game rules'); await tv.getByLabel('The hunt lasts').selectOption('30'); await shot(tv, '00-tv-settings'); await click(tv, 'Apply settings'); await tv.locator('.pxr-lobby').waitFor(); note('settings applied', { hunt: 30 });
-  const count = { solo: 0, pass: 1, phones: 2 }[args.mode] ?? 8, phones = [];
-  for (let index = 0; index < count; index++) { const page = await openPage(browser, { viewport: sizes[index], mobile: true }); await joinSeat(page, base, code, NAMES[index]); await readyPhone(page); phones.push({ name: NAMES[index], page }); pages.push([NAMES[index], page]); note('phone joined', { name: NAMES[index] }); }
+  const tv = await track(await openPage(browser), 'tv');
+  const glasses = await track(await openPage(browser, { viewport: { width: 960, height: 540 } }), 'glasses');
+  const code = await hostGame(tv, base, 'somethings-off');
+  await click(tv, 'Settings'); await click(tv, 'Game rules');
+  await tv.getByLabel('The hunt lasts').selectOption('30');
+  if (single) await tv.getByLabel('Visit length').selectOption('single');
+  await shot(tv, '00-tv-settings'); await click(tv, 'Apply settings');
+  await tv.locator('.pxr-lobby').waitFor();
   await joinSeat(glasses, base, code, 'Glasses'); await claimHeadset(glasses, { standIn: true });
-  await until(() => tv.getByRole('button', { name: 'Start game', exact: true }).isEnabled(), 'Start enabled'); await shot(tv, '01-lobby-tv'); if (phones[0]) await shot(phones[0].page, '01-lobby-phone'); await shot(glasses, '01-lobby-glasses');
-  const begin = async () => { await click(tv, 'Start game'); await phase(tv, ['handoff', 'ready'], 240000); };
-  await begin(); note('round started');
-  const wearer = new Wearer(glasses, () => sleep(120)), byName = name => phones.find(phone => phone.name === name), over = async () => ['finale', 'results'].includes((await seen(tv))?.phase);
-  const nameOf = view => view.roster.find(seat => seat.id === view.wearer)?.name ?? null;
-  /** Who was sent the secret, on every screen the script can see. */
-  const secrets = async label => {
-    const view = (await sent(tv))?.view; if (!view) return;
-    const told = { glasses: !!(await sent(glasses))?.secret, tv: !!(await sent(tv))?.secret, phones: Object.fromEntries(await Promise.all(phones.map(async phone => [phone.name, !!(await sent(phone.page))?.secret]))) };
-    note(`secrets ${label}`, { ...told, spoilers: view.spoilers, wearer: nameOf(view) });
-    if (told.glasses) report.errors.push(`${label}: the glasses were sent the secret`);
-    if (told.tv && !view.spoilers) report.errors.push(`${label}: the TV was sent the secret in a room where the wearer can see it`);
-    if (told.phones[nameOf(view)]) report.errors.push(`${label}: the wearer's own phone was sent the secret`);
+  for (const [i, name] of names.entries()) {
+    if (i < 2) {
+      const page = await track(await openPage(browser, { viewport: viewport[i], mobile: true }), name);
+      await joinSeat(page, base, code, name); await readyPhone(page);
+      phones.push({ page, name, size: viewport[i] });
+    } else {
+      const socket = await new Puppet(base, code, name).joined;
+      sockets.push(socket); socket.ready();
+    }
+  }
+  const enabled = () => until(() => tv.getByRole('button', { name: 'Start game', exact: true }).isEnabled(), 'Start enabled', 45000);
+  await enabled(); note('lobby', { code, phones: count });
+  await shots([[tv, '01-lobby-tv'], [glasses, '01-lobby-glasses'], ...phones.map((p, i) => [p.page, `01-lobby-phone-${i}`])]);
+  const wait = async (test, what, ms = 60000) => (await waitForView(tv, test, what, ms)).view;
+  const phase = (name, ms) => wait(view => view.phase === name, name, ms);
+  const stage = name => wait(view => view.phase === 'live' && view.stage === name, name);
+  const start = async () => {
+    await click(tv, 'Start game');
+    const view = await phase('ready', 180000);
+    assert.equal(view.roster.filter(row => !row.bot).length, count || 1);
+    assert(view.scores.every(n => !n)); assert.equal(view.turn, 1);
+    note('fresh round', { turn: view.turn, turns: view.turns, players: count });
+    return view;
   };
-
-  /** One turn from "ready" to the next handoff. `from` is who presses Start: the glasses' in-world button, or the wearer's own phone. */
-  async function turn(label, { from = 'glasses', quiet = false } = {}) {
-    const ready = await phase(tv, ['ready', 'live'], 120000); if (ready.phase === 'results') { note(`${label} was over before the script looked`); return null; }
-    const name = nameOf(ready), meddlers = phones.filter(phone => phone.name !== name); note(`${label} ready`, { wearer: name, turn: ready.turn, saboteurs: ready.saboteurs });
-    // A turn starts by itself half a minute after the glasses go on, and software-rendered screenshots are slow: look at all the screens at once.
-    await Promise.all([shot(glasses, `${label}-a-glasses-ready`), shot(tv, `${label}-a-tv-ready`), meddlers[0] && shot(meddlers[0].page, `${label}-a-phone-ready`), byName(name) && shot(byName(name).page, `${label}-a-wearer-phone`), secrets(`${label} ready`)]);
-    if ((await seen(tv))?.phase !== 'ready') from = 'the half-minute timer'; else if (from === 'phone' && byName(name)) { if (!(await press(byName(name).page, 'Start my turn'))) from = 'the half-minute timer'; } else if (!(await wearer.start())) note(`${label}: no Start button in the glasses`);
-    if (!(await phase(tv, ['live', 'recap', 'finale'], 60000).catch(() => null))) { if (!byName(name)) throw new Error(`${label}: the turn never started`); report.warnings.push(`${label}: no turn a minute after Start was pressed from ${from}; the wearer's phone started it.`); from = `phone, after ${from} did not start it`; await click(byName(name).page, 'Start my turn'); await phase(tv, ['live', 'recap', 'finale'], 60000); }
-    const fps = await glasses.evaluate(() => new Promise(done => { let frames = 0; const began = performance.now(), tick = () => { frames++; if (performance.now() - began > 2000) done(Math.round(frames / (performance.now() - began) * 10000) / 10); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }));
-    note(`${label} live`, { startedFrom: from, headsetFramesPerSecond: fps });
-
-    // The study: the first meddler chooses through the real 3D view (tap a thing, tap what to do); the wearer looks along the shelves.
-    let chosen = null; const first = meddlers[0];
+  const secretCheck = async (view, label) => {
+    const name = view.roster.find(row => row.id === view.wearer)?.name;
+    await Promise.all(pages.map(async ([seat, page]) => {
+      const data = await waitForView(page, v => v.turn === view.turn && v.phase === view.phase && v.stage === view.stage, `${seat} ${label}`, 5000);
+      if (seat === 'tv' || seat === 'glasses') assert.equal(data.secret, null, seat);
+      else assert.equal(!!data.secret, !!view.stage && seat !== name, `Private projection · ${seat}`);
+    }));
+    await until(() => sockets.every(socket => socket.view?.turn === view.turn && socket.view.stage === view.stage), 'socket projection', 5000);
+    for (const socket of sockets) assert.equal(!!socket.secret, !!view.stage && socket.id !== view.wearer);
+    note(`private projections checked · ${label}`, { wearer: name, phones: count });
+  };
+  const centre = () => standIn(glasses, 'look', 0, 0);
+  const point = async (target, stage = 'hunt') => {
+    const result = await aimAndPinch(glasses, target, stage);
+    note('pinch', result);
+    assert(result.ok, `Could not pinch ${target} · ${JSON.stringify(result)}`);
+  };
+  const quiet = async hidden => {
+    await glasses.evaluate(off => {
+      if (off) Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      else delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    return phase(hidden ? 'paused' : 'live', 18000);
+  };
+  const play = async (opening, fromPhone = false) => {
+    const wearerName = opening.roster.find(row => row.id === opening.wearer).name, label = `t${opening.turn}`;
+    const meddlers = phones.filter(p => p.name !== wearerName), pocket = phones.find(p => p.name === wearerName);
+    const first = meddlers[0], machines = sockets.filter(p => p.id !== opening.wearer);
+    await centre();
+    await until(() => glasses.evaluate(() => window.__soWearer?.start()), 'in-world start sign');
+    await Promise.all([
+      shots([[tv, `${label}-a-tv-ready`], [glasses, `${label}-a-glasses-ready`], ...phones.map((p, i) => [p.page, `${label}-a-phone-${i}`])]),
+      layout(tv, 'ready'), ...phones.map(p => layout(p.page, `${p.name} ready`)), secretCheck(opening, 'ready'),
+    ]);
+    if (fromPhone) await click(pocket.page, 'Start my turn');
+    else await point('start', null);
+    const study = await stage('study'), turn = study.turn;
+    if (full) assert.equal(study.saboteurs, CREWS.length);
+    const hand = async phone => (await waitForView(phone.page, (v, s) => v.stage === 'study' && !!s, 'phone study', 5000)).secret;
+    const trick = s => full ? ['wings', 'halo', 'prank', 'paint', 'swap'][s.crew] : 'wings';
+    const choose = s => s.slots[0] ?? [13, 12, 14, 10, 16, 9, 17].find(n => !s.changes.some(c => c.a === n || c.b === n));
+    const mark = async () => {
+      const shelf = full ? choose(await hand(first)) : 13;
+      await point(shelf, 'study');
+      const marked = await wait(v => v.stage === 'study' && v.seals.length > 0, 'marked shelf', 6500);
+      assert.equal(marked.seals[0][0], Math.floor(shelf / COLS));
+      note('shelf marked', { shelf, left: marked.left });
+      await Promise.all([secretCheck(marked, 'study'), layout(tv, 'study'),
+        shots([[tv, `${label}-b-tv-study`], [glasses, `${label}-b-glasses-study`]])]);
+      await centre();
+    };
+    const vote = async () => {
+      await until(() => machines.every(p => p.secret), 'private crew hands', 5000);
+      for (const socket of machines) {
+        const { secret } = socket, kind = trick(secret);
+        socket.act({ kind: 'pick', turn, slot: choose(secret), change: KINDS.indexOf(kind),
+          ...(kind === 'swap' ? { other: secret.slots[1] } : {}) });
+      }
+    };
+    const pick = async (phone, i) => {
+      const { page, name } = phone;
+      let secret = await hand(phone);
+      await Promise.all([layout(page, `${name} study`),
+        i === meddlers.length - 1 && shot(page, `${label}-b-phone-study`)]);
+      if (!full) secret = await hand(phone);
+      let slot = choose(secret);
+      const kind = trick(secret);
+      await tapSlot(page, slot);
+      await until(() => page.locator('.so-kinds').count(), 'trick buttons', 3000);
+      await Promise.all([layout(page, `${name} tricks`), !i && shot(page, `${label}-b-phone-tricks`)]);
+      // A house player can claim our exhibit while we inspect the trick menu.
+      if (!full) {
+        secret = await hand(phone);
+        if (choose(secret) !== slot) {
+          assert(await press(page, '', '.so-back'));
+          slot = choose(secret);
+          await tapSlot(page, slot);
+        }
+      }
+      assert(await tapKind(page, kind), `${name} could not choose ${kind}`);
+      if (kind === 'swap') {
+        await until(() => page.locator('button[data-slot]').count(), 'swap targets', 3000);
+        await tapSlot(page, secret.slots[1]);
+      }
+      const accepted = await waitForView(page, (v, s) => s?.pick?.a === slot && s.pick.kind === KINDS.indexOf(kind), 'accepted trick', 4000);
+      note('trick saved', { name, slot, kind, left: accepted.view.left });
+      if (!i) await shot(page, `${label}-b-phone-chosen`);
+      if (full) {
+        await page.setViewportSize(i ? { width: 844, height: 390 } : { width: 568, height: 320 });
+        await Promise.all([shot(page, `${label}-b-phone-landscape${i ? '-wide' : ''}`), layout(page, `${name} landscape`)]);
+        await page.setViewportSize(phone.size);
+      }
+      return slot;
+    };
+    // These are simultaneous players. No screenshots gate the glasses or the socket seats.
+    const [slots] = await Promise.all([Promise.all(meddlers.map(pick)), mark(), vote()]);
+    const slot = slots[0];
+    if (full) await wait(v => v.locked === CREWS.length, 'all crews voted', 4000);
+    const dark = await stage('dark');
+    await until(() => machines.every(p => p.view.stage === 'dark'), 'socket forecast window', 3000);
+    for (const socket of machines) socket.act({ kind: 'forecast', turn, found: 1 });
+    await Promise.all([secretCheck(dark, 'dark'), ...meddlers.map(async phone => {
+      await waitForView(phone.page, v => v.stage === 'dark', 'phone dark', 3000);
+      assert(await forecast(phone.page, 1));
+      await waitForView(phone.page, (v, s) => s?.forecast === 1, 'accepted prediction', 3000);
+      await layout(phone.page, `${phone.name} forecast`);
+    })]);
+    await wait(v => v.stage === 'dark' && v.heard.length, 'first clue', 3500);
+    await shots([[tv, `${label}-c-tv-dark`], [glasses, `${label}-c-glasses-dark`], ...meddlers.map((p, i) => [p.page, `${label}-c-phone-${i}`])]);
+    const hunt = await stage('hunt');
+    if (full) assert.equal(new Set(hunt.heard).size, CREWS.length);
+    await Promise.all([point('scan'), secretCheck(hunt, 'hunt')]);
+    const scanned = await wait(v => !!v.scan, 'scan counts', 6500);
+    note('scan', { scan: scanned.scan, seals: scanned.seals, left: scanned.left });
+    await Promise.all([layout(tv, 'hunt'), ...meddlers.map(p => layout(p.page, `${p.name} hunt`)),
+      shots([[tv, `${label}-d-tv-hunt`], [glasses, `${label}-d-glasses-hunt`], ...meddlers.map((p, i) => [p.page, `${label}-d-phone-${i}`])])]);
     if (first) {
-      const told = await until(async () => (await sent(first.page))?.secret, 'the meddler to be told', 20000).catch(() => null);
-      if (told) {
-        const kind = KINDS.indexOf('flip'), slot = told.now.findIndex(look => !whyNot('flip', look) && !told.changes.some(change => change.a === told.now.indexOf(look)));
-        await tapSlot(first.page, slot); await sleep(1500); await shot(first.page, `${label}-b-phone-zoomed`); await checkLayout(first.page, `${label} phone choosing`);
-        const pressed = await press(first.page, KIND.flip.label); await sleep(900); await shot(first.page, `${label}-b-phone-chosen`);
-        const mine = (await sent(first.page))?.secret?.changes.find(change => change.a === slot && change.kind === kind); chosen = mine ? slot : null;
-        note(`${label} phone chose`, { name: first.name, slot, pressed, accepted: !!mine }); if (!mine) report.warnings.push(`${label}: ${first.name}'s tap and Flip did not become a choice before the lights went out (a slow page can miss the 20 seconds).`);
-      } else report.errors.push(`${label}: ${first.name}'s phone was never sent the cabinet`);
+      const { secret } = await sent(first.page);
+      const busy = new Set(secret.changes.flatMap(c => [c.a, c.b]));
+      const decoy = [13, 12, 14, ...Array.from({ length: SLOTS }, (_, n) => n)].find(n => !busy.has(n));
+      assert(busy.has(slot), 'The voted change must be in the cabinet');
+      await Promise.all(meddlers.map(async phone => {
+        await tapSlot(phone.page, decoy);
+        await until(() => phone.page.locator('.so-desk footer button:enabled').count(), 'bait button', 3000);
+      }));
+      for (const socket of machines) socket.act({ kind: 'rattle', turn, slot: decoy });
+      await Promise.all(meddlers.map(async phone => {
+        assert(await press(phone.page, 'Bait'));
+        await waitForView(phone.page, (v, s) => s?.left === 1, 'accepted rattle', 3500);
+      }));
+      await wait(v => v.events.some(e => e.k === 'rattle' && e.s === decoy), 'rattle', 3500);
+      await Promise.all([point(decoy), shot(tv, `${label}-e-tv-rattle`)]);
+      const wrong = await wait(v => v.tally.wrong > 0, 'wrong accusation', 8000);
+      assert.equal(wrong.tally.wrong, 1);
+      await Promise.all(meddlers.map(p => waitForView(p.page, (v, s) => s?.bait === 3, 'paid bait', 3500)));
+      await shots([[tv, `${label}-e-tv-bait`], [first.page, `${label}-e-phone-bait`], [glasses, `${label}-e-glasses-bait`]]);
+      await wait(v => !v.frozen, 'pinch lock released');
+      await point(slot);
+      const caught = await wait(v => v.found.some(item => item.a === slot || item.b === slot), 'caught trick', 8000);
+      note(`${label} actions`, { wearerName, slot, caught: caught.tally.found, decoy, wrong: caught.tally.wrong, left: caught.left });
+      await shots([[tv, `${label}-f-tv-found`], [glasses, `${label}-f-glasses-found`], [first.page, `${label}-f-phone-found`]]);
+    } else {
+      // The solo harness has the same clues as a player. Compare only the public before and after.
+      const target = hunt.scene.findIndex((look, i) => look.some((v, k) => v !== study.scene[i][k]));
+      assert(target >= 0);
+      await point(target); await wait(v => v.tally.found === 1, 'solo catch', 9000);
+      await shots([[tv, `${label}-f-tv-found`], [glasses, `${label}-f-glasses-found`]]);
     }
-    await wearer.look(.7, .05, 12); await shot(tv, `${label}-b-tv-study`); await shot(glasses, `${label}-b-glasses-study`); await checkLayout(tv, `${label} tv study`); await wearer.look(-.7, -.2, 12); await wearer.look(0, 0, 8); await secrets(`${label} study`);
-    // The dark.
-    const dark = await stage(tv, ['dark', 'hunt'], 60000); if (dark.stage === 'dark') { await sleep(2500); await shot(tv, `${label}-c-tv-dark`); await shot(glasses, `${label}-c-glasses-dark`); if (first) await shot(first.page, `${label}-c-phone-dark`); await secrets(`${label} dark`); }
-    const hunt = await stage(tv, ['hunt'], 60000); note(`${label} hunt`, { heard: hunt.heard?.map(kind => KINDS[kind]), saboteurs: hunt.saboteurs });
-    if (hunt.phase === 'live') {
-      await sleep(600); await shot(tv, `${label}-d-tv-hunt`); await shot(glasses, `${label}-d-glasses-hunt`); if (first) { await shot(first.page, `${label}-d-phone-hunt`); await checkLayout(first.page, `${label} phone hunt`); } await checkLayout(tv, `${label} tv hunt`); await secrets(`${label} hunt`);
-      // The wearer points at a change and pinches. Which one: the script may know (a phone's secret); the glasses' page is never asked.
-      const secret = first ? (await sent(first.page))?.secret : null, target = chosen ?? secret?.changes.find(change => !change.found)?.a ?? null;
-      if (target !== null) {
-        const aimed = await wearer.pointAt(target, 10); await wearer.pinch(6); await sleep(700); const after = (await sent(tv))?.view;
-        note(`${label} accused a change`, { slot: target, aimed, found: after?.tally.found, events: after?.events.slice(-2).map(event => event.k) });
-        if (!after?.found.some(found => found.a === target || found.b === target)) (fps >= 4 ? report.errors : report.warnings).push(`${label}: pointing and pinching at slot ${target} did not find it (aimed: ${aimed}, ${fps} frames a second)`);
-        await Promise.all([shot(tv, `${label}-e-tv-found`), shot(glasses, `${label}-e-glasses-found`)]);
-      }
-      // Bait: a phone rattles an innocent thing; the wearer falls for it.
-      if (first && secret) try {
-        const busy = new Set(secret.changes.flatMap(change => [change.a, change.b])), innocent = Array.from({ length: SLOTS }, (_, slot) => slot).find(slot => !busy.has(slot) && slot % 9 === 4) ?? 4;
-        await tapSlot(first.page, innocent); await sleep(1200); const rattled = await press(first.page, 'Bait'); await sleep(700); await shot(first.page, `${label}-f-phone-rattled`); await shot(tv, `${label}-f-tv-rattle`);
-        const before = (await sent(tv))?.view; await wearer.pointAt(innocent, 10); await wearer.pinch(6); await sleep(700); const after = (await sent(tv))?.view;
-        note(`${label} bait`, { slot: innocent, rattled, rattles: before?.events.filter(event => event.k === 'rattle').length, wrong: after?.tally.wrong, last: after?.events.at(-1) });
-        if (!rattled || !before?.events.some(event => event.k === 'rattle' && event.s === innocent)) report.errors.push(`${label}: the phone's rattle did not happen`);
-        else if (after?.tally.wrong !== 1) (fps >= 4 ? report.errors : report.warnings).push(`${label}: the wrong accusation did not land`);
-        await shot(tv, `${label}-g-tv-wrong`); await shot(glasses, `${label}-g-glasses-wrong`);
-      } catch (error) { if ((await seen(tv))?.stage === 'hunt') throw error; report.warnings.push(`${label}: the hunt ended before the bait could be played (${fps} frames a second)`); }
-      await wearer.rest();
-      // The glasses come off (the stand-in's page hides): the hunt pauses, then picks up where it was.
-      if (quiet && (await seen(tv))?.phase === 'live') {
-        const before = (await seen(tv)).left; await glasses.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
-        const paused = await phase(tv, ['paused'], 30000).catch(() => null); await sleep(600); await shot(tv, `${label}-h-tv-paused`); if (first) await shot(first.page, `${label}-h-phone-paused`);
-        await glasses.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); }); const resumed = await phase(tv, ['live'], 30000).catch(() => null);
-        note('glasses off and on', { paused: paused?.phase === 'paused', resumed: resumed?.phase === 'live', before, after: resumed?.left }); if (paused?.phase !== 'paused' || resumed?.phase !== 'live') report.errors.push('Taking the glasses off did not pause the hunt, or putting them on did not resume it.');
-      }
+    await centre();
+    if (fromPhone) {
+      const before = await quiet(true);
+      await sleep(400);
+      await shots([[tv, `${label}-g-tv-paused`], [first.page, `${label}-g-phone-paused`]]);
+      const resumed = await quiet(false);
+      assert(Math.abs(resumed.left - before.left) < 800, 'Clock must pause');
+      note('paused and resumed', { before: before.left, after: resumed.left });
     }
-    // The reveal: each change in turn, then the sums.
-    const recap = await phase(tv, ['recap', 'finale', 'handoff', 'ready'], 90000);
-    if (recap.phase === 'recap') { await sleep(3600); await shot(tv, `${label}-i-tv-reveal`); await shot(glasses, `${label}-i-glasses-reveal`); if (phones[0]) await shot(phones[0].page, `${label}-i-phone-reveal`); await checkLayout(tv, `${label} tv reveal`);
-      const reveal = recap.reveal; note(`${label} reveal`, { items: reveal.items.map(item => `${recap.roster.find(seat => seat.id === item.by)?.name} ${KINDS[item.kind]} ${item.found ? 'found' : 'survived'} +${item.pay}`), gains: reveal.gains, wrongs: reveal.wrongs });
-      await until(async () => { const view = await seen(tv); return view?.phase !== 'recap' || Date.now() - began > 0 && (await tv.locator('.so-gains').count()) > 0; }, 'the sums', 60000).catch(() => {}); await sleep(500); await shot(tv, `${label}-j-tv-sums`); if (phones[0]) await shot(phones[0].page, `${label}-j-phone-sums`); await shot(glasses, `${label}-j-glasses-sums`); }
-    return { name };
-  }
-  const began = Date.now();
-  /** The named wearer passes from their own phone until the final scores are up. */
-  const passAll = async () => { for (let pass = 0; pass < 16 && !(await over()); pass++) { const view = await phase(tv, ['handoff', 'ready', 'finale'], 60000); if (await over()) break; const name = nameOf(view); await click(byName(name).page, 'Skip my turn'); await until(async () => { const next = await seen(tv); return next?.turn !== view.turn || next?.phase === 'finale' || next?.phase === 'results'; }, 'the next turn', 60000); note('passed', { name, turn: view.turn }); } };
-
-  if (args.mode === 'solo') { await turn('t1'); await phase(tv, ['handoff', 'ready', 'finale'], 60000); await turn('t2'); }
-  else if (args.mode === 'pass') {
-    // Final scores stay up for twenty seconds: the press is lined up now and lands the moment the button is drawn.
-    const rematch = phones[0].page.getByRole('button', { name: 'Play again', exact: true }).click({ timeout: 600000 }).then(() => true, () => false);
-    await shot(phones[0].page, 'p-a-phone-wearer'); await passAll(); if (!(await rematch)) throw new Error('The final scores never offered Play again on the phone.');
-    const again = await phase(tv, ['handoff', 'ready'], 60000); note('rematch inside the round', { turn: again.turn, scores: again.scores }); if (again.phase === 'results') report.errors.push('The rematch did not start another evening inside the round.');
-    await shot(tv, 'p-b-tv-rematch'); await passAll();
-  } else if (args.mode === 'phones') {
-    const first = await turn('t1', { from: 'phone', quiet: true }); await phase(tv, ['handoff', 'ready', 'finale'], 60000);
-    const second = await turn('t2'); if (second && first && second.name === first.name) report.errors.push('The same person wore the glasses twice in a row.');
+    const metrics = await Promise.all([tv, glasses].map(page => page.evaluate(() => window.__soMetrics)));
+    note('metrics', { tv: metrics[0], glasses: metrics[1] });
+    const recap = await phase('recap');
+    await until(() => tv.locator('.so-caption .so-pair').count(), 'first before and after');
+    const reveal = recap.reveal;
+    assert.equal(reveal.items.length, opening.saboteurs);
+    assert.equal(recap.tally.found, 1);
+    note('reveal', { items: reveal.items, gains: reveal.gains });
+    await Promise.all([layout(tv, 'reveal'), secretCheck(recap, 'recap'),
+      shots([[tv, `${label}-i-tv-reveal`], [glasses, `${label}-i-glasses-reveal`], ...meddlers.map((p, i) => [p.page, `${label}-i-phone-${i}`])])]);
+    for (const phone of meddlers) {
+      const score = reveal.receipts[recap.roster.findIndex(row => row.name === phone.name)];
+      assert.equal(score.forecast, 2); assert.equal(score.bait, 3);
+    }
+    if (full) {
+      for (const socket of machines) {
+        assert.equal(socket.acks.length, 3, socket.name);
+        assert(socket.acks.every(ack => ack.accepted), JSON.stringify(socket.acks));
+        const score = reveal.receipts[recap.roster.findIndex(row => row.id === socket.id)];
+        assert.equal(score.forecast, 2); assert.equal(score.bait, 3);
+      }
+      note('socket moves confirmed', { count: machines.length, accepted: machines.reduce((n, socket) => n + socket.acks.length, 0) });
+    }
+    await until(() => tv.locator('.so-summary .so-gains').count(), 'sums', 35000);
+    await Promise.all([layout(tv, 'sums', count || 1),
+      shots([[tv, `${label}-j-tv-sums`], [glasses, `${label}-j-glasses-sums`], ...meddlers.map((p, i) => [p.page, `${label}-j-phone-${i}`])])]);
+  };
+  const initial = await start();
+  if (mode === 'pass') {
+    const phone = phones[0].page;
+    const passAll = async opening => {
+      for (let i = 0; i < opening.turns; i++) {
+        const turn = opening.turn + i;
+        await waitForView(phone, v => v.turn === turn, 'skip enabled');
+        await click(phone, 'Skip my turn');
+        await wait(v => v.turn > turn || v.phase === 'finale', 'next turn');
+      }
+    };
+    await passAll(initial); await phase('finale');
+    await click(phone, 'Play again');
+    const again = await phase('ready');
+    assert(again.turn > initial.turn); assert(again.scores.every(n => !n));
+    note('in-round rematch', { turn: again.turn });
+    await passAll(again);
   } else {
-    await checkLayout(tv, 'tv ready, 8 phones'); const first = await turn('t1'); for (const phone of phones.slice(0, 4)) await checkLayout(phone.page, `after the turn: ${phone.name}`);
-    // Everyone else passes: the rotation reaches all eight people.
-    const worn = [first?.name];
-    for (let pass = 0; pass < 8; pass++) { const view = await phase(tv, ['handoff', 'ready', 'finale'], 60000); if (view.phase === 'finale' || view.phase === 'results') break; const name = nameOf(view); worn.push(name); if (pass === 0) { await sleep(800); await shot(tv, 't2-a-tv-handoff'); await shot(byName(name).page, 't2-a-wearer-phone'); } await click(byName(name).page, 'Skip my turn'); await until(async () => nameOf((await seen(tv)) ?? view) !== name || await over(), 'the next wearer', 30000); }
-    note('rotation', { worn }); if (new Set(worn).size !== 8) report.errors.push(`The glasses went to ${new Set(worn).size} people, not 8: ${worn}`);
+    await play(initial, mode === 'phones');
+    if (initial.turns > 1) {
+      const next = await phase('ready');
+      if (mode === 'phones') assert.notEqual(initial.wearer, next.wearer);
+      await play(next);
+    }
   }
-  if ((await phase(tv, ['finale'], 120000)).phase === 'finale') { await sleep(800); await shot(tv, 'f-tv-finale'); if (args.mode === 'solo') await shot(glasses, 'f-glasses-finale'); if (phones[0]) { await shot(phones[0].page, 'f-phone-finale'); await checkLayout(phones[0].page, 'finale phone'); } await checkLayout(tv, 'finale tv'); }
-  await tv.locator('.kp-round-results').waitFor({ timeout: 120000 }); await sleep(600); await shot(tv, 'r-tv-results'); if (phones[0]) await shot(phones[0].page, 'r-phone-results');
-  note('results', { text: (await tv.locator('.kp-round-results').innerText()).replace(/\s+/g, ' ').slice(0, 300) });
-  // Play again: the same seats, a fresh lobby, and a new round reaches its first turn.
-  await click(tv, 'Play again'); await tv.locator('.pxr-lobby').waitFor(); for (const phone of phones) await readyPhone(phone.page);
-  await glasses.locator('.pxr-lobby-seat').waitFor(); await click(glasses, 'Ready'); await until(() => tv.getByRole('button', { name: 'Start game', exact: true }).isEnabled(), 'Start enabled again');
-  await begin(); const again = await phase(tv, ['ready'], 120000); await sleep(1000); await shot(tv, 'z-tv-second-round'); note('second round started', { phase: again.phase, turn: again.turn, scores: again.scores });
-  for (const [name, page] of pages) for (const error of page.errors) report.errors.push(`${name}: ${error}`);
-} catch (error) { report.errors.push(String(error?.stack ?? error)); for (const [name, page] of pages) { await page.screenshot({ path: `${out}/fail-${name}.png` }).catch(() => {}); report.errors.push(`${name} showed: ${(await page.evaluate(() => document.body.innerText).catch(() => '')).replace(/\s+/g, ' ').slice(0, 240)}`); } }
-writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 2)); await browser.close();
-if (report.warnings.length) console.log(`WARNINGS\n${report.warnings.join('\n')}`);
-console.log(report.errors.length ? `FAILED\n${report.errors.join('\n')}` : 'PASSED'); process.exit(report.errors.length ? 1 : 0);
+  await phase('finale');
+  await Promise.all([tv, ...phones.map(p => p.page)].map(page =>
+    until(() => page.locator('[data-phase="finale"] .so-gains').count(), 'final standings', 4500)));
+  await sleep(320);
+  await Promise.all([layout(tv, 'finale', count || 1), ...phones.map(p => layout(p.page, `${p.name} finale`, count)),
+    shots([[tv, 'f-tv-finale'], [glasses, 'f-glasses-finale'], ...phones.map((p, i) => [p.page, `f-phone-${i}`])])]);
+  if (full) {
+    await tv.setViewportSize({ width: 1920, height: 1080 });
+    await Promise.all([layout(tv, 'finale 1080p', count), shot(tv, 'f-tv-1080')]);
+    await tv.setViewportSize({ width: 1280, height: 720 });
+  }
+  await tv.locator('.kp-round-results').waitFor({ timeout: 45000 });
+  await Promise.all(phones.map(p => p.page.locator('.so-results').waitFor()));
+  await Promise.all([layout(tv, 'results', count || 1), ...phones.map(p => layout(p.page, `${p.name} results`, count)),
+    shots([[tv, 'r-tv-results'], ...phones.map((p, i) => [p.page, `r-phone-${i}`])])]);
+  note('platform results', { text: (await tv.locator('.kp-round-results').innerText()).slice(0, 500) });
+  const lobby = sockets[0]?.lobbyId;
+  await click(tv, 'Play again'); await tv.locator('.pxr-lobby').waitFor();
+  await until(() => sockets.every(socket => socket.lobbyId !== lobby), 'replay lobby');
+  for (const socket of sockets) socket.ready();
+  for (const phone of phones) await readyPhone(phone.page);
+  await glasses.locator('.pxr-lobby-seat').waitFor(); await click(glasses, 'Ready'); await enabled();
+  await start(); await shot(tv, 'z-tv-replay');
+  note('platform replay confirmed');
+} catch (error) {
+  report.errors.push(String(error?.stack ?? error));
+  await Promise.all(pages.map(([name, page]) => shot(page, `fail-${name}`).catch(() => {})));
+} finally {
+  for (const [name, page] of pages) for (const error of page.errors) report.errors.push(`${name} · ${error}`);
+  for (const socket of sockets) { report.errors.push(...socket.errors); socket.close(); }
+  writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 2));
+  await browser.close();
+}
+console.log(report.errors.length ? JSON.stringify(report.errors) : 'PASSED');
+if (report.errors.length) process.exitCode = 1;

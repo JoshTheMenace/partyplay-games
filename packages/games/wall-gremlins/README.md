@@ -2,11 +2,13 @@
 
 One of you wears the glasses and is let into a crooked old house, hunting three cogs to open its Great Door. Everyone else is a gremlin in its walls: looking down into the rooms from the vents on a phone, leaving traps and jump scares, moving the house about, picking the wearer's pocket and driving a clockwork bug after them. The wearer has a lantern that shows a fake for what it is and a boxing glove for any gremlin caught leaning out. The TV shows the wearer's view, the house with its lid off, and how hard they flinched. Then the glasses pass on, to a different house.
 
-Status (2026-12-07): finished and catalogued as **ready**. It has **never run on real glasses or real phones**: there is no XR hardware and no GPU on the development machine. Everything below was checked with a stand-in headset, emulated phones and software rendering. Read [First run on real glasses](#first-run-on-real-glasses) before the first evening.
+The tour includes **Moonwick Conservatory**. Turn one flower dial to change two gates, open the mist trap, fold the lily walk or send the wearer the long way round Moth Hall. In large rooms, tap the plan to scout through another vent. Signal it to your pack for a shortcut. Following the signal saves a quarter of the trip, down to a minimum of 0.4 seconds.
+
+Consult `output/astra-xr/QA.md` for checks on this revision and `output/astra-xr/wall-gremlins/demo.mp4` for its demo. The measurements and screenshots below describe earlier runs with a stand-in headset, emulated phones and software rendering. Read [First run on real glasses](#first-run-on-real-glasses) before using physical hardware.
 
 [DESIGN.md](DESIGN.md) has the rules and the reasons. [party-xr](../../party-xr/README.md) is the foundation.
 
-Demo film: `output/xr-prototypes/wall-gremlins/demo.mp4`, stills in `shots/`. (`demo-prototype.mp4` is the approved prototype this grew from; `demo-v1.mp4` is the first grid maze.)
+Historical demo and stills are in `output/xr-prototypes/wall-gremlins/demo.mp4` and `output/xr-prototypes/wall-gremlins/shots/`.
 
 ## Try it
 
@@ -22,14 +24,14 @@ npm start -- --https          # http on 4317 for the TV and phones, https on 431
 - **No glasses:** join from another browser window and choose **This device is the glasses → Stand-in headset (no XR)**. Move the mouse to aim and click to pinch; right-drag or the arrow keys look around.
 - **Alone:** the TV page in one window and a stand-in headset in another is a whole game. Two computer gremlins play the phones.
 
-In the glasses the first turn is a lesson of three pinches: blink to a wisp, bonk a straw gremlin, pop a fake cog by lantern light. On a phone the first thing on screen says **Tap a glowing ring**, with a boo trap already in hand.
+In the glasses, keep your feet still. Follow the arrow to a glowing wisp, point and pinch thumb to index finger to blink there. Aim and pinch to bonk the straw gremlin, then look at the cog and pinch to pop the fake. **Skip lesson** goes straight to the charms. On a phone, **Tap a glowing ring** places your first boo trap, or goo in Gentle. Dim rings are closed. Tap another vent on the plan if all rings are closed.
 
 ## Settings (the host's Game rules, between rounds)
 
 | Setting | Choices | Default |
 | --- | --- | --- |
 | Turn length | 1, 2, 2½ or 3 minutes (a person's first turn is 30 s longer) | 2½ |
-| House | The tour (a different house each turn), Crookback House, Tatters Playhouse | The tour |
+| House | The tour (a different house each turn), Crookback House, Tatters Playhouse, Moonwick Conservatory | The tour |
 | Wearers in one evening | 4 or 8; a bigger room gets round everybody over several evenings | 8 |
 | Jump scares and the flinch meter | On, or off for the gentle game. The wearer's own phone can also ask for a gentle turn for them alone | On |
 | How the wearer moves | Blink, or a short glide | Blink |
@@ -39,7 +41,7 @@ In the glasses the first turn is a lesson of three pinches: blink to a wisp, bon
 
 ## Roster
 
-**The glasses and up to 63 phones: the platform's ceiling of 64 seats.** There are never more than eight gremlins in the walls. With nine or more phones free they are dealt into eight packs that share a gremlin each: one member holds the paw and plays, for 12 to 20 seconds at a time, and the rest wind the spring that refills the pack's energy. So the wearer faces the same house whether eight people or sixty are against them, and nobody's phone is idle. The 63-phone room was played end to end (see [What was tested](#what-was-tested-and-what-was-not)). Why this number and not a smaller one is in [DESIGN.md](DESIGN.md#seats-and-roster).
+**The glasses and up to 63 phones: the platform's ceiling of 64 seats.** There are never more than eight gremlins in the walls. With nine or more phones free they are dealt into eight packs that share a gremlin each: one member holds the paw and plays, for 12 to 20 seconds at a time, and the rest scout, rattle and wind the spring that refills the pack's energy. A rattle starts a 1.5-second wait for the whole pack. So the wearer faces the same house whether eight people or sixty are against them, and nobody's phone is idle. The 63-phone room was played end to end (see [What was tested](#what-was-tested-and-what-was-not)). Why this number and not a smaller one is in [DESIGN.md](DESIGN.md#seats-and-roster).
 
 ## First run on real glasses
 
@@ -47,11 +49,11 @@ Nothing here has met a real head, a real hand or a real display. Every number th
 
 - **On the host screen**: Settings → Game rules → **Tune the glasses**, between rounds.
 - **On any phone**, between turns: **Tune the glasses**. Use this one while somebody else wears the glasses and says what they see.
-- **Inside the glasses**, on the card before a turn starts: **Tune the glasses**. One number at a time with what to watch for, big **−** and **+**, **Last** and **Next**, **Set flinch**, **Done**. The turn waits while the panel is in use.
+- **Inside the glasses**, on the card before a turn starts: **Tune the glasses**. One number at a time with what to watch for, big **−** and **+**, **Last** and **Next**, **Done**. Outside Gentle, the wearer can choose **Set flinch** here or **Set my flinch meter** on their own phone. **Stop calibration** ends the exercise early. The turn waits while the panel is in use.
 
 A change applies to the room at once. The glasses remember the numbers between evenings.
 
-The stand-in headset's window is 70° tall, far taller than a pair of glasses shows. What looks small in the middle of the demo film's glasses view will fill much more of a real display, and whatever sits near the stand-in's edges will be outside it: that is why card size comes first.
+The stand-in headset has a 70° vertical field of view. Check the card size and button placement on the actual glasses before starting.
 
 Do this once, in order.
 
@@ -68,10 +70,10 @@ Do this once, in order.
 | | | Quick pinches are ignored | **Pinch wait** down |
 | 4 | Cross the biggest room | It takes too many pinches | **Longest hop** up |
 | | | Far wisps are too small to pinch | **Longest hop** down |
-| 5 | The lesson's third step: walk the lantern toward the fake | A fake only shows what it is when you are on top of it | **Lantern reach** up |
+| 5 | During the timed turn, blink toward a suspected fake cog | A fake only shows what it is when you are on top of it | **Lantern reach** up |
 | | | The lantern gives every trap away from across the room | **Lantern reach** down |
-| 6 | **Set flinch**: look around calmly for twelve seconds, then jump at three boos on cue (about half a minute in all) | It sets the four flinch numbers from that person. Afterwards: calm looking scores as a twitch | **Head tip ignored** up |
-| | | A real jump scores under 70 | **Sensitivity** up |
+| 6 | **Set flinch** outside Gentle. Look around calmly for twelve seconds, then flinch in place at three cues. Keep your feet still. Stop whenever you like. | It sets the four flinch numbers from that person. Afterwards: calm looking scores as a twitch | **Head tip ignored** up |
+| | | A real flinch scores under 70 | **Sensitivity** up |
 | 7 | Have a gremlin **Snatch** while you carry a cog | You look straight at the thief and it still gets away | **Thief-catching gaze** up |
 | | | Thieves are caught without being looked at | **Thief-catching gaze** down |
 | 8 | Only if you prefer a glide to a blink (Game rules) | A glide feels like a lurch / makes you queasy | **Glide time** up / down, or go back to blink |
@@ -87,7 +89,7 @@ Also watch for, with no control to turn (tell the developer):
 - **Handing over.** The glasses cannot tell whose head they are on.
 - **Phones**: the perch camera is 3D. It was only ever drawn by software here; a phone that cannot draw it gets the plan and the buttons.
 
-## Measured
+## Historical measurements
 
 Models and scripts, not people. They show whether the rules treat room sizes and houses evenly and what each trick is worth; the absolute numbers need players.
 
@@ -95,37 +97,26 @@ Models and scripts, not people. They show whether the rules treat room sizes and
 
 `tools/balance.ts`, 200 turns a row, 150-second turns, scripted wearers of three skills against the computer gremlin's own judgement on every phone.
 
-| Room | Crookback: out / median | Playhouse: out / median |
-| --- | --- | --- |
-| 1 person (2 computer gremlins) | 87% / 88 s | 95% / 79 s |
-| 2 people | 94% / 95 s | 95% / 77 s |
-| 3 people | 92% / 94 s | 91% / 76 s |
-| 4 people | 87% / 99 s | 87% / 87 s |
-| 6 people | 86% / 94 s | 83% / 91 s |
-| 8 people | 88% / 91 s | 83% / 86 s |
-| 9 people (8 gremlins) | 87% / 92 s | 72% / 85 s |
-| 20 people (8 packs) | 83% / 94 s | 77% / 87 s |
-| 63 people (8 packs) | 80% / 93 s | 81% / 83 s |
-| 5 people, a first-timer in the glasses | 47% / 131 s | 46% / 121 s |
-| 5 people, a sharp wearer | 100% / 61 s | 100% / 54 s |
-| 5 people, gentle rules | 84% / 99 s | 79% / 88 s |
+Escape rate and median time to escape for each scripted group
 
-"Out" is the share of turns that end through the Great Door. A regular wearer gets out about four times in five whatever the room size (72% to 95%; a full room is a little harder, as it should be, and at 200 turns a row a few points either way is noise), a first-timer a little under half the time even with their extra 30 seconds, and the flinch meter averaged 42 to 46 a scare in every row. A wearer's score for a turn stayed between 86 and 100 from one person to sixty-three.
+| Room | Crookback | Playhouse | Moonwick |
+| --- | --- | --- | --- |
+| 1 person (2 computer gremlins) | 87% / 88 s | 95% / 79 s | 91% / 87 s |
+| 2 people | 94% / 95 s | 95% / 77 s | 88% / 93 s |
+| 3 people | 92% / 94 s | 91% / 76 s | 86% / 87 s |
+| 4 people | 87% / 99 s | 87% / 87 s | 83% / 92 s |
+| 6 people | 86% / 94 s | 83% / 91 s | 81% / 98 s |
+| 8 people | 88% / 91 s | 83% / 86 s | 77% / 93 s |
+| 9 people (8 gremlins) | 87% / 92 s | 72% / 85 s | 82% / 90 s |
+| 20 people (8 packs) | 83% / 94 s | 77% / 87 s | 77% / 87 s |
+| 63 people (8 packs) | 80% / 93 s | 81% / 83 s | 76% / 90 s |
+| 5 people, a first-timer in the glasses | 47% / 131 s | 46% / 121 s | 47% / 130 s |
+| 5 people, a sharp wearer | 100% / 61 s | 100% / 54 s | 100% / 63 s |
+| 5 people, gentle rules | 84% / 99 s | 79% / 88 s | 84% / 96 s |
 
-What each trick paid a regular wearer's gremlins, over 3,600 turns:
+Regular wearers escaped in 72% to 95% of the trials. The first-timer models escaped just under half the time, including their extra 30 seconds.
 
-| Trick | Cost | Uses a turn | Points a use | Points per energy |
-| --- | --- | --- | --- | --- |
-| Boo trap | 2 | 11.0 | 2.7 | 1.3 |
-| Goo | 3 | 4.0 | 3.7 | 1.2 |
-| Fake cog | 3 | 2.1 | 4.0 | 1.3 |
-| Lever | 4 | 0.7 | 6.5 | 1.6 |
-| Lights out | 4 | 0.4 | bonus on scares | |
-| Clatterbug | 4 | 0.8 | 5.8 | 1.4 |
-| Pounce | 3 | 4.5 | 4.2 | 1.4 |
-| Snatch | 4 | 1.5 | 2.6 | 0.6 |
-
-Everything but the snatch pays 1.2 to 1.6 points an energy, and combos paid another 17 points a turn between them. The snatch is the gamble: against a regular wearer, who the model says glances at a paw six times in ten, 69% of 5,383 snatches were caught by a look and 16% took a cog. An earlier run had it at 0.4 points an energy; it was raised from 12 to 16 points and the computer now mostly waits until the wearer is stuck, which brought it to 0.6. It is left there on purpose: the table counts only the thief's own points, a stolen cog also costs the wearer time they need for the door, and the play is meant to pay against a wearer who is not looking (the first-timer model looks three times in ten). How often real people look is the first thing to learn from a real room.
+Across 5,400 regular turns the gremlins averaged 17.2 combo points per turn. The lever paid 1.63 points per energy, the clatterbug 1.50 and the snatch 0.63. Of 8,029 snatches, the wearer spotted 5,584 and the thief stole 1,262 cogs. A stolen cog also costs the wearer time. The simulation winds the spring in big rooms and leaves shortcut voting to human scouts.
 
 ### Sound
 
@@ -152,9 +143,9 @@ party-xr's budget for a view is under about 60 draw calls and 100,000 triangles.
 
 The scripted stand-in finishes the lesson's three steps in 2.9 to 3.8 s of doing (a script aims instantly; a person has the card to read, and half a minute is the budget). A first-time gremlin's phone opens with a boo trap in hand and one line of coaching; the scripted phone placed its first trap 2.5 s after the clock started with a single tap.
 
-## What was tested, and what was not
+## Historical room checks and screenshots
 
-All twelve runs passed on the final build, in real isolated rooms (the real room server and client, a stand-in headset, phone pages at 390 × 844 and 320 × 568, socket phones for the rest of the roster) on a stepped clock, headless Chromium with software WebGL. `output/xr-prototypes/wall-gremlins/qa-*/` holds each run's screenshots and `report.json`.
+All twelve runs passed on the earlier build, in real isolated rooms (the real room server and client, a stand-in headset, phone pages at 390 × 844 and 320 × 568, socket phones for the rest of the roster) on a stepped clock, headless Chromium with software WebGL. `output/xr-prototypes/wall-gremlins/qa-*/` holds each run's screenshots and `report.json`.
 
 | Run | What it covers | Result |
 | --- | --- | --- |
@@ -172,19 +163,19 @@ All twelve runs passed on the final build, in real isolated rooms (the real room
 | `--mode max --gentle` (63 phones, TV at 1920 × 1080) | The full room on gentle rules: eight packs, a 64th phone turned away, four wearers, results, Play again | Passed, 33 checks. The 61 socket phones sent 14,114 actions; 98% were accepted and every socket stayed connected. |
 | Emulated WebXR (`packages/party-xr/tools/emulated-xr.mjs`) | The real session path on an emulated two-eye device | Passed, 19 of 19: a secure context with `navigator.xr`, the lobby's one-tap "These are the glasses", a refused permission, session start from Enter, two eyes drawing, head pose into the game and on to the TV, a hand pinch as the select with the hand's ray, glasses off and on, session end and re-entry, no page errors |
 
-What the first full passes found, all fixed: the phone board overflowed short screens; a pinch meant for a wisp could land on a "Skip the lesson" button (the button is gone from the glasses); the lesson's fake cog could be dealt onto the wearer's own spot; the tuning panel and a calibration were cut short by the turn starting itself; "Move on without …" sat below a long list on the waiting phone; a wearer whose phone had left stalled the evening until somebody pressed it (they are now passed over after 20 seconds); the flinch replay covered the gremlin list on the TV; the Playhouse's scenery trees poked through their wall. Watching the film frame by frame found four more: a machine worked in another room moved where nobody could see it (the TV's cutaway now swings to it), phones were nearly blank during the recap (they show the table so far), a thief caught by a look was told "Bonked!" (now "Red-pawed!"), and the TV's first-turn line wrapped.
+What the first full passes found, all fixed: the phone board overflowed short screens; a pinch meant for a wisp could land on a "Skip the lesson" button (**Skip lesson** now sits beside the prompt above the aiming area); the lesson's fake cog could be dealt onto the wearer's own spot; the tuning panel and a calibration were cut short by the turn starting itself; "Move on without …" sat below a long list on the waiting phone; a wearer whose phone had left stalled the evening until somebody pressed it (they are now passed over after 20 seconds); the flinch replay covered the gremlin list on the TV; the Playhouse's scenery trees poked through their wall. Watching the film frame by frame found four more: a machine worked in another room moved where nobody could see it (the TV's cutaway now swings to it), phones were nearly blank during the recap (they show the table so far), a thief caught by a look was told "Bonked!" (now "Red-pawed!"), and the TV's first-turn line wrapped.
 
 Not tested, because it cannot be here:
 
 - **Real glasses**: optics, field of view, hand tracking quality, comfort, frame rate, see-through.
 - **Real phones**: touch, real GPUs, sleeping and waking as a phone really does it (a reload, a hidden page and a dropped socket were scripted instead).
-- **People**: whether the lesson teaches in half a minute, whether a scare is funny, whether pack members enjoy winding. The flinch meter has only ever scored a script.
+- **People**: whether the lesson teaches in half a minute, whether a scare is funny, whether scouts like signalling and winding. The flinch meter has only ever scored a script.
 - **Sound by ear**: levels and likeness were measured; nobody has listened on TV speakers.
 
 ## Tests and tools
 
 ```sh
-node --import tsx --test packages/games/wall-gremlins/tests/*.test.ts    # rules, houses, flinch meter (56 tests)
+node --import tsx --test packages/games/wall-gremlins/tests/*.test.ts    # rules, houses, flinch meter, packs, lesson cues and ring projection
 node --import tsx --test tests/xr-room.test.ts                           # the game through the real room server
 node --import tsx packages/games/wall-gremlins/tools/balance.ts 200      # the fairness tables above
 PLAYWRIGHT_CORE=<dir> node packages/games/wall-gremlins/tools/sound-check.mjs
@@ -198,7 +189,7 @@ PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/demo.
 PLAYWRIGHT_CORE=<dir> node --import tsx packages/games/wall-gremlins/tools/cover.mjs                           # the catalogue cover
 ```
 
-`tests/house.test.ts` is the fairness proof: for both houses, every arrangement that can be dealt has three cogs and the Great Door within reach, every lever from every position either keeps it so or is refused, and a snatched cog always lands where the wearer can walk.
+`tests/house.test.ts` is the fairness proof: for all three houses, every arrangement that can be dealt has three cogs and the Great Door within reach, every lever from every position either keeps it so or is refused, and a snatched cog always lands where the wearer can walk.
 
 `dev/` is a look-around page for one room at a time and the scoped typecheck (`npx tsc -p dev/tsconfig.check.json` from this folder); it is not part of any build.
 

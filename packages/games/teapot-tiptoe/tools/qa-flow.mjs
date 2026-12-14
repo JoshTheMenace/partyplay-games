@@ -16,8 +16,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { claimHeadset, click, hostGame, joinSeat, readyPhone, sleep } from '../../../party-xr/tools/room.mjs';
 import { joinBots } from '../../../../../scripts/qa/room-bots.ts';
-import { HOUSES } from '../src/houses.ts';
-import { TALL } from '../src/model.ts';
+import { HOUSES, guideTo } from '../src/houses.ts';
+import { TALL, padCount } from '../src/model.ts';
 import { Phone, Seeker, readMice, readProps, tap } from './driver.mjs';
 import { openRig } from './rig.mjs';
 import socketPhone from './room-bot.ts';
@@ -102,11 +102,27 @@ try {
       // Mice run in from their holes by the game's own routes; the first phone page disguises in a far room, the second heads for a gadget.
       await until(() => hiding.every(phone => phone.mouse) || seeker.view?.sub !== 'hide', 20);
       for (const [i, phone] of hiding.entries()) if (phone.mouse) phone.go(...(i ? [h.gadgets[turn % h.gadgets.length].x, h.gadgets[turn % h.gadgets.length].z] : centres[turn % centres.length]));
+      let guidingMask = 0;
+      const scout = hiding[0], visitPad = () => {
+        if (!scout?.mouse) return;
+        guidingMask = scout.me.scouted;
+        const goal = guideTo(h, scout.mouse.x, scout.mouse.z, guidingMask).at(-1);
+        if (goal) scout.go(...goal);
+      };
+      if (!played && scout?.mouse && !report.practice) visitPad();
       await frame(8); if (hiding[0]) await once('phone-hide', hiding[0].page); await once('tv-hide', tv); await once('glasses-hide', glasses);
       // The hide: the wearer pops dust bunnies on the sheet, slides the house, changes its size and turns it. Forty-five seconds, to the tick.
       const sleeper = acts.sleep && hiding[1]; let asleep = null, joined = false;
       for (let step = 0; ; step++) {
         await frame(); view = track(seeker.view); if (!view || view.turn !== turn || view.sub !== 'hide') break;
+        if (!played && scout?.mouse && !report.practice && view.hide > 3000) {
+          if (padCount(scout.me.scouted) === 2) {
+            scout.stop(); await scout.tap('Disguise'); await frame(6);
+            report.practice = { pads: padCount(scout.me.scouted), quiet: scout.me.quiet, score: scout.me.points };
+            await once('phone-velvet', scout.page);
+            await scout.tap('Drop the'); await frame(4); scout.go(...centres[turn % centres.length]);
+          } else if (scout.arrived || scout.me.scouted !== guidingMask) visitPad();
+        }
         const drill = view.drill;
         if (step === 2) { for (const from of centres) if (await seeker.drag(from, [0, -.55], 16)) { await frame(3); report.hands.slid ??= seeker.seen?.hold; break; } }
         else if (step === 4) { await seeker.press('size'); await frame(6); report.hands.sized ??= seeker.seen?.hold; await once('glasses-hide-sized', glasses); }
@@ -122,7 +138,7 @@ try {
       // The late arrival types a name and joins as the hunt begins.
       const late = phones.find(phone => phone.late && !phone.joined);
       if (late) { late.joined = true; try { await wait(() => has(late.page, 'input'), 30); await late.page.evaluate(() => { const input = document.querySelector('input:not([maxlength="6"])'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Late Lou'); input.dispatchEvent(new Event('input', { bubbles: true })); }); await frame(2); report.party.late.joined = await tap(late.page, 'Join the room'); await frame(20); report.party.late.sees = await late.page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 200)); await shot(late.page, `${tag}-phone-late`); } catch (error) { report.party.late.failed = String(error).split('\n')[0]; } log('late', JSON.stringify(report.party.late)); }
-      if (hiding[0]?.mouse) { hiding[0].stop(); await hiding[0].tap('Disguise'); }
+      if (hiding[0]?.mouse) { hiding[0].stop(); await hiding[0].tap('Disguise'); await frame(4); }
       for (const [i, phone] of hiding.entries()) { await once(`phone${i}-hunt`, phone.page); if (full && !played) report.layout.push({ page: `${phone.name} hunting`, ...await fits(phone.page) }); }
       // What a frame costs as the first hunt begins: draw calls and triangles (the same on any machine) and script time (this machine's).
       if (!played && seeker.view?.sub === 'hunt') { const pages = { glasses, tv, ...(hiding[0] ? { phone: hiding[0].page } : {}) }; for (const page of Object.values(pages)) await rig.cost(page); await frame(24); report.cost = { hiders: seeker.view?.cast.length - 1, note: 'a frame each; the stand-in draws one eye, a session draws the scene once for each eye' }; for (const [name, page] of Object.entries(pages)) report.cost[name] = await rig.cost(page); log('cost', JSON.stringify(report.cost)); }
@@ -136,7 +152,27 @@ try {
         for (const [i, phone] of hiding.entries()) { const level = phone.seen?.level; if (level === 'watch3' || level === 'spotted' || level === 'ghost' || level === 'quake') await once(`phone${i}-${level}`, phone.page); }
         for (const type of ['catch', 'miss', 'rattle', 'quake', 'fool']) if (events.some(event => event.turn === turn && event.t === type)) await once(`tv-${type}`, tv);
         // The glasses come off in the middle of the hunt and go back on: the clock must wait for them.
-        if (acts.off && step === 10) { acts.off = false; const before = view.left; await rig.hidden(glasses, true); const stopped = await until(v => v.phase === 'paused', 20).then(v => !!v, () => false); await frame(30); await shot(tv, `${tag}-tv-paused`); if (hiding[0]) await shot(hiding[0].page, `${tag}-phone-paused`); await rig.hidden(glasses, false); const again = await until(v => v.phase === 'live', 20).catch(() => null); report.party.glassesOff = { paused: stopped, resumed: !!again, clockLostMs: again ? before - again.left : null }; log('glasses off and on', JSON.stringify(report.party.glassesOff)); pauses++; step++; continue; }
+        if (acts.off && step === 10) {
+          acts.off = false;
+          const before = view.left, phone = hiding[0];
+          await rig.hidden(glasses, true);
+          const frozen = await until(v => v.phase === 'paused', 20).catch(() => null);
+          await frame(5);
+          const position = () => phone?.mouse && [phone.mouse.x, phone.mouse.z], at = position();
+          const disabled = !phone || await phone.page.evaluate(() => {
+            const buttons = [...document.querySelectorAll('.kp-steer-pad,.tt-disguise,.tt-squeak')];
+            return buttons.length >= 2 && buttons.every(button => button.disabled);
+          });
+          await frame(30); await shot(tv, `${tag}-tv-paused`);
+          if (phone) await shot(phone.page, `${tag}-phone-paused`);
+          const still = !phone || !!at && JSON.stringify(position()) === JSON.stringify(at);
+          const clockStill = frozen && frozen.left === seeker.view?.left;
+          await rig.hidden(glasses, false);
+          const again = await until(v => v.phase === 'live', 20).catch(() => null);
+          report.party.glassesOff = { paused: !!frozen, disabled, still, clockStill, resumed: !!again, clockLostMs: again ? before - again.left : null };
+          log('glasses off and on', JSON.stringify(report.party.glassesOff));
+          pauses++; step++; continue;
+        }
         // A phone is reloaded in the middle of the hunt: it must come back to the same mouse.
         if (acts.reload && step === 18 && hiding[0]?.me && !hiding[0].me.caught) { acts.reload = false; const phone = hiding[0], slot = phone.me.slot, from = steps; phone.stop(); await phone.stick(0, 0); await phone.page.reload({ waitUntil: 'commit' }).catch(error => log('reload', String(error).split('\n')[0])); await phone.page.evaluate(() => { window.__partyDemoFrozen = true; }).catch(() => {}); phone.seen = null; const back = await wait(async () => { if (!phone.seen?.me) await tap(phone.page, 'Join the room'); return phone.seen?.me; }, 40).then(() => true, () => false); report.party.reload = { who: phone.name, back, sameMouse: phone.me?.slot === slot, steps: steps - from }; await shot(phone.page, `${tag}-phone-reloaded`); log('reloaded', JSON.stringify(report.party.reload)); }
         // Somebody goes home in the middle of a hunt: their mouse carries on by itself, and nobody waits for their turn.
@@ -193,7 +229,12 @@ try {
   // The room's cues the TV played between turns, by name, from its sound log (the rig keeps one on every page).
   report.cues = await tv.evaluate(() => { const count = {}; for (const event of window.__partyXrSfxLog ?? []) if (['next', 'giant', 'pause', 'resume', 'finale'].includes(event.name)) count[event.name] = (count[event.name] ?? 0) + 1; return count; }).catch(() => null); log('cues on the TV', JSON.stringify(report.cues));
   // What fails a run that played through: a control off a phone's screen, a page wider than its screen, or a console error (but for a sleeping phone's own, whose socket is pointed nowhere on purpose).
-  report.problems = [...report.layout.filter(entry => entry.overflowX || entry.wrong?.length).map(entry => `${entry.page}: ${entry.overflowX ? 'wider than the screen' : entry.wrong.join(', ')}`), ...Object.entries(report.errors).flatMap(([label, errors]) => [...new Set(errors)].filter(text => !text.includes('127.0.0.1:9/')).map(text => `${label}: ${text}`))]; if (report.problems.length) { log('problems', report.problems.join(' | ')); process.exitCode = 1; }
+  report.problems = [...report.layout.filter(entry => entry.overflowX || entry.wrong?.length).map(entry => `${entry.page}: ${entry.overflowX ? 'wider than the screen' : entry.wrong.join(', ')}`), ...Object.entries(report.errors).flatMap(([label, errors]) => [...new Set(errors)].filter(text => !text.includes('127.0.0.1:9/')).map(text => `${label}: ${text}`))];
+  if (count > 1 && (report.practice?.quiet !== 5000 || report.practice?.score !== 0)) report.problems.push('Did not earn private quiet steps before the hunt');
+  const off = report.party.glassesOff;
+  if (party && (!off?.paused || !off.resumed || !off.disabled || !off.still || !off.clockStill || off.clockLostMs > 500)) report.problems.push('Glasses off did not freeze the hunt and the phone controls cleanly');
+  if (report.hideMs?.some(ms => ms < 45000)) report.problems.push('The hide ended early');
+  if (report.problems.length) { log('problems', report.problems.join(' | ')); process.exitCode = 1; }
 } catch (error) { report.failed = String(error?.stack ?? error); console.error(error); process.exitCode = 1; report.pages = await rig.diagnose(out); for (const page of report.pages) log('page', page.page, JSON.stringify(page).slice(0, 700)); }
 finally { report.drops = await rig.drops().catch(() => null); writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 2)); crowd?.close(); await rig.close(); }
 process.exit();

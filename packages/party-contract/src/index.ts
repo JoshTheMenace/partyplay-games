@@ -13,6 +13,8 @@ export type GameManifest = {
   orientation: { controller: 'portrait' | 'landscape' | 'any'; personalView: 'portrait' | 'landscape' | 'any' };
   timing: 'realtime' | 'turn-based'; input: readonly ('state' | 'action')[];
   privatePlayerViews: boolean; supportsSolo: boolean;
+  /** One of players.max is the shared glasses device. All other seats are people on phones. */
+  xrHeadset?: true;
   sessionControls?: readonly ('save' | 'finish')[];
   prepareTimeoutMs?: number;
   snapshotCache?: SnapshotCachePolicy;

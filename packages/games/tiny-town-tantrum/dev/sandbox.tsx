@@ -1,7 +1,7 @@
 /* Dev-only harness: the real rules run in the page at 30 Hz and feed the real client views, as the room server would.
  * Query: view=headset (a stand-in plays the giant) | tv | phone | stage (all four screens side by side, sharing one room);
- * phones (people, default 2); seconds (60|90|120); bots=off; seed; as=<player id> picks the phone; auto=0 leaves the Start
- * button to you; giant=off stops the scripted giant that otherwise wears the glasses on tv and phone views; drive=1 lets
+ * phones (people, default 3); seconds (45|60|90|120); bots=off; seed; as=<player id> picks the phone; auto=1 starts
+ * each ready turn; giant=off stops the scripted giant that otherwise wears the glasses on tv and phone views; drive=1 lets
  * computer steering stand in for the phone's own stick. window.__room exposes the room. */
 import '../../../party-ui/src/style.css';
 import { flushSync } from 'react-dom';
@@ -13,7 +13,7 @@ import { createRoom, type Room } from './room';
 
 const q = new URLSearchParams(location.search), role = q.get('view') ?? 'stage', shared = q.get('shared') === '1';
 const room: Room = shared ? (parent as unknown as { __room: Room }).__room : createRoom(q), { rules, state, players, serverNowMs } = room;
-if (!shared) { room.scripted = role !== 'headset' && q.get('giant') !== 'off'; room.pilot.auto = true; Object.assign(window, { __room: room }); }
+if (!shared) { room.scripted = (role === 'tv' || role === 'phone') && q.get('giant') !== 'off'; room.pilot.auto = true; Object.assign(window, { __room: room }); }
 // Several phones share one page on the stage. A stick lets go when its window blurs; here each frame stands for its own device.
 if (shared) window.addEventListener('blur', event => event.stopImmediatePropagation(), true);
 const wearer = state.turns.order[0], playerId = role === 'headset' ? 'specs' : role === 'phone' ? q.get('as') ?? players.find(player => player.id !== 'specs' && player.id !== wearer)?.id ?? 'p0' : null;
@@ -32,9 +32,9 @@ function Seat() {
 /** All four screens of a party, as the demo video lays them out. */
 function Stage() {
   const people = players.filter(player => player.id !== 'specs' && player.id !== wearer).slice(0, 2), frame = (query: string, style: CSSProperties) => <iframe key={query} src={`?${query}&shared=1`} style={{ border: 0, borderRadius: 10, ...style }}/>;
-  return <div style={{ display: 'grid', gridTemplateColumns: '880px 380px', gap: 10, padding: 10, background: '#05071a', width: 1280, height: 720, boxSizing: 'border-box' }}>
-    <div style={{ display: 'grid', gridTemplateRows: '495px 1fr', gap: 10 }}>{frame('view=tv', { width: 880, height: 495 })}{frame('view=headset', { width: 352, height: 195 })}</div>
-    <div style={{ display: 'flex', gap: 10 }}>{people.map(player => frame(`view=phone&as=${player.id}`, { width: 185, height: 400 }))}</div>
+  return <div style={{ display: 'grid', gridTemplateColumns: '600px 650px', gap: 10, padding: 10, background: '#05071a', width: 1280, height: 720, boxSizing: 'border-box' }}>
+    <div style={{ display: 'grid', gridTemplateRows: '345px 345px', gap: 10 }}>{frame('view=tv', { width: 600, height: 345 })}{frame('view=headset', { width: 600, height: 345 })}</div>
+    <div style={{ display: 'flex', gap: 10 }}>{people.map(player => frame(`view=phone&as=${player.id}`, { width: 320, height: 700 }))}</div>
   </div>;
 }
 void client.prepare({ role: playerId ? 'controller' : 'display', signal: new AbortController().signal, assetBase: '/games/tiny-town-tantrum/' });

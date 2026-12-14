@@ -8,9 +8,9 @@ export type MapScene = {
   head: Head | null; gaze?: Gaze; torch?: boolean;
   props: readonly PropView[]; mice: readonly MouseView[]; crumbs: readonly { x: number; z: number; gold?: boolean }[];
   /** Slot of this phone's own mouse (−1 for none), each slot's colour, and the gadgets this mouse has set off (a bit each). */
-  me: number; colors: readonly string[]; done: number; watched: boolean; nowMs: number;
+  path?: [number, number][]; me: number; colors: readonly string[]; done: number; watched: boolean; nowMs: number;
   /** The corner map: no labels, bolder marks. */
-  mini?: boolean;
+  mini?: boolean; yaw?: number;
 };
 const EDGE = .07, W = (HX + EDGE) * 2, H = (HZ + EDGE) * 2, INK = '#0b1030', CREAM = '#fff6e5', CORAL = '#ff5748';
 const KIND_TONES = [CREAM, '#28c6e7', '#78d955', '#28c6e7', '#ffd24a', CORAL, CORAL, '#78d955', '#b58aff', '#ffffff', '#ffd24a', '#c9d6e8', CREAM, '#ffa24a', '#ffd24a', '#28c6e7', CORAL, CORAL, '#ffa24a', CREAM];
@@ -65,6 +65,14 @@ export function paintMap(canvas: HTMLCanvasElement, scene: MapScene, shade: Shad
   c.fillStyle = INK; for (const wall of h.walls) c.fillRect(wall.x0 - (mini ? .012 : 0), wall.z0 - (mini ? .012 : 0), wall.x1 - wall.x0 + (mini ? .024 : 0), wall.z1 - wall.z0 + (mini ? .024 : 0));
   if (!mini) { c.strokeStyle = CREAM; c.lineWidth = .008; for (const door of h.doors) { c.beginPath(); c.arc(door.x, door.z, .03, 0, Math.PI * 2); c.stroke(); } }
   if (!mini) for (const item of scene.props) { c.fillStyle = KIND_TONES[item.kind] ?? CREAM; c.strokeStyle = INK; c.lineWidth = .008; c.beginPath(); c.roundRect(item.x - .035, item.z - .035, .07, .07, .018); c.fill(); c.stroke(); if (item.haunted) { c.strokeStyle = '#b58aff'; c.lineWidth = .016; c.beginPath(); c.arc(item.x, item.z, .07 + pulse * .012, 0, Math.PI * 2); c.stroke(); } }
+  if (scene.path?.length) {
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round'; c.beginPath();
+    for (const [x, z] of scene.path) c.lineTo(x, z);
+    c.strokeStyle = INK; c.lineWidth = mini ? .085 : .052; c.stroke();
+    c.strokeStyle = '#ffef72'; c.lineWidth = mini ? .047 : .031;
+    if (!mini) { c.setLineDash([.008, .076]); c.lineDashOffset = -scene.nowMs / 2500; }
+    c.stroke(); c.restore();
+  }
   for (const mouse of [...scene.mice].sort((a, b) => +(a.slot === scene.me) - +(b.slot === scene.me))) {
     const mine = mouse.slot === scene.me, tone = scene.colors[mouse.slot] ?? CREAM, size = mini ? 1.9 : 1.25;
     c.save(); c.translate(mouse.x, mouse.z); c.globalAlpha = mouse.caught ? mine ? .7 : .35 : 1;
@@ -72,6 +80,11 @@ export function paintMap(canvas: HTMLCanvasElement, scene: MapScene, shade: Shad
       // This phone's own mouse: a pulsing ring (and a tag on the full map), so it is never lost among the props.
       const alarm = mouse.exposed || scene.watched, below = mouse.z < -HZ + .3 ? 1 : -1;
       c.strokeStyle = alarm ? CORAL : CREAM; c.lineWidth = .022 * bold; c.beginPath(); c.arc(0, 0, (.085 + pulse * .015) * bold, 0, Math.PI * 2); c.stroke();
+      // The minimap stays north-up while the stick turns with the chase camera.
+      if (mini && scene.yaw !== undefined) {
+        c.save(); c.rotate(-scene.yaw); c.fillStyle = '#ffef72'; c.strokeStyle = INK; c.lineWidth = .032; c.lineJoin = 'round';
+        c.beginPath(); c.moveTo(0, -.38); c.lineTo(.13, -.15); c.lineTo(0, -.2); c.lineTo(-.13, -.15); c.closePath(); c.fill(); c.stroke(); c.restore();
+      }
       if (!mini) { c.fillStyle = alarm ? CORAL : INK; c.beginPath(); c.roundRect(-.085, below * .17 - .04, .17, .08, .03); c.fill(); label(c, 'YOU', 0, below * .17 + .003, Math.max(9, k * .065), CREAM); }
     }
     c.scale(size, size);

@@ -1,14 +1,14 @@
 /**
  * The Blender kit (tools/build-assets.py): one GLB, every model as two geometries. `tint` is the model's pure-white parts,
- * which take a wall or driver colour; `fixed` is everything else, coloured per vertex. No textures, two shared materials.
+ * which take a wall or driver colour; `fixed` is everything else, coloured per vertex. Both share one draw per model.
  */
-import { BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, type Matrix4, type MeshStandardMaterial } from 'three';
+import { BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, type Material, type Matrix4, type MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ResourceScope } from '../../../../party-runtime/src/resources';
 
 export type Part = { tint: BufferGeometry | null; fixed: BufferGeometry | null };
-export type Kit = { part(name: string): Part; paint: MeshLambertMaterial; white: MeshLambertMaterial };
+export type Kit = { part(name: string): Part; paint: MeshLambertMaterial; white: MeshLambertMaterial; mixed: MeshLambertMaterial };
 
 let base = '/games/tiny-town-tantrum/';
 export function setAssetBase(value: string) { base = value.endsWith('/') ? value : `${value}/`; }
@@ -33,9 +33,15 @@ export async function loadKit(scope: ResourceScope): Promise<Kit> {
     parts.set(node.name, { tint: merge(tint), fixed: merge(fixed) });
   }
   gltf.scene.traverse(object => { if (object instanceof Mesh) { object.geometry.dispose(); (object.material as MeshStandardMaterial).dispose(); } });
+  const paint = scope.own(new MeshLambertMaterial({ vertexColors: true })), mixed = scope.own(paint.clone());
+  // Three multiplies every vertex by the instance colour. Keep that tint only on the kit's pure-white paint mask.
+  mixed.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+      if (any(notEqual(color.rgb, vec3(1.0)))) vColor.rgb = color.rgb;`);
+  };
   return {
     part(name) { const part = parts.get(name); if (!part) throw new Error(`The town kit has no "${name}".`); return part; },
-    paint: scope.own(new MeshLambertMaterial({ vertexColors: true })), white: scope.own(new MeshLambertMaterial({ color: '#ffffff' })),
+    paint, mixed, white: scope.own(new MeshLambertMaterial({ color: '#ffffff' })),
   };
 }
 /** One model as a pair of meshes under a group. `color` tints its white parts. */
@@ -44,23 +50,35 @@ export function modelOf(kit: Kit, name: string, color?: MeshLambertMaterial, pai
   if (part.tint) meshes.push(new Mesh(part.tint, color ?? kit.white)); if (part.fixed) meshes.push(new Mesh(part.fixed, paint));
   return meshes;
 }
-/** A model drawn many times: its tinted and fixed halves share one set of instance matrices. */
+/** Bake the wall colour for individually fading buildings, or white for the instance paint mask. */
+export function paintedGeometry(scope: ResourceScope, part: Part, color: Color) {
+  const walls = part.tint!.clone(), count = walls.attributes.position.count;
+  const rgb = new Float32BufferAttribute(count * 3, 3);
+  for (let i = 0; i < count; i++) rgb.setXYZ(i, color.r, color.g, color.b);
+  walls.setAttribute('color', rgb);
+  const geometry = scope.own(mergeGeometries([walls, part.fixed!])); walls.dispose();
+  return geometry;
+}
+/** Three compiles opaque materials with alpha forced to one. Invalidate only when crossing that boundary. */
+export function fadeMaterial(material: Material, amount: number) {
+  const transparent = amount < .985;
+  material.opacity = transparent ? amount : 1;
+  if (material.transparent === transparent) return;
+  material.transparent = transparent; material.depthWrite = !transparent; material.needsUpdate = true;
+}
+/** A model drawn many times with one matrix and (optionally) one colour per instance. */
 export class Flock {
-  private meshes: InstancedMesh[] = [];
-  private tinted: InstancedMesh | null = null;
+  private mesh: InstancedMesh;
   constructor(scope: ResourceScope, kit: Kit, name: string, readonly max: number, parent: Object3D) {
-    const part = kit.part(name), white = new Color('#ffffff');
-    for (const geometry of [part.tint, part.fixed]) {
-      if (!geometry) continue;
-      const mesh = new InstancedMesh(geometry, geometry === part.tint ? kit.white : kit.paint, max);
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.frustumCulled = false; mesh.count = 0;
-      if (geometry === part.tint) { this.tinted = mesh; for (let i = 0; i < max; i++) mesh.setColorAt(i, white); }
-      this.meshes.push(mesh); parent.add(mesh); scope.defer(() => { mesh.removeFromParent(); mesh.dispose(); });
-    }
+    const part = kit.part(name), white = new Color('#ffffff'), mixed = part.tint && part.fixed;
+    const geometry = mixed ? paintedGeometry(scope, part, white) : part.tint ?? part.fixed!;
+    const mesh = this.mesh = new InstancedMesh(geometry, mixed ? kit.mixed : part.tint ? kit.white : kit.paint, max);
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.frustumCulled = false; mesh.count = 0;
+    if (part.tint) for (let i = 0; i < max; i++) mesh.setColorAt(i, white);
+    parent.add(mesh); scope.defer(() => { mesh.removeFromParent(); mesh.dispose(); });
   }
-  put(index: number, matrix: Matrix4, color?: Color) { for (const mesh of this.meshes) mesh.setMatrixAt(index, matrix); if (color) this.tinted?.setColorAt(index, color); }
-  show(count: number) { for (const mesh of this.meshes) { mesh.count = count; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } }
-  layer(layer: number) { for (const mesh of this.meshes) mesh.layers.set(layer); }
+  put(index: number, matrix: Matrix4, color?: Color) { this.mesh.setMatrixAt(index, matrix); if (color && this.mesh.instanceColor) this.mesh.setColorAt(index, color); }
+  show(count: number) { const mesh = this.mesh; mesh.visible = count > 0; mesh.count = count; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
 }
 const dummy = new Object3D();
 /** Compose a matrix from a position, a heading, a scale and (for tumbling things) pitch and roll. The result is shared: use it at once. */

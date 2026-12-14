@@ -1,114 +1,75 @@
-/**
- * Bad Advice: everything both sides share, pure. The contraptions and what stands on them, the clues, where things are
- * in the workshop, how a pinch becomes a deed, and the views. No three.js, no DOM, no server state.
- */
+/** Public language and geometry. The deal, answers and adviser logic live on the server. */
 import type { Vec3 } from '../../../party-xr/src/pose';
 import type { XrTurnPhase } from '../../../party-xr/src/turns';
 
-/** The four contraptions. Each is a row of things on the bench; one is right. */
-export const KINDS = ['levers', 'ropes', 'bottles', 'plants'] as const;
+export const KINDS = ['levers', 'ropes', 'bottles', 'plants', 'bells', 'hives', 'keys', 'cakes'] as const;
 export type Kind = typeof KINDS[number];
-export const KIND: Record<Kind, { name: string; task: string; thing: string; did: string; flop: string }> = {
-  levers: { name: 'The Lever Bank', task: 'Pull the right lever', thing: 'lever', did: 'pulled', flop: 'Custard cannon!' },
-  ropes: { name: 'The Rope Rack', task: 'Cut the right rope', thing: 'rope', did: 'cut', flop: 'Trapdoor!' },
-  bottles: { name: 'The Potion Bar', task: 'Pour the right bottle', thing: 'bottle', did: 'poured', flop: 'Kaboom!' },
-  plants: { name: 'The Snapper Patch', task: 'Feed the right plant', thing: 'plant', did: 'fed', flop: 'It is very offended!' },
+export const KIND: Record<Kind, { name: string; task: string; thing: string; flop: string }> = {
+  levers: { name: 'The Lever Bank', task: 'Pull the right lever', thing: 'lever', flop: 'Custard cannon!' },
+  ropes: { name: 'The Rope Rack', task: 'Cut the right rope', thing: 'rope', flop: 'Trapdoor!' },
+  bottles: { name: 'The Potion Bar', task: 'Pour the right bottle', thing: 'bottle', flop: 'Purple panic!' },
+  plants: { name: 'The Snapper Patch', task: 'Feed the right plant', thing: 'plant', flop: 'Spitting mad!' },
+  bells: { name: 'The Alarm Choir', task: 'Ring the right bell', thing: 'bell', flop: 'Wake the neighbours!' },
+  hives: { name: 'The Honey Heist', task: 'Lift the right hive', thing: 'hive', flop: 'Bee stampede!' },
+  keys: { name: 'The Wind-up Vault', task: 'Wind the right key', thing: 'key', flop: 'Spring fever!' },
+  cakes: { name: 'The Cake Press', task: 'Squash the right cake', thing: 'cake', flop: 'Jam ambush!' },
 };
-/** Every thing has a paint and a badge. Neither alone names it: that is what makes a clue partial. */
-export const COLORS = ['red', 'yellow', 'blue'] as const, PAINT = ['#ff5748', '#ffd24a', '#3f8cff'] as const;
+export const COLORS = ['red', 'yellow', 'blue'] as const, PAINT = ['#ff5748', '#ffd24a', '#468eff'] as const;
 export const SYMBOLS = ['star', 'moon', 'bolt'] as const;
 export type Option = [color: number, symbol: number];
 export const optionName = (option: Option) => `${COLORS[option[0]]} ${SYMBOLS[option[1]]}`;
 export const ORDINAL = ['1st', '2nd', '3rd', '4th', '5th', '6th'] as const;
-/** How many things each contraption of a turn has, and how many of them must be done in order: they get harder. */
 const SHAPES: readonly (readonly [count: number, steps: number])[] = [[3, 1], [4, 1], [5, 2], [6, 2]];
 export const roundShapes = (rounds: number) => rounds === 2 ? [SHAPES[1], SHAPES[2]] : SHAPES.slice(0, rounds);
-
 export type Rig = { kind: number; options: Option[]; answer: number[] };
-/**
- * A contraption with `count` different things, `steps` of them right (in order). Every right thing shares its paint with
- * another thing and its badge with a third, so "it's blue" and "it's a star" each leave a doubt and together leave none.
- */
-export function dealRig(kind: number, count: number, steps: number, random: () => number): Rig {
-  const all: Option[] = COLORS.flatMap((_, color) => SYMBOLS.map((__, symbol): Option => [color, symbol]));
-  for (;;) {
-    const deck = [...all]; for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
-    const options = deck.slice(0, count), shared = (i: number, part: 0 | 1) => options.some((other, j) => j !== i && other[part] === options[i][part]);
-    const good = options.map((_, i) => i).filter(i => shared(i, 0) && shared(i, 1));
-    if (good.length < steps) continue;
-    for (let i = good.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [good[i], good[j]] = [good[j], good[i]]; }
-    return { kind, options, answer: good.slice(0, steps) };
-  }
-}
 
-/** One true or false thing to say about a step's right thing. `s` is the step it is about. */
-export type ClueKind = 'isColor' | 'isSymbol' | 'notColor' | 'notSymbol' | 'side' | 'ends' | 'notSpot';
+export type ClueKind = 'isColor' | 'isSymbol' | 'notColor' | 'notSymbol' | 'side' | 'ends' | 'notSpot' | 'parity' | 'besideColor' | 'besideSymbol' | 'pair' | 'near' | 'repeat';
 export type Clue = { s: number; k: ClueKind; v: number };
 export function clueFits(clue: Clue, options: readonly Option[], i: number): boolean {
-  const [color, symbol] = options[i], middle = (options.length - 1) / 2;
+  const [color, symbol] = options[i], middle = (options.length - 1) / 2, v = clue.v;
   switch (clue.k) {
-    case 'isColor': return color === clue.v;
-    case 'isSymbol': return symbol === clue.v;
-    case 'notColor': return color !== clue.v;
-    case 'notSymbol': return symbol !== clue.v;
-    case 'side': return clue.v ? i > middle : i < middle;
-    case 'ends': return (i === 0 || i === options.length - 1) === !!clue.v;
-    case 'notSpot': return i !== clue.v;
+    case 'isColor': return color === v;
+    case 'isSymbol': return symbol === v;
+    case 'notColor': return color !== v;
+    case 'notSymbol': return symbol !== v;
+    case 'side': return v ? i > middle : i < middle;
+    case 'ends': return (i === 0 || i === options.length - 1) === !!v;
+    case 'notSpot': return i !== v;
+    case 'parity': return i % 2 === v;
+    case 'besideColor': return options[i - 1]?.[0] === v || options[i + 1]?.[0] === v;
+    case 'besideSymbol': return options[i - 1]?.[1] === v || options[i + 1]?.[1] === v;
+    case 'pair': return !!(v & 1 << i);
+    case 'near': return Math.abs(i - v) === 1;
+    case 'repeat': return options.some((piece, index) => i !== index && piece[v] === options[i][v]);
   }
 }
-/** A clue as a phone shows it, or `loud` as a computer adviser shouts it. */
-export function clueText(clue: Clue, loud = false): string {
-  const color = COLORS[clue.v], symbol = SYMBOLS[clue.v];
-  switch (clue.k) {
-    case 'isColor': return loud ? `It’s ${color.toUpperCase()}!` : `It’s ${color}.`;
-    case 'isSymbol': return loud ? `It’s a ${symbol.toUpperCase()}!` : `It’s a ${symbol}.`;
-    case 'notColor': return loud ? `NOT ${color}!` : `It’s not ${color}.`;
-    case 'notSymbol': return loud ? `NOT a ${symbol}!` : `It’s not a ${symbol}.`;
-    case 'side': return loud ? `${clue.v ? 'RIGHT' : 'LEFT'} of the middle!` : `It’s ${clue.v ? 'right' : 'left'} of the middle.`;
-    case 'ends': return loud ? clue.v ? 'At one END!' : 'NOT at an end!' : clue.v ? 'It’s at one of the ends.' : 'It’s not at either end.';
-    case 'notSpot': return loud ? `NOT the ${ORDINAL[clue.v]} from the left!` : `It’s not the ${ORDINAL[clue.v]} from the left.`;
+export function clueText({ k, v }: Clue): string {
+  switch (k) {
+    case 'isColor': return `It’s ${COLORS[v]}.`;
+    case 'isSymbol': return `It’s a ${SYMBOLS[v]}.`;
+    case 'notColor': return `Avoid ${COLORS[v]}.`;
+    case 'notSymbol': return `Avoid the ${SYMBOLS[v]}.`;
+    case 'side': return v ? 'Right of centre.' : 'Left of centre.';
+    case 'ends': return v ? 'At one of the ends.' : 'Away from both ends.';
+    case 'notSpot': return `Avoid #${v + 1}.`;
+    case 'parity': return v ? 'An even number.' : 'An odd number.';
+    case 'besideColor': return `Next to ${COLORS[v]}.`;
+    case 'besideSymbol': return `Next to a ${SYMBOLS[v]}.`;
+    case 'pair': return ORDINAL.flatMap((_, i) => v & 1 << i ? [`#${i + 1}`] : []).join(' or ') + '.';
+    case 'near': return `Next to #${v + 1}.`;
+    case 'repeat': return `Its ${v ? 'symbol' : 'colour'} repeats.`;
   }
 }
-/** What an adviser says in one breath: a clue a step, "First… Then…" when there are two. */
-export const cluesText = (clues: readonly Clue[], loud = false) => clues.length < 2 ? clues.map(clue => clueText(clue, loud)).join('') : clues.map((clue, step) => `${step ? 'Then' : 'First'}: ${clueText(clue, loud)}`).join(' ');
-/** The things a set of clues about one step still allows. */
 export const fitting = (clues: readonly Clue[], options: readonly Option[], step: number) => options.map((_, i) => i).filter(i => clues.every(clue => clue.s !== step || clueFits(clue, options, i)));
-/** Every clue shape about one step, true or not, that says something: it fits some things and not others. */
-function allClues(options: readonly Option[], step: number): Clue[] {
-  const list: Clue[] = [];
-  for (const k of ['isColor', 'notColor'] as const) for (let v = 0; v < COLORS.length; v++) list.push({ s: step, k, v });
-  for (const k of ['isSymbol', 'notSymbol'] as const) for (let v = 0; v < SYMBOLS.length; v++) list.push({ s: step, k, v });
-  for (const k of ['side', 'ends'] as const) for (const v of [0, 1]) list.push({ s: step, k, v });
-  for (let v = 0; v < options.length; v++) list.push({ s: step, k: 'notSpot', v });
-  return list.filter(clue => { const fits = fitting([clue], options, step).length; return fits > 0 && fits < options.length; });
-}
-/** The honest clues about a step: true, and never the whole answer. */
-export const trueClues = (rig: Rig, step: number) => allClues(rig.options, step).filter(clue => clueFits(clue, rig.options, rig.answer[step]) && fitting([clue], rig.options, step).length > 1);
-const pick = <T,>(list: readonly T[], random: () => number) => list[Math.floor(random() * list.length)];
-/**
- * A clue a step for each of `helpers` honest advisers. Two of them hold a pair that settles the step between them (no
- * single clue does); the rest get other true clues. With every helper believed, the wearer can always work it out.
- */
-export function dealClues(rig: Rig, helpers: number, random: () => number): Clue[][] {
-  const hands: Clue[][] = Array.from({ length: helpers }, () => []);
-  rig.answer.forEach((_, step) => {
-    const pool = trueClues(rig, step), strong = pool.filter(clue => clue.k !== 'notSpot');
-    const pairs = strong.flatMap((a, i) => strong.slice(i + 1).filter(b => fitting([a, b], rig.options, step).length === 1).map(b => [a, b]));
-    const pair = pick(pairs, random), order = hands.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    const spare = pool.filter(clue => !pair.includes(clue));
-    order.forEach((helper, turn) => { hands[helper].push(turn < 2 ? pair[turn] : spare.length ? spare.splice(Math.floor(random() * spare.length), 1)[0] : pick(pool, random)); });
-  });
-  return hands;
-}
-/**
- * What a computer liar says about a step: a confident clue that is false of the right thing and true of a wrong one (the
- * decoy it then points at). The decoy shares a paint or a badge with the right thing where it can, so the lie sits beside
- * an honest clue instead of against all of them.
- */
-export function lieAbout(rig: Rig, step: number, random: () => number): { clue: Clue; decoy: number } {
-  const right = rig.answer[step], others = rig.options.map((_, i) => i).filter(i => !rig.answer.includes(i)), near = others.filter(i => rig.options[i][0] === rig.options[right][0] || rig.options[i][1] === rig.options[right][1]);
-  const decoy = pick(near.length ? near : others, random), bold = allClues(rig.options, step).filter(clue => (clue.k === 'isColor' || clue.k === 'isSymbol' || clue.k === 'side' || clue.k === 'ends') && clueFits(clue, rig.options, decoy) && !clueFits(clue, rig.options, right));
-  return { clue: pick(bold, random), decoy };
+
+export const CREWS: Seat[] = ['Sparks', 'Rivets', 'Bolts', 'Gears', 'Springs', 'Pistons', 'Cogs'].map((name, i) => ({
+  id: `desk-${i}`, name, color: ['#ffab5f', '#72e1fa', '#f691cf', '#91e57a', '#b8a2ff', '#ffd74a', '#ff726c'][i], bot: false,
+}));
+export const deskOf = (view: View, id: string | null) => view.crew.length ? view.crew[view.roster.findIndex(s => s.id === id)] ?? -1 : id ? view.advisers.indexOf(id) : -1;
+export const suspect = (view: View, id: string | null) => view.advisers[deskOf(view, id)] ?? null;
+export const TURN_LIMIT = { quick: 1, party: 4, tour: 8 } as const;
+export function turnCount(count: number, mode: Settings['rotation']) {
+  return Math.min(TURN_LIMIT[mode], Math.max(2, count * (mode === 'tour' ? 2 : 1)));
 }
 
 /**
@@ -116,23 +77,34 @@ export function lieAbout(rig: Rig, step: number, random: () => number): { clue: 
  * things stand on it `radius` away, so every one is a point-and-pinch (or a short reach) from the same spot.
  */
 export const BENCH = { radius: 1.05, top: .92, eye: 1.6, inner: .8, outer: 1.32 } as const;
+/** The flat preview looks between the sign and the number plates. WebXR uses the wearer's own view. */
+export const PREVIEW = { pitch: -.285, fov: 76 } as const;
 /** Radians between neighbours, by how many things there are. */
 const SPREAD = [0, 0, .5, .46, .4, .34, .29];
 /** A thing's bearing: positive is to the wearer's left, so index 0 is the leftmost. */
 export const optionYaw = (count: number, i: number) => ((count - 1) / 2 - i) * SPREAD[count];
 export const onArc = (yaw: number, radius: number, y: number): Vec3 => [-Math.sin(yaw) * radius, y, -Math.cos(yaw) * radius];
 /** Something to point at: a centre and half its height (a rope is tall, a lever knob is not). */
-export type Target = { p: Vec3; h: number };
+export type Target = { p: Vec3; h: number; plate?: Vec3 };
 /** Where each kind's grabbable part is: its height, half its length, and how far behind the bench line. */
-export const GRAB: Record<Kind, readonly [y: number, half: number, back: number]> = { levers: [1.25, .1, .22], ropes: [1.22, .26, .12], bottles: [1.07, .12, 0], plants: [1.22, .15, .04] };
-export const optionTargets = (kind: Kind, count: number): Target[] => Array.from({ length: count }, (_, i) => ({ p: onArc(optionYaw(count, i), BENCH.radius + GRAB[kind][2], GRAB[kind][0]), h: GRAB[kind][1] }));
+export const GRAB: Record<Kind, readonly [y: number, half: number, back: number]> = { levers: [1.25, .1, .22], ropes: [1.22, .26, .12], bottles: [1.07, .12, 0], plants: [1.22, .15, .04], bells: [1.16, .12, .07], hives: [1.15, .12, .06], keys: [1.19, .13, .06], cakes: [1.14, .12, .06] };
+// Read-only geometry shared by live input, local prediction and the rendered pointer.
+const choices = new Map<number, Target[]>(), cards = new Map<number, Target[]>();
+export function optionTargets(kind: Kind, count: number): readonly Target[] {
+  const key = 10 * KINDS.indexOf(kind) + count;
+  if (!choices.has(key)) choices.set(key, Array.from({ length: count }, (_, i) => ({ p: onArc(optionYaw(count, i), BENCH.radius + GRAB[kind][2], GRAB[kind][0]), h: GRAB[kind][1], plate: onArc(optionYaw(count, i), BENCH.inner + .075, BENCH.top + .075) })));
+  return choices.get(key)!;
+}
 /** The accusation: a name card for each adviser, in one row up to four and two rows beyond. */
 export const CARD = { w: .34, h: .28, radius: 1.25, step: .3 } as const;
 export function cardPlace(count: number, i: number): { p: Vec3; yaw: number } {
   const top = count > 4 ? Math.ceil(count / 2) : count, upper = i < top, row = upper ? top : count - top, col = upper ? i : i - top, yaw = ((row - 1) / 2 - col) * CARD.step;
   return { p: onArc(yaw, CARD.radius, count > 4 ? upper ? 1.37 : 1.07 : 1.3), yaw };
 }
-export const cardTargets = (count: number): Target[] => Array.from({ length: count }, (_, i) => ({ p: cardPlace(count, i).p, h: CARD.h / 2 }));
+export function cardTargets(count: number): readonly Target[] {
+  if (!cards.has(count)) cards.set(count, Array.from({ length: count }, (_, i) => ({ p: cardPlace(count, i).p, h: CARD.h / 2 })));
+  return cards.get(count)!;
+}
 /** Where computer advisers hover, and where their speech bubbles go. */
 export const PERCH: readonly Vec3[] = [[-.8, 1.6, -1.28], [.8, 1.6, -1.28], [0, 2.3, -1.3]];
 /** The machine's sign: the task and the clock, at eye level behind the bench. */
@@ -146,16 +118,17 @@ export const reachOf = (pose: { ray: Reach['ray']; select: boolean; selectHand?:
 };
 /**
  * The target the wearer means, or -1: the nearest one within `maxDeg` of the pointing ray, measured to five points up its
- * height, or any target a fingertip is touching. Forgiving, because hands wobble.
+ * height plus its numbered plate, or any target a fingertip is touching. Forgiving, because hands wobble.
  */
 export function aimAt(reach: Reach, targets: readonly Target[], usable: (i: number) => boolean = () => true, maxDeg = 9): number {
   let best = -1, bestOff = maxDeg; const { o, d } = reach.ray;
   targets.forEach((target, index) => {
     if (!usable(index)) return;
-    for (let k = -1; k <= 1; k += .5) {
-      const y = target.p[1] + k * target.h, dx = target.p[0] - o[0], dy = y - o[1], dz = target.p[2] - o[2], far = Math.hypot(dx, dy, dz) || 1;
+    for (let k = -1; k <= (target.plate ? 1.5 : 1); k += .5) {
+      const p = k > 1 ? target.plate! : target.p;
+      const y = p[1] + (k > 1 ? 0 : k * target.h), dx = p[0] - o[0], dy = y - o[1], dz = p[2] - o[2], far = Math.hypot(dx, dy, dz) || 1;
       let off = Math.acos(Math.max(-1, Math.min(1, (d[0] * dx + d[1] * dy + d[2] * dz) / far))) * 180 / Math.PI;
-      if (reach.hand && Math.hypot(target.p[0] - reach.hand[0], y - reach.hand[1], target.p[2] - reach.hand[2]) < .14) off = Math.min(off, .5);
+      if (reach.hand && Math.hypot(p[0] - reach.hand[0], y - reach.hand[1], p[2] - reach.hand[2]) < .14) off = Math.min(off, .5);
       if (off < bestOff) { best = index; bestOff = off; }
     }
   });
@@ -170,7 +143,7 @@ export function aimAt(reach: Reach, targets: readonly Target[], usable: (i: numb
 export type Grip = { target: number; ms: number; held: boolean; from: number | null; pull: number };
 export type Hand = { grip: Grip | null; /** After a deed the pinch must be let go before it can take hold again. */ latch: boolean };
 export const HOLD = { ms: 1000, card: 800, pull: .2, quick: 300, back: 1.6 } as const;
-export const PULL: Record<Kind, -1 | 0 | 1> = { levers: -1, ropes: 0, bottles: 1, plants: 0 };
+export const PULL: Record<Kind, -1 | 0 | 1> = { levers: -1, ropes: 0, bottles: 1, plants: 0, bells: -1, hives: 1, keys: 0, cakes: -1 };
 export const gripProgress = (grip: Grip | null, holdMs: number = HOLD.ms) => grip ? Math.max(0, Math.min(1, Math.max(grip.ms / holdMs, Math.min(grip.pull / HOLD.pull, grip.ms / HOLD.quick)))) : 0;
 /** One step of the hand. Returns the target whose deed is now done, or -1. */
 export function stepHand(hand: Hand, reach: Reach | null, targets: readonly Target[], usable: (i: number) => boolean, dtMs: number, pull: -1 | 0 | 1 = 0, holdMs: number = HOLD.ms): number {
@@ -190,16 +163,17 @@ export function stepHand(hand: Hand, reach: Reach | null, targets: readonly Targ
 /** Timings, in milliseconds of live turn time (the clock stops while the glasses are off). */
 export const TIME = {
   /** The contraption rises out of the bench and the advisers read their clues. */
-  intro: 3200,
+  intro: 2900,
   /** How long a contraption's ending plays: it worked, or it very much did not. */
-  good: 4600, bad: 6400,
-  accuse: 15000,
+  good: 4200, bad: 5300,
+  /** Predictions close before the TV shows which card the inventor is pointing at. */
+  predict: 10000, accuse: 16000, retry: 7000,
   /** The reveal: a drum roll, the accused card turns, each liar still hidden is unmasked, then the sums. */
-  revealLead: 2000, revealAccused: 3200, revealLiar: 2600, revealTail: 6500,
+  revealLead: 1600, revealAccused: 2600, revealLiar: 2000, revealTail: 5400,
 } as const;
-export const PAY = { catch: 3, escape: 3, help: 1, believed: 1, fooled: 1 } as const;
-/** What a contraption is worth: to the wearer when it works, to each liar when it does not. */
-export const worth = (round: number) => round + 1;
+export const PAY = { catch: 3, escape: 1, help: 1, spoiled: 1, believed: 1, fooled: 2, stamp: 1, predict: 2 } as const;
+/** A two-step job is worth an extra point. */
+export const worth = (steps: number) => steps + 1;
 export const liarsFor = (advisers: number) => advisers >= 5 ? 2 : 1;
 
 export type Seat = { id: string; name: string; color: string; bot: boolean };
@@ -227,8 +201,12 @@ export type View = {
   done: number[];
   /** What the wearer has hold of (a thing, or a name card when accusing) and how far the deed has got, 0 to 100. */
   grip: [target: number, percent: number] | null;
-  /** Who advises this turn (everyone but the wearer), in card order. */
-  advisers: string[];
+  /** Cards are players in a small room, named crews beyond eight. Crew maps roster index to card. */
+  advisers: string[]; crew: number[];
+  /** A stamped flag counts twice. Evidence is one mark per completed deed, by card (+1 right, -1 wrong, 0 pass). */
+  stamps: number[]; evidence: number[][]; scan: string | null; scanner: boolean;
+  /** A prediction stays private. Only the number of predictions is public. */
+  ballots: number;
   /** This contraption's silent nudges: an adviser (by index) points at a thing. */
   nudges: [adviser: number, option: number][];
   /** What the computer advisers have said aloud this contraption. */
@@ -238,13 +216,13 @@ export type View = {
   tally: number[];
   pose: number[] | null; scores: number[]; reveal?: Reveal; away: string[];
 };
-/**
- * What an adviser's phone knows and nobody else may: its role and its own clues, and for a liar the right things, the
- * other liars and what every helper was told. Never sent to the glasses, to the wearer's own phone or to the TV.
- */
-export type Secret = { liar: boolean; clues: Clue[]; answer?: number[]; partners?: string[]; told?: [id: string, clues: Clue[]][]; nudge: number };
-export type Settings = { pace: 20 | 30 | 45; rounds: 2 | 3 | 4; laps: 1 | 2; xr: 'vr' | 'ar' };
-export type Action = { kind: 'start' | 'skip' | 'again'; turn: number } | { kind: 'nudge'; turn: number; round: number; option: number };
+/** Adviser-only. A bluff is a plausible false clue supplied in the same format as an honest clue. */
+export type Secret = { liar: boolean; clues: Clue[]; answer?: number[]; partners?: string[]; bluff?: Clue[]; votes?: number[]; voters?: number; nudge: number; stamped: boolean; prediction: number; earned: number };
+export type Settings = { pace: 20 | 30 | 45; rounds: 2 | 3 | 4; rotation: keyof typeof TURN_LIMIT; xr: 'vr' | 'ar' };
+export type Action = { kind: 'start' | 'skip' | 'again'; turn: number }
+  | { kind: 'nudge'; turn: number; round: number; option: number; step?: number; stamp?: boolean }
+  | { kind: 'scan'; turn: number; round: number; step: number }
+  | { kind: 'predict'; turn: number; card: number };
 
 /** How long the reveal runs, and where it has got to `elapsed` milliseconds in. */
 export function revealPlan(reveal: Reveal) {

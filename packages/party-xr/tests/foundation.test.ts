@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { angleBetween, forward, mixPose, packPose, quatFromYawPitch, restPose, unpackPose, yawOf, type XrPose } from '../src/pose';
 import { FlinchMeter, HeadMotion, flinchScore } from '../src/flinch';
-import { computerFill, computerPlayers, isHeadsetSeat, isStandInSeat, parseXrSeat, roundXrSeats, splitXrSeats, validateXrStart } from '../src/seats';
+import { MAX_ROOM_PLAYERS } from '../../party-contract/src/index';
+import { computerFill, computerPlayers, headsetWait, isHeadsetSeat, isStandInSeat, parseXrSeat, roundXrSeats, splitXrSeats, validateXrStart } from '../src/seats';
 import { XR_TURN_DEFAULTS, createXrTurns, finishXrTurn, restartXrTurns, skipXrTurn, startXrTurn, stepXrTurns, xrRemainingMs, xrTurnOrder, xrWearer, type XrTurnEvent } from '../src/turns';
 import { PoseHistory, PoseTrack } from '../src/track';
 
@@ -74,6 +75,20 @@ test('head motion holds a peak for a quarter second, ignores tracking gaps and r
   motion.sample(2000, [5, 1.6, 0], quatFromYawPitch(2, 0)); assert.equal(motion.jolt.turn < 5 && motion.jolt.move < .1, true, 'a gap is not a jolt');
   const slow = new HeadMotion(); slow.sample(0, [0, 1.6, 0], quatFromYawPitch(0, 0)); slow.sample(330, [0, 1.6, 0], quatFromYawPitch(.8, 0)); assert(slow.jolt.turn > 100, 'three frames a second still measures a turn');
   motion.sample(2010, [5.02, 1.6, 0], quatFromYawPitch(2, 0)); assert(motion.jolt.move > .3); motion.reset(); assert.deepEqual(motion.jolt, { turn: 0, move: 0 });
+});
+
+test('lobby instructions follow a reserved, missing or disconnected headset even in a full room', () => {
+  const phones = Array.from({ length: MAX_ROOM_PLAYERS }, (_, i) => ({ id: String(i), name: 'Phone ' + i, connected: true, ready: true }));
+  assert.match(headsetWait(phones), /joined device/);
+  phones.pop();
+  assert.match(headsetWait(phones), /Join on the glasses/);
+  const seat = { id: 'g', name: 'Goggles', connected: false, ready: false, lobbyChoice: { xr: 'headset' } };
+  const full = [...phones, seat];
+  assert.match(headsetWait(full), /Reconnect Goggles/);
+  seat.connected = true;
+  assert.match(headsetWait(full), /Ready on Goggles/);
+  seat.ready = true;
+  assert.equal(headsetWait(full), '');
 });
 
 test('headset-seat rules: one device seat, people are the phones, bad choices are rejected', () => {
