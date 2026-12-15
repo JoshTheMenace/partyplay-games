@@ -3,23 +3,26 @@
 One person wears XR glasses and stands on a spot in a kitchen. Everyone else is a chef throwing food at them from a phone.
 The wearer dodges with their real body, swats food back at whoever threw it, wipes cream off their own view with a real hand,
 catches what the house lobs them to fight back with, and ends the turn by punching away one big cake the whole room has
-charged. The glasses go round; the TV shows the wearer getting messier.
+charged. Whoever joins as the glasses wears them every turn; the TV shows the wearer getting messier.
+
+2026-12-14: one wearer. The glasses used to go round the room, with a rota, a limit on wearers and a house credit for those
+who never wore them. All of that is gone. Measured figures and test records in this file and the README predate the change.
 
 How to try it, what was tested and the first-run checklist for real glasses are in [README.md](README.md). This file is the
 rules, the numbers and the module map. The numbers live in `src/model.ts`; if this file and the code disagree, the code wins.
 
 ## The loop
 
-1. **Handoff.** The game names who wears the glasses next: on the TV (with that kitchen's menu and what to do about each
-   food), on their phone, in the glasses. The turn waits until the glasses are on a head. They may tap **Skip my turn**; after
-   12 seconds anyone may skip them. Nobody whose phone has gone is named while somebody after them in the order is still
-   in the room: that holds after a turn, after a skip and when "Same again" opens a new evening.
-2. **Ready.** "Pinch to start." Until the pinch the wearer has a row of big buttons in the glasses (23 cm by 17 cm at 1.5 m),
-   and the same on their own phone: **Measure my swat**, **Gentle turn**, **I know how** (no lesson; offered to a first-time
-   wearer) and **Tune**. The wearer pinches, or their phone taps **Start my turn**, or the turn starts by itself after 30 s.
+1. **Handoff.** The wearer is whoever joined as the glasses, every turn (1, 3 or 5 turns, the host's setting; default 3).
+   The game names them and the turn ("Turn 2 of 3") on the TV (with that kitchen's menu and what to do about each food), on
+   every phone and in the glasses. The turn waits until the glasses are on a head. If they stay off for a minute, any phone
+   may **Skip this turn**: the room moves on to the wearer's next turn, or to the scores. Nobody can skip a wearer who has them on.
+2. **Ready.** "Pinch to start." Until the pinch the wearer has a row of big buttons in the glasses (23 cm by 17 cm at 1.5 m):
+   **Measure my swat**, **Gentle turn** (theirs until they turn it off), **I know how** (no lesson; offered before the first
+   turn) and **Tune**. The wearer pinches, or with anybody on a phone in the room the turn starts by itself after 30 s.
    A wearer with a panel open or measuring is not ready: a pinch then is not "go", the turn does not start itself and nobody
    is asked to skip them. The spot follows the wearer until this moment and never moves afterwards.
-3. **The lesson**, first time in the glasses only, off the clock, 30 s at most (measured with scripted wearers: 10 to 14 s).
+3. **The lesson**, before the wearer's first turn only, off the clock, 30 s at most (measured with scripted wearers: 10 to 14 s).
    Four moves, each learnt by doing it: a slow one to lean away from, cream to wipe off, one to swat back, a small big one to
    punch. A move that is not managed in three tries (two for the punch; one for the swat when no hand has been seen) is
    passed over, and glasses that drop out mid-try do not use a try up. Chefs' phones say "Hold fire".
@@ -32,7 +35,7 @@ rules, the numbers and the module map. The numbers live in `src/model.ts`; if th
    | Charge | 8 s | 5 s | Nobody throws. Every phone taps to charge the big one, one to four tiers. |
    | The big one | 3.2 s of flight, 2.8 s of aftermath | same | It flies at the wearer. Punch it away with the tracked hands. If neither hand is tracked, pinch as it arrives. |
 
-5. **Recap**, 12 s. The TV replays the turn's best moment in slow motion, then shows the tally. Then the next person.
+5. **Recap**, 12 s. The TV replays the turn's best moment in slow motion, then shows the tally. Then the wearer's next turn.
 6. **The show**, after the last turn: a title, the night's three best moments again (two splats or swats, then the best big
    one, 7.8 s each), up to nine awards (3.6 s each; the winner takes the spot in their own colour, arms up, and the camera
    moves in), then the final scores with **Same again**, which restarts the evening inside the same platform round so nobody
@@ -60,13 +63,12 @@ The manifest advertises 1 to 33 seats: the glasses, and up to thirty-two people 
   If six phones release together, the last phone keeps its food and sees why. The throw sound follows
   the server response. Once the air clears the bar turns green again. Measured: 26.0 throws in a quick turn with
   eight people, 26.9 with thirty-two, and the same share of them land (27% and 26%).
-- **Only so many wear the glasses in one evening** (host setting: 4, 8 or everyone; default 8, about 15 minutes). When not
-  everybody wore them, the house evens it up in the final scores: the middle wearer's turn, less what a chef makes in a turn,
-  is credited to everyone who never wore them (or, if wearing cost points, its size to everyone who did). **Same again**
-  starts with those still waiting who are connected. A pass counts as an offer. Host replay keeps the queue in the same room.
+- **The wearer's turns do not grow with the room** (host setting: 1, 3 or 5 turns; default 3, about 5 minutes). Their score
+  is those turns added up and chefs score in every one, so there is nothing for the house to even up. **Same again** and the
+  host's Play again are another game with the same wearer.
 
-With fewer than three throwers, computer chefs fill the counter to three (setting: fill in / people only). Alone with only
-the glasses, the headset seat stands for the solo player. Computer chefs are never ranked and never win.
+With fewer than three throwers, computer chefs fill the counter to three (setting: fill in / people only). With nobody on a
+phone, the wearer plays against three of them. Computer chefs are never ranked and never win.
 
 ## Space and units
 
@@ -230,7 +232,7 @@ and short wearers, and every limit of the tuning table.
 | The big one punched away | wearer +3 and one a tier |
 | The big one lands | every chef who tapped +1 and one a tier; wearer −1 and one a tier, spotless |
 
-Spotless points stay between zero and the starting pot. Every third close shave restores one point if the wearer has lost any. Only the leading flight of a chef’s special can count as a close shave. The tally and cream marks still show every hit. A person’s total combines both roles plus the house credit when the rota leaves people without a turn in the glasses.
+Spotless points stay between zero and the starting pot. Every third close shave restores one point if the wearer has lost any. Only the leading flight of a chef’s special can count as a close shave. The tally and cream marks still show every hit. The wearer’s total is their turns in the glasses; a chef’s is what they landed in every turn.
 
 Phones use the same recorded poses as the TV. Splat Cam plays them locally at 55% speed and lets a player seek within the clip. Each view belongs to the current recap or final show and expires when the room moves on. Impact stops 50 ms before contact. The photo button renders that view again at a minimum of 1440 pixels on the long edge (960 in low graphics) without the controls.
 
@@ -247,9 +249,8 @@ a sharp one 15%, 19 against 3. Wearing the glasses is worth winning but is not a
 Thirteen numbers depend on real hands, heads and optics and have never met either: swat speed and grace, wipe distance and
 speed, punch speed, the aim window, duck depth, flight time, cream drip time, and in the glasses' own drawing cream size,
 arrow placement, sign height and banner height (`TUNE_SPEC` in `src/model.ts`, each with its limits and a line saying what to
-watch for and which way to turn it). The host sets the evening's starting values in the rules dialog; whoever wears the
-glasses can change any of them on the spot, in the glasses (**Tune**, before a turn) or on their own phone, and it applies at
-once to every screen. Numbers turned in the glasses are also kept on the glasses and applied again at the next game.
+watch for and which way to turn it). The host sets the game's starting values in the rules dialog; the wearer can change
+any of them on the spot, in the glasses (**Tune**, before a turn), and it applies at once to every screen. Numbers turned in the glasses are also kept on the glasses and applied again at the next game.
 **Measure my swat** sets the swat speed in under a minute: the house lobs up to nine slow pies beside the head, the wearer
 swats five, and the speed becomes 40% of the middle swat's peak.
 
@@ -276,8 +277,8 @@ Every screen builds the same world (`src/render/world.ts`) and differs only in c
   Drag to aim (a ring the size and shape of the item and a dotted arc show where it goes); let go to throw. Kitchen staff
   look from three metres up behind their own place, over the hats at the counter. Below: what is in hand, the move it asks
   for, the reload, what is next, stars. Swatted back, the screen is a sheet of cream a finger rubs holes in. In the kitchen:
-  the three order cards. In the charge the whole screen is a tap pad. The wearer's own phone can start, skip, measure, ask
-  for a gentle turn and tune.
+  the three order cards. In the charge the whole screen is a tap pad. No phone is the wearer's: starting, measuring, a
+  gentle turn and tuning are in the glasses.
 
 ## Sound
 

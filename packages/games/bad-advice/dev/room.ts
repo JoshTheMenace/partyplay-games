@@ -9,7 +9,7 @@ const NAMES = ['Maya', 'Leo', 'Sam', 'Priya', 'Wilhelmina-RoseX', 'Jo', 'Barthol
 export type Room = ReturnType<typeof createRoom>;
 export function createRoom(q: URLSearchParams) {
   const count = Number(q.get('phones') ?? 4), players = [{ id: 'specs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: count > 8 ? `WWWWWWWWWWWWWW${String(i).padStart(2, '0')}` : NAMES[i], color: COLORS[i % COLORS.length] }))];
-  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ pace: Number(q.get('pace') ?? 30), rounds: Number(q.get('rounds') ?? 3), rotation: q.get('rotation') ?? 'party', xr: q.get('xr') ?? 'vr' }));
+  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ pace: Number(q.get('pace') ?? 30), rounds: Number(q.get('rounds') ?? 3), length: q.get('length') ?? 'party', xr: q.get('xr') ?? 'vr' }));
   const inputs = new Map<string, ReturnType<typeof rules.neutralInput>>(players.map(player => [player.id, rules.neutralInput()])), listeners = new Set<() => void>(), epoch = performance.now();
   let last = 0, ahead = 0, held: number | null = null, selects = 0, pinching = false;
   const serverNowMs = () => held ?? performance.now() - epoch + ahead;

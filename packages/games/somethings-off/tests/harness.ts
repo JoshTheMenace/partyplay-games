@@ -13,8 +13,8 @@ const COLORS = ['#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff', '#ff9f43'
 export type Game = ReturnType<typeof game>;
 /** Where a head at the wearer's spot must point to look straight at a slot. */
 export const bearing = (slot: number, lift = .1) => { const [x, y, z] = PLACES[slot].p; return { yaw: Math.atan2(-x, -z), pitch: Math.atan2(y + lift - 1.6, Math.hypot(x, z)) }; };
-export function game(options: { phones?: number; settings?: unknown; seed?: number; mode?: XrMode } = {}) {
-  const players = [{ id: SPECS, name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: options.phones ?? 3 }, (_, i) => ({ id: `p${i}`, name: `WWWWWWWWWWWWWW${String(i).padStart(2, '0')}`, color: COLORS[i % COLORS.length] }))];
+export function game(options: { phones?: number; settings?: unknown; seed?: number; mode?: XrMode; name?: string } = {}) {
+  const players = [{ id: SPECS, name: options.name ?? 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: options.phones ?? 2 }, (_, i) => ({ id: `p${i}`, name: `WWWWWWWWWWWWWW${String(i).padStart(2, '0')}`, color: COLORS[i % COLORS.length] }))];
   let now = 1000, selects = 0;
   const inputs = new Map(players.map(player => [player.id, rules.neutralInput()]));
   const state: State = rules.create({ roomId: 'room', roundId: 'round', players, seed: options.seed ?? 7, nowMs: now }, rules.validateSettings(options.settings ?? {}));
@@ -23,8 +23,7 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
     state, players, inputs,
     get now() { return now; },
     get turn() { return state.turns.turn; },
-    /** Whoever wears the glasses this turn (in a solo room, the headset seat), and the people who meddle. */
-    get wearer() { return state.turns.order[state.turns.index]; },
+    /** The people who meddle: everyone on a phone. The glasses seat (`SPECS`) wears the glasses every turn. */
     get meddlers() { return state.saboteurs.filter(id => !id.startsWith('bot-')); },
     view: (): View => rules.publicView(state, ctx()),
     secret: (id: string): Secret | null => rules.playerView(state, id, ctx()),
@@ -52,15 +51,13 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
     start() { g.wear(); g.until(() => state.turns.phase === 'ready'); g.wear(0, 0, true); g.until(() => state.turns.phase === 'live'); assert.equal(state.stage, 'study'); },
     toDark() { g.until(() => state.stage === 'dark'); },
     toHunt() { g.until(() => state.stage === 'hunt'); },
-    /** Every tick: the views travel, and nothing the wearer must not know is in anything the wearer's devices are sent. */
+    /** Every tick: the views travel, the glasses seat is the wearer, and nothing the wearer must not know is in anything the glasses or the TV are sent. */
     check() {
-      const view = g.view(), tv = g.tv(), wearer = g.wearer; assertSerializable(view); assertSerializable(tv); assertSerializable(rules.outcome(state));
+      const view = g.view(), tv = g.tv(); assertSerializable(view); assertSerializable(tv); assertSerializable(rules.outcome(state));
       for (const player of players) if (players.length <= 8 || player.id === players[Math.round(now / STEP) % players.length].id) assertSerializable(rules.playerView(state, player.id, ctx()));
-      assert.equal(g.secret(SPECS), null, 'the glasses get no private view'); if (state.turns.phase !== 'finale' && state.turns.phase !== 'done') assert.equal(g.secret(wearer), null, 'nor does the phone of whoever wears them');
-      assert.equal(view.scores.length, view.roster.length);
-      const waiting = view.phase === 'recap' ? state.turns.order.slice(state.turns.index + 1) : [];
-      const next = waiting.find(id => state.roster.some(p => p.id === id && p.connected)) ?? waiting[0];
-      assert.equal(view.next, next && next !== SPECS ? next : null);
+      assert.equal(g.secret(SPECS), null, 'the glasses get no private view');
+      assert.equal(view.wearer, view.phase === 'finale' || view.phase === 'done' ? null : SPECS, 'whoever joined as the glasses wears them every turn');
+      assert.equal(view.scores.length, view.roster.length); assert.equal(view.roster[0].id, SPECS, 'the wearer is a player with a score');
       // The public view: nothing but the listed fields, the scene as it stands or nothing, and events that name no meddler until it is no secret.
       assert.deepEqual(Object.keys(view).sort(), PUBLIC);
       const playing = view.phase === 'live' || view.phase === 'paused';
@@ -77,6 +74,6 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
   g.check();
   return g;
 }
-const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'next', 'stage', 'left', 'total', 'scene', 'pose', 'saboteurs', 'locked', 'heard', 'found', 'events', 'frozen', 'tally', 'scores', 'away', 'accused', 'grouped', 'collection', 'seals', 'scan', 'reveal'].sort();
+const PUBLIC = ['rev', 'roster', 'headsetId', 'turn', 'index', 'turns', 'phase', 'phaseAt', 'wearer', 'stage', 'left', 'total', 'scene', 'pose', 'saboteurs', 'locked', 'heard', 'found', 'events', 'frozen', 'tally', 'scores', 'away', 'accused', 'grouped', 'collection', 'seals', 'scan', 'reveal'].sort();
 /** The slots where two cabinets differ. */
 export const differs = (a: readonly Look[], b: readonly Look[]) => a.flatMap((look, slot) => look.some((value, index) => value !== b[slot][index]) ? [slot] : []);

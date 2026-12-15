@@ -14,17 +14,17 @@ import { XR_LAYERS, type PoseTrack, type XrSfx } from '../../../party-xr/src/cli
 import { extents, shotAt } from './flight';
 import { Art } from './art';
 import { CakeMeter, clipLine, Food, STAGE_WORDS, Standings, TallyLine, VERDICT_WORDS } from './hud';
-import { AMMO, AWARDS, FLAG, KINDS, KITCHENS, KT, STARS, SWING_MS, TH, aimPoint, clampAim, fanOf, place, placeAngles, planOf, readyCountdown, reloadScale, standings, unpackCards, winnerLine, type Action, type Kind, type PhoneInput, type Place, type Result, type Settings, type TuneKey, type View } from './model';
+import { AMMO, AWARDS, FLAG, KINDS, KITCHENS, KT, STARS, SWING_MS, TH, aimPoint, clampAim, fanOf, place, placeAngles, planOf, readyCountdown, reloadScale, standings, unpackCards, winnerLine, type Kind, type PhoneInput, type Place, type Result, type Settings, type View } from './model';
 import { awardFrame, clipFrame, playhead, showMoment } from './replay';
+import { frost, wipeStroke, type Dab } from './wipe';
 import { framePhoto } from './photo';
 import { cameraClips, SplatCamButton, SplatCamPanel, type SplatCam } from './splat-cam';
 import { staffPlace } from './render/chefs';
 import { CREAM, SPLAT_TINT, type Kit } from './render/kit';
 import type { World } from './render/world';
-import { TunePanel } from './tune';
 
 type Props = SceneViewProps<Settings, View, null>;
-const DELAY_MS = 100, DOTS = 14, GRID = 8;
+const DELAY_MS = 100, DOTS = 14;
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)');
 const titleArt = <Art/>;
 
@@ -35,7 +35,7 @@ function highlight(moment: Extract<ReturnType<typeof showMoment>, { part: 'clip'
   return { clip, index, time, angle: wide ? 1 : 0 };
 }
 
-export type PhoneUi = { cam: SplatCam; subscribe(listener: () => void): () => void; state(): { toast: { key: number; text: string; tone: string } | null }; swap(): void; order(card: number): void };
+export type PhoneUi = { cam: SplatCam; subscribe(listener: () => void): () => void; state(): { clean: number; toast: { key: number; text: string; tone: string } | null }; swap(): void; order(card: number): void };
 
 export function mountPhone(canvas: HTMLCanvasElement, scope: ResourceScope, scene: Scene, world: World, kit: Kit, sfx: XrSfx, latest: { current: Props }, track: PoseTrack, events: { decided(result: Result): void }): PhoneUi {
   const camera = new PerspectiveCamera(46, 1, .05, 60); camera.layers.enable(XR_LAYERS.backdrop); camera.layers.enable(XR_LAYERS.outside); scene.add(camera); scope.defer(() => camera.removeFromParent());
@@ -48,11 +48,12 @@ export function mountPhone(canvas: HTMLCanvasElement, scope: ResourceScope, scen
   const cam: SplatCam = { playback: null, slider: null, save: false };
   let lastTime = -1, lastClip = -1, lastWinner = -1, lastTurn = -1, pending = 0;
   const listeners = new Set<() => void>(), held: PhoneInput = { k: 'p', n: 0, f: [0, 1.6], m: 0, w: 0, s: 0, o: 0, c: 0 }, rubbed = new Set<number>(), spot = new Vector3(), dir = new Vector3(), look = new Vector3(), eye = new Vector3();
-  let ui: ReturnType<PhoneUi['state']> = { toast: null }, aim: [number, number] | null = null, finger: { id: number; lift: number } | null = null, volleyAt = -1e9, toasts = 0, rubbing = false, stars = 0, golden = false, cut = true;
+  let ui: ReturnType<PhoneUi['state']> = { toast: null, clean: 0 }, aim: [number, number] | null = null, finger: { id: number; lift: number } | null = null, volleyAt = -1e9, toasts = 0, rubbing: Dab | null = null, stars = 0, golden = false, cut = true;
   let can = { from: null as Place | null, kind: 'pie' as Kind, reach: { stand: 1.6, wide: .7, bob: .1, gentle: false }, special: false, full: false, throwing: false, ready: false, creamed: false, charging: false, volley: false, counter: false, me: -1, ms: 1350 };
   // QA scripts ask where on this screen an aim lands, so they can drag to it as a thumb would.
   if (window.__dds) window.__dds.screenOf = (u, v) => { if (!can.from) return null; const to = aimPoint(can.from, u, v), box = canvas.getBoundingClientRect(); spot.set(to[0], to[1], to[2]).project(camera); return [box.left + (spot.x + 1) / 2 * box.width, box.top + (1 - spot.y) / 2 * box.height]; };
-  const say = (text: string, tone = CREAM) => { ui = { toast: { key: ++toasts, text, tone } }; for (const listener of listeners) listener(); };
+  const publish = (next: typeof ui) => { ui = next; for (const listener of listeners) listener(); };
+  const say = (text: string, tone = CREAM) => publish({ ...ui, toast: { key: ++toasts, text, tone } });
   const send = () => latest.current.setInput(aim ? { ...held, a: aim } : { ...held });
   /** Where a touch points on the upright plane through the wearer's spot that faces this chef: across (the chef's right) and up. */
   const aimAt = (event: PointerEvent, lift: number): [number, number] | null => {
@@ -82,24 +83,32 @@ export function mountPhone(canvas: HTMLCanvasElement, scope: ResourceScope, scen
     send();
   };
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) scope.listen(canvas, type, lift);
-  const cancel = () => { rubbing = false; if (finger) { finger = null; aim = null; send(); } };
+  const cancel = () => { rubbing = null; if (finger) { finger = null; aim = null; send(); } };
   scope.listen(window, 'blur', cancel); scope.listen(window, 'orientationchange', cancel);
   scope.listen(document, 'visibilitychange', () => { if (document.hidden) cancel(); });
   // Rubbing: each stroke clears a hole, and once most of the sheet has been touched the wipe counts.
   const rub = (raw: Event) => {
-    const event = raw as PointerEvent, box = smear.getBoundingClientRect(), x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
-    if (event.type === 'pointerdown') { rubbing = true; smear.setPointerCapture?.(event.pointerId); } else if (event.type !== 'pointermove') rubbing = false;
-    if (!rubbing || x < 0 || x > 1 || y < 0 || y > 1) return;
-    paint.globalCompositeOperation = 'destination-out'; paint.beginPath(); paint.arc(x * smear.width, y * smear.height, smear.width * .13, 0, Math.PI * 2); paint.fill();
-    const before = rubbed.size; for (const [ox, oy] of [[0, 0], [-.07, 0], [.07, 0], [0, -.05], [0, .05]]) rubbed.add(Math.max(0, Math.min(GRID - 1, Math.floor((x + ox) * GRID))) + GRID * Math.max(0, Math.min(GRID - 1, Math.floor((y + oy) * GRID))));
-    if (rubbed.size !== before && rubbed.size % 6 === 0) sfx.play('wipe');
-    if (before < GRID * GRID * .55 && rubbed.size >= GRID * GRID * .55) { held.w++; send(); }
+    const event = raw as PointerEvent, id = event.pointerId;
+    if (event.type === 'pointerdown') {
+      if (event.button !== 0 || rubbing || smear.hidden) return;
+      smear.setPointerCapture?.(id);
+    } else if (rubbing?.id !== id) return;
+    if (event.type === 'pointercancel' || event.type === 'lostpointercapture' || smear.hidden) { rubbing = null; return; }
+    const box = smear.getBoundingClientRect();
+    if (!box.width || !box.height) { rubbing = null; return; }
+    const point = { id, x: (event.clientX - box.left) * smear.width / box.width, y: (event.clientY - box.top) * smear.height / box.height };
+    const clean = wipeStroke(paint, rubbed, rubbing ?? point, point);
+    rubbing = event.type === 'pointerup' ? null : point;
+    if (clean === ui.clean) return;
+    if (Math.floor(clean / 20) > Math.floor(ui.clean / 20)) sfx.play('wipe');
+    if (clean === 100) { held.w++; send(); paint.clearRect(0, 0, smear.width, smear.height); }
+    publish({ toast: null, clean });
   };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) scope.listen(smear, type, rub);
-  const cover = () => {
-    const box = canvas.getBoundingClientRect(); smear.width = Math.max(1, Math.round(box.width / 2)); smear.height = Math.max(1, Math.round(box.height / 2)); rubbed.clear();
-    paint.globalCompositeOperation = 'source-over'; paint.fillStyle = CREAM; paint.fillRect(0, 0, smear.width, smear.height);
-    for (let i = 0; i < 26; i++) { paint.fillStyle = i % 3 ? '#ffffff' : '#f3e2c4'; paint.beginPath(); paint.ellipse((i * 97 % 100) / 100 * smear.width, (i * 61 % 100) / 100 * smear.height, smear.width * (.08 + (i % 5) * .03), smear.width * (.05 + (i % 4) * .025), i, 0, Math.PI * 2); paint.fill(); }
+  const cover = (kitchen: View['base']['kitchen']) => {
+    const box = canvas.getBoundingClientRect();
+    smear.width = Math.max(1, Math.round(box.width * .75)); smear.height = Math.max(1, Math.round(box.height * .75));
+    rubbing = null; rubbed.clear(); publish({ toast: null, clean: 0 }); frost(paint, kitchen);
   };
   events.decided = result => {
     if (result.l) return;
@@ -183,7 +192,7 @@ export function mountPhone(canvas: HTMLCanvasElement, scope: ResourceScope, scen
       if (view.volleyAt) volleyAt = wall;
       can = { from, kind, reach: { stand: view.stand, wide: tune.aimWide / 100, bob: tune.bob / 100, gentle: view.base.gentle }, special: !!(flags & FLAG.special) && !view.volleyAt, full: !!(flags & FLAG.full), throwing, ready: throwing && !creamed && server >= row[TH.readyAt], creamed, charging: throwers.includes(me) && live && view.stage === 'charge', volley: !!view.volleyAt, counter: slot >= 0, me, ms: (view.volleyAt ? 1.15 : AMMO[kind].flight) * 10 * tune.pace * (view.base.gentle ? 1.25 : 1) };
       if ((creamed || !throwing) && (aim || finger)) { aim = null; finger = null; send(); }
-      if (creamed === smear.hidden) { smear.hidden = !creamed; if (creamed) cover(); }
+      if (creamed === smear.hidden) { smear.hidden = !creamed; if (creamed) cover(kitchen); else rubbing = null; }
       // A release can be refused even when the air looked clear. Only sound a throw on confirmation.
       if (pending && view.kt[me * KT.size + KT.n] === held.n) {
         pending = 0;
@@ -195,8 +204,8 @@ export function mountPhone(canvas: HTMLCanvasElement, scope: ResourceScope, scen
       // A special earned and a golden item dealt are worth a fanfare of their own.
       const earned = view.kt[me * KT.size + KT.stars] ?? 0; if (earned >= STARS && stars < STARS && throwing && !view.base.gentle) { sfx.play('special'); say(flags & FLAG.saved ? 'Triple saved for later!' : 'SPECIAL! Three at once', '#ffd24a'); } stars = earned;
       const gold = throwing && !!(flags & FLAG.gold); if (gold && !golden) { sfx.play('gold'); say('GOLDEN! Two extra if it lands', '#ffe27a'); } golden = gold;
-      // Over your own chef's right shoulder at the counter; from behind your own place in the kitchen; otherwise (the wearer's own
-      // phone, a skipped seat) from between the chefs. The camera glides when the shift moves you and cuts when the turn changes.
+      // Over your own chef's right shoulder at the counter; from behind your own place in the kitchen; otherwise (a phone that
+      // is only watching) from between the chefs. The camera glides when the shift moves you and cuts when the turn changes.
       const staff = world.chefs.crowd.indexOf(me), back = camera.aspect < 1 ? 2.25 : 1.7;
       if (from) { const r = Math.hypot(from.at[0], from.at[2]), k = 1 + back / r; eye.set(from.at[0] * k + from.right[0] * .42, 2.2, from.at[2] * k + from.right[2] * .42); look.set(0, 1.2, 0); }
       // Between the chef hats and the lantern tassels (2.83 m). Keep the wearer clear on both staff rows.
@@ -231,8 +240,8 @@ export function mountPhone(canvas: HTMLCanvasElement, scope: ResourceScope, scen
 /** The phone's DOM over its 3D view: what is loaded, the clock, the calls of the turn, and a card whenever nobody is throwing. */
 export function PhoneChrome({ props, ui }: { props: Props; ui: PhoneUi }) {
   const [watching, setWatching] = useState<number | null>(null);
-  const view = props.publicView!, { toast } = useSyncExternalStore(ui.subscribe, ui.state), server = props.serverNowMs(), { roster, wearer, line, next, throwers, kitchen, tune } = view.base, place = KITCHENS[kitchen];
-  const me = roster.findIndex(person => person.id === props.playerId), mine = roster[me], who = roster[wearer], row = view.th[me] ?? [], kt = view.kt.slice(me * KT.size, me * KT.size + KT.size), counter = line.includes(me), throwing = throwers.includes(me), wearing = me === wearer, live = view.phase === 'live';
+  const view = props.publicView!, { toast, clean } = useSyncExternalStore(ui.subscribe, ui.state), server = props.serverNowMs(), { roster, wearer, line, next, throwers, kitchen, turnOf: [turn, turns] } = view.base, place = KITCHENS[kitchen];
+  const me = roster.findIndex(person => person.id === props.playerId), mine = roster[me], who = roster[wearer], row = view.th[me] ?? [], kt = view.kt.slice(me * KT.size, me * KT.size + KT.size), counter = line.includes(me), throwing = throwers.includes(me), live = view.phase === 'live';
   const moment = showMoment(view, server), presenting = moment && moment.part !== 'scores';
   if (ui.cam.playback?.phaseAt === watching && cameraClips(view, ui.cam.playback).length) {
     return <SplatCamPanel view={view} cam={ui.cam} inShow={!!presenting} close={() => { ui.cam.playback = null; ui.cam.save = false; setWatching(null); }}/>;
@@ -258,22 +267,26 @@ export function PhoneChrome({ props, ui }: { props: Props; ui: PhoneUi }) {
       {!props.connected && <StatusNotice tone="error">Reconnecting…</StatusNotice>}
     </div>;
   }
-  const act = (type: Exclude<Action['type'], 'tune'>) => void props.sendAction({ type, turn: view.turn }).catch(() => {}), retune = (key: TuneKey | 'reset', value = 0) => void props.sendAction({ type: 'tune', turn: view.turn, key, value }).catch(() => {}), after = roster[view.nextWearer ?? -1];
+  const act = (type: 'again' | 'skip') => void props.sendAction({ type, turn: view.turn }).catch(() => {}), after = turn < turns ? `Turn ${turn + 1} of ${turns} is next.` : 'That was the last turn.';
   const kind = view.volleyAt ? place.warm : KINDS[row[TH.kind]] ?? place.warm, coming = KINDS[row[TH.next]] ?? place.warm, flags = row[TH.flags] ?? 0, creamed = live && row[TH.creamedAt] > 0 && server - DELAY_MS >= row[TH.creamedAt], plan = planOf(view.base);
   const reload = plan.reload[view.stage === 'warm' ? 0 : 1] * reloadScale(line.length) * (view.base.gentle ? 1.3 : 1) + SWING_MS, wait = Math.max(0, row[TH.readyAt] - server), volley = view.volleyAt ? Math.max(1, Math.ceil((view.volleyAt - server) / 1000)) : 0, shift = view.shiftAt > server ? Math.max(1, Math.ceil((view.shiftAt - server) / 1000)) : 0;
   const stage = live && throwing ? view.stage : null, flying = stage === 'warm' || stage === 'frenzy', cards = unpackCards(kt[KT.cards] ?? 0), ordered = KINDS[(kt[KT.order] ?? 0) - 1], has = kt[KT.with] ?? -1, ordersFrom = roster[row[TH.from] ?? -1];
   const full = !volley && !!(flags & FLAG.full), saved = !volley && !!(flags & FLAG.saved);
-  const skip = view.skipAt > 0 && (wearing || server >= view.skipAt) && <ArcadeButton tone="ghost" onClick={() => act('skip')}>{wearing ? 'Skip my turn' : `Skip ${who?.name ?? 'them'}`}</ArcadeButton>;
+  const skip = view.skipAt > 0 && server >= view.skipAt && <ArcadeButton tone="ghost" onClick={() => act('skip')}>Skip this turn</ArcadeButton>;
   const award = view.base.show?.awards.filter(item => item.who === me) ?? [];
   const scores = moment?.part === 'scores' || view.phase === 'done' ? standings(roster, view.scores) : null;
-  return <div className="dds-phone" data-phase={view.phase} data-stage={view.stage} data-show={moment?.part} data-creamed={creamed} data-seat={wearing ? 'wearer' : counter ? 'counter' : throwing ? 'kitchen' : 'watching'}>
+  return <div className="dds-phone" data-phase={view.phase} data-stage={view.stage} data-show={moment?.part} data-creamed={creamed} data-seat={counter ? 'counter' : throwing ? 'kitchen' : 'watching'}>
     <header className="dds-bar">
       <span><b style={{ background: mine?.color }}/>{mine?.name ?? 'Watching'}</span>
       {(live || view.phase === 'paused') && view.stage !== 'over' && <em data-stage={view.stage}>{STAGE_WORDS[view.stage]}{view.stage !== 'cake' && view.stage !== 'lesson' && <output className="kp-numeral">{Math.ceil(view.left / 1000)}</output>}</em>}
       <strong className="kp-numeral">{view.scores[me] ?? 0}<small> pts</small></strong>
     </header>
-    {!moment && toast && <p key={toast.key} className="dds-toast" style={{ color: toast.tone, borderColor: toast.tone }}>{toast.text}</p>}
-    {flying && counter && creamed && <p className="dds-call" data-tone="coral"><b>SPLAT!</b> {who?.name ?? 'They'} got you back. Rub your screen clean!</p>}
+    {!moment && !creamed && toast && <p key={toast.key} className="dds-toast" style={{ color: toast.tone, borderColor: toast.tone }}>{toast.text}</p>}
+    {creamed && <div className="dds-wipe">
+      <b>{clean === 100 ? 'All clear!' : stage === 'over' ? 'Right back at you!' : 'SPLAT!'}</b>
+      {clean !== 100 && <><span>Swipe the cream away</span>
+        <progress aria-label="Screen wiped" max={100} value={clean}/></>}
+    </div>}
     {flying && counter && !creamed && volley > 0 && <p className="dds-call" data-tone="coral"><b>VOLLEY!</b> Hold your aim… <output className="kp-numeral">{volley}</output></p>}
     {flying && !creamed && !volley && shift > 0 && (counter ? !next.includes(me) : next.includes(me)) && <p className="dds-call" data-tone="sky"><b>SHIFT CHANGE</b> {counter ? 'Back to the kitchen' : 'You take the counter'} in <output className="kp-numeral">{shift}</output></p>}
     {flying && counter && !creamed && <footer className="dds-tray" data-gold={!!(flags & FLAG.gold)} data-special={!!(flags & FLAG.special)}>
@@ -286,26 +299,18 @@ export function PhoneChrome({ props, ui }: { props: Props; ui: PhoneUi }) {
       <p><b>You run the kitchen this shift.</b> {ordered ? has === -2 ? <>Your {AMMO[ordered].label.toLowerCase()} is in the air!</> : has >= 0 ? <><strong style={{ color: roster[has]?.color }}>{roster[has]?.name}</strong> has your {AMMO[ordered].label.toLowerCase()}.</> : <>Your {AMMO[ordered].label.toLowerCase()} is on the pass. Tap to change it.</> : 'Send food out: you score when it lands.'}</p>
       <div className="dds-cards">{cards.map((card, index) => <button key={`${card}${index}`} type="button" onClick={() => ui.order(index)}><Food kind={card}/><b>{AMMO[card].label}</b><span>{AMMO[card].tell}</span></button>)}</div>
     </footer>}
-    {stage === 'lesson' && <section className="dds-card dds-card-low"><p className="kp-eyebrow">First time in the glasses</p><h1>{who?.name} is learning the ropes</h1><p>Hold fire. Throwing starts in a moment.</p></section>}
+    {stage === 'lesson' && <section className="dds-card dds-card-low"><p className="kp-eyebrow">Before the first turn</p><h1>{who?.name} is learning the ropes</h1><p>Hold fire. Throwing starts in a moment.</p></section>}
     {stage === 'charge' && <div className="dds-call dds-pump" data-tone="pink"><b>{place.big.toUpperCase()}</b><span>Tap! Tap! Tap! Everybody charges it.</span><CakeMeter view={view}/><small>{kt[KT.pumps] === 1 ? '1 tap' : `${kt[KT.pumps] ?? 0} taps`} from you</small></div>}
     {stage === 'cake' && <p className="dds-call" data-tone="pink"><b>There it goes!</b> {view.cake[1]} {place.tier} at {who?.name ?? 'them'}</p>}
-    {live && wearing && <section className="dds-card"><p className="kp-eyebrow">Your turn</p><h1>You are in the glasses</h1><p>Put this phone down. {view.base.gentle ? 'Sitting is fine. Lean, swat and wipe.' : 'Lean, duck, swat and wipe.'}</p></section>}
-    {live && !wearing && !throwing && <section className="dds-card dds-card-low"><p className="kp-eyebrow">Watching</p><h1>{who?.name} is dodging</h1></section>}
-    {view.phase === 'handoff' && <section className="dds-card"><p className="kp-eyebrow">Next in the glasses · {place.name}</p><h1>{wearing ? 'You’re up!' : `${who?.name ?? 'Somebody'} is up`}</h1>
-      <p>{wearing ? view.base.gentle ? 'Sit or stand with room for both hands. Put on the glasses.' : 'Put the glasses on and stand where you can swing both arms without touching anything.' : counter ? 'You are at the counter this turn. Your phone throws.' : 'You start in the kitchen. Send food to the counter and share the points when it lands.'}</p>{skip}</section>}
-    {view.phase === 'ready' && <section className={wearing ? 'dds-card' : 'dds-card dds-card-low'}><p className="kp-eyebrow">{wearing ? `Glasses on · ${place.name}` : `${who?.name ?? 'They'} is ready`}{readyCountdown(view, server)}</p>
-      <h1>{view.calib ? view.calib[2] ? view.calib[2] > 0 ? `Swat set to ${(view.calib[2] / 1000).toFixed(2)} m/s` : 'Too few swats: nothing changed' : `Swat the pies: ${view.calib[0]} of ${view.calib[1]}` : wearing ? 'Pinch to start' : counter ? 'Get ready to throw' : 'Get ready to cook'}</h1>
-      <p>{wearing ? 'Or start from here if the pinch is not picked up.' : counter ? 'Drag on the picture to aim and release to throw.' : 'Tap a dish to send it to the counter. You share the points when it lands.'}</p>
-      {wearing && <div className="dds-own">
-        <ArcadeButton tone="lime" onClick={() => act('start')} disabled={!!view.calib && !view.calib[2]}>Start my turn</ArcadeButton>
-        <ArcadeButton tone="ghost" onClick={() => act('calibrate')}>{view.calib && !view.calib[2] ? 'Stop measuring' : 'Measure my swat'}</ArcadeButton>
-        <ArcadeButton tone="ghost" onClick={() => act('gentle')} disabled={view.base.gentleForAll} aria-pressed={view.base.gentle}>{view.base.gentleForAll ? 'Gentle turns for everyone' : view.base.gentle ? 'Gentle turn: on' : 'Gentle or seated turn'}</ArcadeButton>
-        {(view.base.teach || view.turn > 0) && <ArcadeButton tone="ghost" onClick={() => act('taught')} aria-pressed={!view.base.teach}>{view.base.teach ? 'Skip the lesson' : 'Give me the lesson'}</ArcadeButton>}
-        <details className="dds-tunebox"><summary>Tune these glasses</summary><TunePanel values={tune} onChange={retune} onReset={() => retune('reset')}/></details>
-      </div>}
+    {live && !throwing && <section className="dds-card dds-card-low"><p className="kp-eyebrow">Watching</p><h1>{who?.name} is dodging</h1></section>}
+    {view.phase === 'handoff' && <section className="dds-card"><p className="kp-eyebrow">Turn {turn} of {turns} · {place.name}</p><h1>{who?.name ?? 'The wearer'} is getting ready</h1>
+      <p>{counter ? 'You are at the counter this turn. Your phone throws.' : 'You start in the kitchen. Send food to the counter and share the points when it lands.'}</p>{skip}</section>}
+    {view.phase === 'ready' && <section className="dds-card dds-card-low"><p className="kp-eyebrow">{who?.name ?? 'The wearer'} is ready · turn {turn} of {turns}{readyCountdown(view, server)}</p>
+      <h1>{view.calib ? view.calib[2] ? view.calib[2] > 0 ? `Swat set to ${(view.calib[2] / 1000).toFixed(2)} m/s` : 'Too few swats: nothing changed' : `Swat the pies: ${view.calib[0]} of ${view.calib[1]}` : counter ? 'Get ready to throw' : 'Get ready to cook'}</h1>
+      <p>{counter ? 'Drag on the picture to aim and release to throw.' : 'Tap a dish to send it to the counter. You share the points when it lands.'}</p>
       {skip}</section>}
     {view.phase === 'paused' && <section className="dds-card"><p className="kp-eyebrow">Paused</p><h1>Glasses off</h1><p>The clock is stopped until they are back on.</p></section>}
-    {view.phase === 'recap' && <section className="dds-card dds-card-low"><p className="kp-eyebrow">Time!</p><h1>{who?.name} scored {view.turnScores[wearer]}</h1><TallyLine view={view}/><p>{throwing ? `You scored ${view.turnScores[me] ?? 0} this turn. ` : ''}{after ? `${after.name} is next.` : 'That was the last turn.'}</p>{replay}</section>}
+    {view.phase === 'recap' && <section className="dds-card dds-card-low"><p className="kp-eyebrow">Time!</p><h1>{who?.name} scored {view.turnScores[wearer]}</h1><TallyLine view={view}/><p>{throwing ? `You scored ${view.turnScores[me] ?? 0} this turn. ` : ''}{after}</p>{replay}</section>}
     {scores && <section className="dds-card dds-card-final"><p className="kp-eyebrow">Final scores</p>
       <h1>{scores.length > 1 && scores.some(row => row.index === me && row.rank === 1) ? scores[1].rank === 1 ? 'You tie for first!' : 'You win!' : winnerLine(scores)}</h1>
       {award.map(item => <p key={item.id} className="dds-won"><b>{AWARDS[item.id].title}</b> {AWARDS[item.id].line(item.count)}</p>)}

@@ -7,16 +7,21 @@
  *   PLAYWRIGHT_CORE=<dir with playwright-core> nice -n 10 node --import tsx packages/games/wall-gremlins/tools/qa-room.mjs \
  *     --mode solo|room|sweep|max [--phones 5] [--gentle] [--build wall-gremlins] [--port 4413] [--out <dir>]
  *
- * solo   the glasses and computer gremlins: the lesson by doing (timed), a charm pinched in the glasses, a whole turn, the
- *        finale, Play again inside the glasses, the tuning panel and the flinch calibration inside the glasses, a second
- *        evening that runs out of time, the platform's results, Play again from the TV. --gentle sets the gentle rules.
- * room   five people (phone pages at 390 and 320 px, three socket phones with 16-character names). Turn 1: a first-time
- *        gremlin's first trap (timed), then every kind of mischief from a phone and what the wearer does about each.
- *        Turn 2: a phone reloaded, the TV reloaded, the glasses taken off and put back, the glasses' page reloaded, a hand
- *        lost mid-pinch, a socket dropped. Turn 3: refused. Turn 4: a gentle turn for one person, started from their phone,
- *        while somebody joins late and somebody leaves. Turn 5: nobody picks the glasses up and a gremlin moves the room on.
- *        Then the finale, the results, new rules, Play again and a turn of the rematch.
- * sweep  a plain quick evening for --phones N (2 to 63): everybody due a turn takes one, gremlins of every size play.
+ * One wearer: the stage puts a phone in the room, Ready, before the glasses join, and the glasses seat still wears every
+ * turn. No phone is ever driven as a wearer, and every phone page is checked for words or buttons that offer it the glasses.
+ *
+ * solo   the glasses and computer gremlins, one turn a game: the lesson by doing (timed), a charm pinched in the glasses, a
+ *        whole turn, the finale, Play again inside the glasses, the tuning panel and the flinch calibration inside the
+ *        glasses, a second game that runs out of time, the platform's results, Play again from the TV. --gentle sets the
+ *        gentle rules.
+ * room   five phones (pages at 390 and 320 px, three socket phones with 16-character names), three turns. Turn 1: a
+ *        first-time gremlin's first trap (timed), then every kind of mischief from a phone and what the wearer does about
+ *        each. Turn 2: a phone reloaded, the TV reloaded, the glasses taken off and put back, the glasses' page reloaded, a
+ *        hand lost mid-pinch, a socket dropped, somebody joins late and somebody leaves. Turn 3: the glasses are never put
+ *        on; no phone is offered them, and after the wait a phone skips the turn. Then the finale, the results, new rules,
+ *        Play again and a gentle turn of the rematch, chosen in the glasses.
+ * sweep  a plain quick game for --phones N (2 to 63): two turns for the one wearer, gremlins of every size play, results,
+ *        Play again.
  * max    sweep at the advertised 63 phones (two pages, 61 sockets) on a 1080p TV, and a 64th phone is turned away.
  *
  * Screenshots and report.json go to output/xr-prototypes/wall-gremlins/qa-<mode>[-<phones>][-gentle]/. A failed check fails
@@ -32,7 +37,7 @@ import { openStage } from './stage.mjs';
 const { values: args } = parseArgs({ options: { build: { type: 'string', default: 'wall-gremlins' }, port: { type: 'string', default: '4413' }, mode: { type: 'string', default: 'solo' }, phones: { type: 'string' }, out: { type: 'string' }, gentle: { type: 'boolean', default: false } } });
 const MODE = args.mode, COUNT = { solo: 0, room: 5, sweep: Number(args.phones ?? 3), max: 63 }[MODE], BIG = COUNT > 16;
 if (COUNT === undefined || !(COUNT >= 0 && COUNT <= 63) || MODE === 'sweep' && COUNT < 2) throw new Error('--mode solo | room | sweep --phones 2…63 | max');
-const NAMES = ['Sam', 'Bo'].slice(0, COUNT), SOCKETS = COUNT - NAMES.length, SECONDS = { solo: 120, room: 180, sweep: 60, max: 60 }[MODE];
+const NAMES = ['Sam', 'Bo'].slice(0, COUNT), SOCKETS = COUNT - NAMES.length, SECONDS = { solo: 120, room: 180, sweep: 60, max: 60 }[MODE], TURNS = { solo: 1, room: 3, sweep: 2, max: 2 }[MODE];
 const out = resolve(args.out ?? `${process.env.XR_OUT ?? 'output/xr-prototypes/wall-gremlins'}/qa-${MODE}${MODE === 'sweep' ? `-${COUNT}` : ''}${args.gentle ? '-gentle' : ''}`); mkdirSync(out, { recursive: true });
 const report = { mode: MODE, phones: COUNT, pages: NAMES.length, sockets: SOCKETS, gentle: args.gentle, clock: 'stepped by the stage', steps: [], checks: {}, numbers: {}, turns: [], notes: [], errors: {} }, t0 = Date.now(), acts = { sent: 0, accepted: 0, refused: {} };
 const save = () => writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 1));
@@ -48,13 +53,13 @@ const ctx = await openStage({
     check('lobby: the glasses seat is marked and everyone is ready', await tv.getByText('Everyone is ready').count() > 0);
     await tv.screenshot({ path: `${out}/00-tv-lobby.png` }); await headset.screenshot({ path: `${out}/00-glasses-lobby.png` }); if (phones[1]) await phones[1].page.screenshot({ path: `${out}/00-phone-lobby-320.png` });
     await click(tv, 'Settings'); await click(tv, 'Game rules'); await tv.getByLabel('Turn length').selectOption(String(SECONDS));
-    if (MODE === 'max') await tv.getByLabel('Wearers in one evening').selectOption('4');
+    await tv.getByLabel('Turns for the wearer').selectOption(String(TURNS));
     if (MODE === 'max' && !args.gentle) await tv.getByRole('combobox', { name: 'House', exact: true }).selectOption('moonwick');
     if (args.gentle) { await tv.getByRole('switch', { name: /^Jump scares/ }).click(); await tv.getByLabel('How the wearer moves').selectOption('glide'); await tv.getByLabel('Gremlins and traps on the TV').selectOption('off'); }
     // The owner's tuning panel is in the host's rules too: one number is changed here and must reach the glasses.
     if (MODE === 'solo') { await tv.locator('.wg-settings .wg-tune-box summary').click(); await tv.getByRole('button', { name: 'Raise Wisp size' }).click(); await tv.screenshot({ path: `${out}/01-tv-rules-tuning.png` }); } else await tv.screenshot({ path: `${out}/01-tv-rules.png` });
     await click(tv, 'Apply settings'); await tv.locator('.pxr-lobby').waitFor();
-    await headset.getByRole('button', { name: 'Ready', exact: true }).click(); for (const phone of phones) await readyPhone(phone.page);
+    for (const phone of phones) await readyPhone(phone.page); await headset.getByRole('button', { name: 'Ready', exact: true }).click();
     if (SOCKETS) {
       ({ joinBots } = await import(pathToFileURL(resolve('scripts/qa/room-bots.ts')).href)); const { gremlins } = await import('./room-bots.ts');
       hook = gremlins({ busy: () => crowdBusy, sent: (_, action, result) => { acts.sent++; if (result.accepted) acts.accepted++; else { const key = `${action.k}${action.kind ? ` ${action.kind}` : ''}: ${result.reason}`; acts.refused[key] = (acts.refused[key] ?? 0) + 1; } } });
@@ -86,17 +91,19 @@ try {
   const steps = { pause: () => pause(), steps: 3, settle: 1 }, peek = (fn, value) => tv.evaluate(fn, value);
   const seatOf = (game, name) => game.people.find(person => person.name === name), gremlinOf = (game, name) => { const seat = seatOf(game, name); return seat ? game.gremlins[seat.pack] : undefined; };
   const kinds = game => game.events.map(event => event.kind === 'placed' ? `placed ${event.play}` : event.kind === 'bonk' ? `bonk ${event.hit}` : event.kind);
-  /** Nothing spills off a page and nothing is cut short without an ellipsis. */
+  /** Nothing spills off a page and nothing is cut short without an ellipsis. (A 44px ring moved by a fraction of a pixel can measure 43.99998.) */
   const layout = async (page, name, whole = false) => {
     const blocked = await page.evaluate(() => [...document.querySelectorAll('.wg-rings button')].filter(button => {
       const box = button.getBoundingClientRect(), hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      return box.width < 44 || box.height < 44 || button.disabled !== (button.dataset.shut === 'true') || (button.disabled ? !!hit?.closest('.wg-rings button') : hit?.closest('button') !== button);
-    }).map(button => button.dataset.node));
+      return box.width < 43.9 || box.height < 43.9 || button.disabled !== (button.dataset.shut === 'true') || (button.disabled ? !!hit?.closest('.wg-rings button') : hit?.closest('button') !== button);
+    }).map(button => { const box = button.getBoundingClientRect(), hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return `${button.dataset.node} ${button.disabled ? 'shut' : 'open'} at ${Math.round(box.x + box.width / 2)},${Math.round(box.y + box.height / 2)} ${Math.round(box.width)}x${Math.round(box.height)} under ${hit?.dataset?.node ?? (hit?.className || hit?.tagName)}`; }));
     if (blocked.length) check(`rings: ${name}`, false, blocked);
     const box = await page.evaluate(() => ({ screen: [innerWidth, innerHeight], wide: document.documentElement.scrollWidth, tall: document.documentElement.scrollHeight, clipped: [...document.querySelectorAll('.wg-tv *, .wg-phone *, .wg-results *')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflow === 'hidden' && getComputedStyle(node).textOverflow !== 'ellipsis' && !node.closest('svg') && !node.classList.contains('wg-vent')).map(node => `${node.className || node.tagName}`.slice(0, 40)).slice(0, 6) })); return check(`layout: ${name}`, box.wide <= box.screen[0] + 1 && !box.clipped.length && (!whole || box.tall <= box.screen[1] + 1), box);
   };
   /** The same page held sideways for a moment: a small phone in landscape. `whole` also wants it on one screen with no scrolling. */
   const sideways = async (phone, name, whole = false) => { const size = phone.page.viewportSize(); await phone.page.setViewportSize({ width: 568, height: 320 }); await ctx.skip(.8, { every: 1 }); await snap(phone.page, `${name}-sideways`); await layout(phone.page, `${name}, on a 568 × 320 phone held sideways`, whole); await phone.page.setViewportSize(size); await ctx.skip(.5, { every: 1 }); };
+  /** What this script guards against: a phone told it is up, or given a control over the glasses. Null when it is offered nothing. */
+  const offered = page => page.evaluate(() => (document.body.innerText.match(/start my turn|skip my turn|pass the glasses|you.re up|you.re next|your turn|put the glasses on|take the glasses/i) ?? [null])[0]);
   /** One thing tried; a failure is a failed check, not the end of the run. */
   const attempt = async (name, fn) => { try { await fn(); } catch (error) { check(name, false, String(error?.message ?? error).slice(0, 300)); } };
 
@@ -128,11 +135,10 @@ try {
     game = await until('lesson step 3', value => value.lesson?.step === 3, 6); const seconds = Math.round((now() - began) / 100) / 10; report.numbers.lessonSeconds = seconds; await settle(); await snap(headset, `${tag}-glasses-charms`); await snap(tv, `${tag}-tv-charms`);
     check('lesson: blink, glove and lantern are learned by doing in under half a minute', seconds < 30, { seconds });
   }
-  /** Get from `ready` to `live`: through the lesson or past it, then a charm in the glasses or Start on the wearer's own phone. */
-  async function begin({ tag, learn = 'skip', from = 'glasses', charm = 'galoshes', gentle = false } = {}) {
-    let game = await until('the glasses to be on', value => value.turn.phase === 'ready', 90); const wearer = phones.find(phone => phone.name === game.turn.wearerName), bot = bots.find(item => item.playerId === game.turn.wearer);
-    if (gentle) { if (wearer) { await settle(); await ctx.tap(wearer.page, { selector: '[data-testid=wg-wearer-phone] [role=switch]' }); } else if (bot) await bot.act({ k: 'gentle', turn: game.turn.id, on: true }); else await press('gentle', value => value.turn.gentle); game = await until('a gentle turn', value => value.turn.gentle, 6); }
-    if (from === 'phone') { if (wearer) { await settle(); await ctx.tap(wearer.page, 'Start my turn'); } else await bot.act({ k: 'start', turn: game.turn.id }); return until('the turn to go live', value => value.turn.phase === 'live', 10); }
+  /** Get from `ready` to `live`: through the lesson or past it, then a charm pinched in the glasses. Nothing here is done from a phone. */
+  async function begin({ tag, learn = 'skip', charm = 'galoshes', gentle = false } = {}) {
+    let game = await until('the glasses to be on', value => value.turn.phase === 'ready', 90);
+    if (gentle) { await press('gentle', value => value.turn.gentle, 'Gentle turn'); game = await until('a gentle turn', value => value.turn.gentle, 6); }
     if (game.lesson && game.lesson.step < 3) {
       if (learn === 'do') await lesson(tag);
       else await press('skip', value => value.lesson?.step === 3 && !value.traps.length, 'Skip lesson');
@@ -158,7 +164,7 @@ try {
   /** From the end of a turn to its recap; the turn is written to the report. */
   async function recap(tag, note = {}) {
     const game = await until('the recap', value => value.turn.phase === 'recap' && value.recap || value.turn.phase === 'finale', 320, 200); await ctx.skip(1.6, { every: 1 });
-    if (game.recap) { report.turns.push({ tag, wearer: game.recap.wearerName, escaped: game.recap.escaped, seconds: Math.round(game.recap.ms / 1000), cogs: game.recap.cogs, score: game.recap.score, best: game.recap.best, top: game.recap.top, ...note }); await snap(tv, `${tag}-tv-recap`); await snap(headset, `${tag}-glasses-recap`); }
+    if (game.recap) { report.turns.push({ tag, wearer: game.turn.wearerName, escaped: game.recap.escaped, seconds: Math.round(game.recap.ms / 1000), cogs: game.recap.cogs, score: game.recap.score, best: game.recap.best, top: game.recap.top, ...note }); await snap(tv, `${tag}-tv-recap`); await snap(headset, `${tag}-glasses-recap`); }
     return game;
   }
 
@@ -275,7 +281,7 @@ try {
   const toResults = async () => { for (let i = 0; i < 500 && !await has(tv, '.kp-round-results'); i++) await ctx.skip(.2, { ms: 200, every: 6 }); await ctx.skip(1, { every: 1 }); return has(tv, '.kp-round-results'); };
   /** Back in the lobby under the frozen clock: everybody readies and the host starts. */
   const restart = async () => {
-    for (const page of [headset, ...phones.map(phone => phone.page)]) { for (let i = 0; i < 20; i++) { const ready = await ctx.rect(page, 'Ready') ?? await ctx.rect(page, 'I’m on a phone · Ready'); if (ready) { await page.mouse.click(ready.x, ready.y); break; } await ctx.skip(.2, { every: 1 }); } await ctx.skip(.2, { every: 1 }); }
+    for (const page of [...phones.map(phone => phone.page), headset]) { for (let i = 0; i < 20; i++) { const ready = await ctx.rect(page, 'Ready') ?? await ctx.rect(page, 'I’m on a phone · Ready'); if (ready) { await page.mouse.click(ready.x, ready.y); break; } await ctx.skip(.2, { every: 1 }); } await ctx.skip(.2, { every: 1 }); }
     for (let i = 0; i < 100 && !await ctx.rect(tv, 'Start game'); i++) await ctx.skip(.2, { every: 1 }); await ctx.skip(.5, { every: 1 }); await ctx.tap(tv, 'Start game');
   };
 
@@ -327,16 +333,17 @@ try {
     await ctx.tap(tv, 'Play again'); await ctx.skip(1.5, { every: 1 }); check('play again: back in the lobby with the glasses still seated', await has(tv, '.pxr-lobby')); await snap(tv, 'again-tv-lobby'); await restart();
     game = await until('the third evening', value => value.turn.phase === 'ready' && value.standings.every(row => !row.total), 90).catch(() => null); check('play again: another evening starts from the lobby', !!game, game && { turn: game.turn.id, tuning: game.tuning.tilt });
   } else if (MODE === 'room') {
-    const pageGremlin = game => phones.find(phone => phone.name !== game.turn.wearerName), wearers = [];
+    // Both phone pages are gremlins all game; the mischief is driven from the first.
+    const gremlin = phones[0];
     // Turn 1: the lesson in the glasses, then half of the mischief from a phone.
-    let game = await until('turn 1', value => value.turn.phase === 'ready', 60); wearers.push(game.turn.wearerName); step('turn 1: the glasses go to', game.turn.wearerName); await settle(); await snap(tv, 't1-tv-ready'); await layout(tv, 'TV, before a turn (720p)');
-    const up = phones.find(phone => phone.name === game.turn.wearerName); if (up) { await snap(up.page, 't1-phone-you-are-up'); await layout(up.page, 'the wearer’s own phone'); }
-    let gremlin = pageGremlin(game); await snap(gremlin.page, 't1-phone-gremlin-waiting'); await layout(gremlin.page, 'a gremlin’s phone, waiting');
-    check('room: five people make four gremlins, one each', game.gremlins.length === 4 && game.gremlins.every(item => item.size === 1 && !item.bot), game.gremlins.map(item => `${item.name}×${item.size}`));
+    let game = await until('turn 1', value => value.turn.phase === 'ready', 60); step('turn 1'); await settle(); await snap(tv, 't1-tv-ready'); await layout(tv, 'TV, before a turn (720p)');
+    check('one wearer: a phone was Ready before the glasses joined, and the glasses seat is the wearer', game.turn.wearer === game.headsetId && game.turn.wearerName === 'Glasses' && game.turn.count === TURNS && !game.people.some(person => person.id === game.headsetId), { wearer: game.turn.wearerName, turns: game.turn.count });
+    for (const phone of phones) { await snap(phone.page, `t1-phone-${phone.name.toLowerCase()}-waiting`); await layout(phone.page, `${phone.name}’s phone, waiting`); check(`one wearer: ${phone.name}’s phone is offered nothing to do with the glasses`, !await offered(phone.page), await offered(phone.page)); }
+    check('room: five phones make five gremlins, one each', game.gremlins.length === COUNT && game.gremlins.every(item => item.size === 1 && !item.bot), game.gremlins.map(item => `${item.name}×${item.size}`));
     crowdBusy = false; await begin({ tag: 't1', learn: 'do', charm: 'wick' }); await tour(gremlin, 1, 't1'); crowdBusy = true;
     await wander({ bonk: true, shots: { tag: 't1' } }); await recap('t1');
     // Turn 2: the other half, then everything that goes wrong at a party.
-    game = await until('turn 2', value => value.turn.id !== game.turn.id && value.turn.phase === 'ready', 90); wearers.push(game.turn.wearerName); step('turn 2: the glasses go to', game.turn.wearerName); gremlin = pageGremlin(game);
+    game = await until('turn 2', value => value.turn.id !== game.turn.id && value.turn.phase === 'ready', 90); step('turn 2'); check('one wearer: the same player is up for turn 2', game.turn.wearer === game.headsetId && game.turn.index === 1, game.turn);
     crowdBusy = false; await begin({ tag: 't2', charm: 'glove' }); await tour(gremlin, 2, 't2');
     await attempt('a reloaded phone comes back to its own gremlin', async () => {
       const before = gremlinOf(await view(), gremlin.name); await ctx.reload(gremlin.page, '.wg-board'); await ctx.skip(1.5, { every: 1 }); const after = gremlinOf(await view(), gremlin.name); await snap(gremlin.page, 't2-phone-reloaded');
@@ -363,38 +370,23 @@ try {
       const after = await view(), sounds = (await heard(headset)).filter(name => name === 'hop').length - hops; check('a hand lost mid-pinch: one pinch is one hop, and a bounce inside the pinch wait is ignored', after.wearer.node === next && sounds === 1, { from, to: after.wearer.node, wanted: next, hops: sounds });
     });
     await attempt('a dropped socket rejoins its seat and plays on', async () => {
-      const bot = bots.find(item => item.connected && item.playerId !== game.turn.wearer), seenBefore = bot.snapshots; bot.drop(); await ctx.skip(4, { every }); for (let i = 0; i < 100 && !(bot.connected && bot.snapshots > seenBefore); i++) await ctx.skip(.3, { every });
+      const bot = bots.find(item => item.connected), seenBefore = bot.snapshots; bot.drop(); await ctx.skip(4, { every }); for (let i = 0; i < 100 && !(bot.connected && bot.snapshots > seenBefore); i++) await ctx.skip(.3, { every });
       const result = await bot.act({ k: 'play', turn: (await view()).turn.id, kind: 'rattle' }); check('a dropped socket rejoins its seat and plays on', bot.connected && (result.accepted || /wait|rattl|still|soon/i.test(result.reason ?? '')), result);
     });
-    crowdBusy = true; await wander({ shots: { tag: 't2' } }); await recap('t2');
-    // Turn 3: the person who is up says no.
-    game = await until('turn 3', value => value.turn.id !== game.turn.id && ['handoff', 'ready'].includes(value.turn.phase), 90); const refuser = game.turn.wearerName; step('turn 3: refused by', refuser);
-    { const page = phones.find(phone => phone.name === refuser)?.page, bot = bots.find(item => item.playerId === game.turn.wearer); if (page) { await settle(); await snap(page, 't3-phone-you-are-up'); await ctx.tap(page, 'Pass'); } else await bot.act({ k: 'pass', turn: game.turn.id }); }
-    game = await until('turn 4', value => value.turn.id !== game.turn.id && value.turn.phase === 'ready', 90); wearers.push(game.turn.wearerName);
-    check('a turn refused: the glasses go straight to the next person', game.turn.wearerName !== refuser, { refused: refuser, next: game.turn.wearerName });
-    // Turn 4: gentle for this person only, started from their phone; somebody arrives and somebody leaves.
-    gremlin = pageGremlin(game); const scaresOn = game.settings.scares; game = await begin({ tag: 't4', from: 'phone', gentle: true }); await settle(); await snap(gremlin.page, 't4-phone-gentle-board'); await snap(tv, 't4-tv-gentle');
-    check('gentle for one turn: the room’s rules still allow scares, this turn has none, and no boo trap is on the tray', scaresOn && game.turn.gentle && !await has(gremlin.page, '.wg-token[data-kind=boo]') && await has(gremlin.page, '.wg-token[data-kind=goo]'), { gentle: game.turn.gentle });
     await attempt('somebody who joins late watches this evening and is told so', async () => {
       const late = await joinBots({ port: args.port, code: ctx.code, players: 1, offset: 20, host: '127.0.0.1', log: line => report.notes.push(line) }); await ctx.skip(2, { every }); const result = await late.bots[0].act({ k: 'wind', turn: (await view()).turn.id }); runs.push(late);
       check('somebody who joins late watches this evening and is told so', !result.accepted && /joined after|Spectators cannot/.test(result.reason ?? '') && (await view()).people.length === COUNT, result);
     });
-    const leaver = bots.find(item => item.connected && item.playerId !== game.turn.wearer && wearers.includes(item.name)) ?? bots.find(item => item.connected && item.playerId !== game.turn.wearer); runs.find(item => item.bots.includes(leaver)).close(); step('somebody leaves for good', leaver.name);
-    const calm = await wander({ jump: false }); game = await recap('t4', { gentle: true });
-    check('gentle for one turn: nothing jumped out and no flinch was scored', !['sprung', 'flinch', 'placed boo'].some(kind => calm.has(kind)), [...calm]);
-    // Turn 5: the glasses lie on the sofa. After the wait any gremlin can move the room on.
-    await ctx.hidden(headset, true); const before = game.turn.id; game = await until('turn 5 or the finale', value => value.turn.id !== before && value.turn.phase === 'handoff' || value.turn.phase === 'finale', 90);
-    if (game.turn.phase === 'handoff') {
-      const idle = game.turn.wearerName, mover = phones.find(phone => phone.name !== idle); step('turn 5: nobody picks the glasses up; up is', idle); await settle(); await snap(tv, 't5-tv-handoff'); await snap(mover.page, 't5-phone-waiting');
-      check('an idle wearer: nobody else can move on at once', !await ctx.rect(mover.page, 'Move on without'));
-      if (idle === leaver.name) { const began = now(), turn = game.turn.id; game = await until('the room to move on', value => value.turn.id !== turn || value.turn.phase === 'finale', 30).catch(() => null); check('a leaver’s turn: the room moves on by itself', !!game, { seconds: Math.round((now() - began) / 1000) }); }
-      else {
-        await ctx.skip(76, { ms: 200, every: 8 }); await settle(); const button = await ctx.rect(mover.page, 'Move on without'), turn = game.turn.id; await snap(mover.page, 't5-phone-move-on'); if (button) await mover.page.mouse.click(button.x, button.y);
-        game = await until('the room to move on', value => value.turn.id !== turn || value.turn.phase === 'finale', 30).catch(() => null); check('an idle wearer: after the wait a gremlin moves the room on with a button that is on the screen', !!button && button.y < 844 && !!game, { button });
-      }
-    } else report.notes.push('The evening ended before a fifth person was up: the leaver was the last in line.');
+    const leaver = bots.find(item => item.connected); runs.find(item => item.bots.includes(leaver)).close(); step('somebody leaves for good', leaver.name);
+    crowdBusy = true; await wander({ shots: { tag: 't2' } }); game = await recap('t2');
+    // Turn 3: the glasses are never put on. Nobody on a phone is offered them; after the wait any phone can skip the turn.
+    await ctx.hidden(headset, true); const before = game.turn.id; game = await until('turn 3', value => value.turn.id !== before && value.turn.phase === 'handoff', 90);
+    step('turn 3: nobody puts the glasses on'); await settle(); await snap(tv, 't3-tv-handoff'); await snap(gremlin.page, 't3-phone-waiting');
+    check('an idle wearer: the turn is still theirs, and no phone can skip it at once', game.turn.wearer === game.headsetId && !await ctx.rect(gremlin.page, 'Skip this turn') && !await offered(gremlin.page), await offered(gremlin.page));
+    await ctx.skip(76, { ms: 200, every: 8 }); await settle(); const button = await ctx.rect(gremlin.page, 'Skip this turn'); await snap(gremlin.page, 't3-phone-skip'); if (button) await gremlin.page.mouse.click(button.x, button.y);
+    game = await until('the scores', value => value.turn.phase === 'finale', 30).catch(() => null); check('an idle wearer: after the wait a phone skips the turn with a button that is on the screen, and the last turn skipped leads to the scores', !!button && button.y < 844 && !!game, { button });
     await ctx.hidden(headset, false); game = await until('the finale', value => value.turn.phase === 'finale', 120, 200); await settle(); await snap(tv, 'finale-tv'); await snap(headset, 'finale-glasses'); for (const phone of phones) await snap(phone.page, `finale-phone-${phone.name.toLowerCase()}`);
-    check('finale: everyone is in the standings, the leaver too, and there are honours', game.standings.length === COUNT && game.standings.some(row => row.name === leaver.name) && game.awards.length > 0, { rows: game.standings.map(row => `${row.name} ${row.total}`), awards: game.awards.map(award => award.title) });
+    check('finale: everyone is in the standings, the wearer and the leaver too, and there are honours', game.standings.length === COUNT + 1 && game.standings.some(row => row.wore && row.id === game.headsetId) && game.standings.some(row => row.name === leaver.name) && game.awards.length > 0, { rows: game.standings.map(row => `${row.name} ${row.total}`), awards: game.awards.map(award => award.title) });
     check('finale: it fits the TV', await finaleFits()); await layout(tv, 'TV, finale (720p)'); for (const phone of phones) await layout(phone.page, `${phone.name}'s phone, finale`);
     check('results: the platform shows them on the TV and the phones', await toResults() && await has(phones[0].page, '.kp-round-results'), await text(tv, '.kp-round-results h1')); await snap(tv, 'results-tv'); await snap(phones[1].page, 'results-phone-320');
     const again = await ctx.rect(tv, 'Play again'), lowest = await tv.evaluate(() => Math.max(0, ...[...document.querySelectorAll('.kp-round-results .wg-standings li')].map(row => row.getBoundingClientRect().bottom)));
@@ -409,19 +401,30 @@ try {
     if (gone) { await ctx.skip(.3, { every: 1 }); await ctx.tap(tv, gone); await ctx.skip(1, { every: 1 }); } check('play again: the host removes the seat of the person who left', !!gone, gone); await restart();
     game = await until('the rematch', value => value.turn.phase === 'ready' && value.standings.every(row => !row.total), 120).catch(() => null);
     check('play again: the rematch starts with the new rules, the late joiner in and the leaver out', !!game && game.turn.totalMs <= 90000 && (await readHouse(tv)).id === 'playhouse' && game.people.length === COUNT, game && { ms: game.turn.totalMs, house: (await readHouse(tv)).id, people: game.people.length });
-    if (game) { await begin({ tag: 'r1', charm: 'galoshes' }); for (let i = 0; i < 4; i++) await hop(); await settle(); await snap(tv, 'again-tv-live'); await snap(phones.find(phone => phone.name !== game.turn.wearerName).page, 'again-phone-live'); }
+    // The rematch's first turn is a gentle one, chosen in the glasses: the room's rules still allow scares, this turn has none.
+    if (game) {
+      check('play again: the glasses seat still wears', game.turn.wearer === game.headsetId && game.turn.wearerName === 'Glasses', game.turn);
+      const scaresOn = game.settings.scares; game = await begin({ tag: 'r1', charm: 'galoshes', gentle: true }); await settle(); await snap(tv, 'again-tv-gentle'); await snap(gremlin.page, 'again-phone-gentle-board');
+      check('gentle for one turn: the room’s rules still allow scares, this turn has none, and no boo trap is on the tray', scaresOn && game.turn.gentle && !await has(gremlin.page, '.wg-token[data-kind=boo]') && await has(gremlin.page, '.wg-token[data-kind=goo]'), { gentle: game.turn.gentle });
+      const calm = await wander({ jump: false }); await recap('r1', { gentle: true });
+      check('gentle for one turn: nothing jumped out and no flinch was scored', !['sprung', 'flinch', 'placed boo'].some(kind => calm.has(kind)), [...calm]);
+    }
   } else {
-    // A plain quick evening at any size.
-    let game = await until('the first turn', value => ['handoff', 'ready'].includes(value.turn.phase), 60); const sizes = game.gremlins.map(item => item.size), wearers = [], turns = game.turn.count;
+    // A plain quick game at any size. Once the round is running (a hidden page never finishes loading), the glasses are held
+    // off for a moment at each handoff so the cards can be looked at.
+    await until('the first turn', value => ['handoff', 'ready'].includes(value.turn.phase), 60); await ctx.hidden(headset, true); await ctx.skip(3, { every: 1 }); let game = await until('the first handoff', value => value.turn.phase === 'handoff', 10); const sizes = game.gremlins.map(item => item.size), wearers = [], turns = game.turn.count;
     report.numbers.room = { phones: COUNT, turns, gremlins: game.gremlins.length, sizes, computer: game.gremlins.filter(item => item.bot).length };
-    check(`${COUNT} phones: everybody who is not wearing is in a gremlin, at most eight gremlins`, game.gremlins.length <= 8 && game.people.filter(person => person.pack >= 0).length === COUNT - 1 && sizes.reduce((sum, size) => sum + size, 0) === Math.max(COUNT - 1, game.gremlins.filter(item => item.bot).length + COUNT - 1) , report.numbers.room);
-    await settle(); await snap(tv, 'tv-first-handoff'); await layout(tv, `TV, before a turn (${BIG ? '1080p' : '720p'})`);
+    check(`${COUNT} phones: everybody on a phone is in a gremlin, at most eight gremlins`, game.gremlins.length <= 8 && game.people.length === COUNT && game.people.every(person => person.pack >= 0) && sizes.reduce((sum, size) => sum + size, 0) === COUNT + game.gremlins.filter(item => item.bot).length, report.numbers.room);
+    check('one wearer: a phone was Ready before the glasses joined, and the glasses seat is the wearer', game.turn.wearer === game.headsetId && game.turn.wearerName === 'Glasses' && turns === TURNS && !game.people.some(person => person.id === game.headsetId), { wearer: game.turn.wearerName, turns, phase: game.turn.phase });
+    await settle(); await snap(tv, 'tv-first-handoff'); await layout(tv, `TV, before a turn (${BIG ? '1080p' : '720p'})`); check('first handoff: the TV calls the glasses seat and nobody else', /Glasses on, Glasses!/.test(await text(tv, '.wg-tv-card h1') ?? ''), await text(tv, '.wg-tv-card'));
+    for (const phone of phones) { await snap(phone.page, `first-handoff-phone-${phone.name.toLowerCase()}`); check(`first handoff: ${phone.name}’s phone is a gremlin’s and is offered nothing to do with the glasses`, !await offered(phone.page) && /Glasses is getting ready/.test(await text(phone.page, '.wg-phone-card h1') ?? ''), await offered(phone.page) ?? await text(phone.page, '.wg-phone-card h1')); }
+    await ctx.hidden(headset, false); await ctx.skip(.4, { every: 1 }); await snap(headset, 'first-handoff-glasses');
     for (let number = 1; number <= turns; number++) {
-      game = await until(`turn ${number}`, value => value.turn.index === number - 1 && value.turn.phase === 'ready', 120); wearers.push(game.turn.wearerName); step(`turn ${number} of ${turns}: the glasses go to`, game.turn.wearerName);
-      const wearer = phones.find(phone => phone.name === game.turn.wearerName), watchers = phones.filter(phone => phone !== wearer), tag = `t${number}`;
+      game = await until(`turn ${number}`, value => value.turn.index === number - 1 && value.turn.phase === 'ready', 120); wearers.push(game.turn.wearer); step(`turn ${number} of ${turns}`);
+      const watchers = phones, tag = `t${number}`;
       if (number === 1) { await settle(); await snap(tv, 't1-tv-ready'); for (const phone of phones) { await snap(phone.page, `t1-phone-${phone.name.toLowerCase()}-ready`); await layout(phone.page, `${phone.name}'s phone before the turn (${COUNT} phones)`); } }
       if (MODE === 'max') crowdBusy = false;
-      game = await begin({ tag, learn: number === 1 ? 'do' : 'skip', from: number % 3 === 0 ? 'phone' : 'glasses', charm: ['galoshes', 'wick', 'glove'][number % 3] });
+      game = await begin({ tag, learn: number === 1 ? 'do' : 'skip', charm: ['galoshes', 'wick', 'glove'][number % 3] });
       if (MODE === 'max' && !args.gentle && number === 1) {
         const house = await readHouse(tv);
         check('Moonwick Conservatory opens with the full roster', house.id === 'moonwick' && house.rooms.length === 9 && house.vents.length === 17);
@@ -472,25 +475,36 @@ try {
         const card = await phone.page.evaluate(() => ({
           table: !!document.querySelector('.wg-phone .wg-standings'), pass: document.querySelector('.wg-phone-card p b')?.textContent,
         }));
-        check(`${tag}: ${phone.name} sees running totals between turns, then waits for the TV`,
-          !!card.pass && card.table === !!game.recap.next && (card.pass === 'Final scores next.') === !card.table, card);
-        if (!game.recap.next) await snap(phone.page, `${tag}-recap-phone-${phone.name.toLowerCase()}`);
+        check(`${tag}: ${phone.name} is told the same player goes again, with running totals; after the last turn, to wait for the scores`,
+          card.table === number < turns && card.pass === (number < turns ? `Glasses goes again: turn ${number + 1} of ${turns}.` : 'Final scores next.') && !await offered(phone.page), card);
+        await snap(phone.page, `${tag}-recap-phone-${phone.name.toLowerCase()}`); if (number === 1) await layout(phone.page, `${phone.name}'s phone, recap (${COUNT} phones)`);
       }
       if (number === 1) await layout(tv, `TV, recap (${COUNT} phones)`);
+      if (number < turns) {
+        // Between two turns: nothing is handed over. The glasses stay off a moment so the card can be read.
+        await ctx.hidden(headset, true); game = await until('the next handoff', value => value.turn.index === number && value.turn.phase === 'handoff', 30); await settle(); await snap(tv, `${tag}-between-tv`);
+        check(`after turn ${number}: the TV says the same player goes again`, game.turn.wearer === game.headsetId && /Glasses goes again/.test(await text(tv, '.wg-tv-card h1') ?? ''), await text(tv, '.wg-tv-card'));
+        for (const phone of phones) { await snap(phone.page, `${tag}-between-phone-${phone.name.toLowerCase()}`); check(`after turn ${number}: ${phone.name}’s phone is offered nothing to do with the glasses`, !await offered(phone.page), await offered(phone.page) ?? await text(phone.page, '.wg-phone-card h1')); }
+        await ctx.hidden(headset, false); await ctx.skip(.4, { every: 1 }); await snap(headset, `${tag}-between-glasses`);
+      }
     }
-    check('rotation: a different person wore the glasses each turn', new Set(wearers).size === turns, wearers);
+    check('one wearer: the glasses seat wore every turn, and the game ended after the turns the host chose', wearers.length === TURNS && wearers.every(id => id === game.headsetId) && report.turns.length === TURNS, { turns: report.turns.length });
     game = await until('the finale', value => value.turn.phase === 'finale', 60, 200); await settle(); await snap(tv, 'finale-tv'); await snap(headset, 'finale-glasses'); for (const phone of phones) { await snap(phone.page, `finale-phone-${phone.name.toLowerCase()}`); await layout(phone.page, `${phone.name}'s phone, finale (${COUNT} phones)`); } await sideways(phones[0], 'finale-phone');
     const rows = await tv.evaluate(() => document.querySelectorAll('.wg-tv-finale .wg-standings li').length), more = await text(tv, '.wg-tv-finale .wg-more');
     for (const phone of phones) check(`${phone.name} sees the standings at the final reveal`, await phone.page.locator('.wg-phone .wg-standings li').count() > 0);
-    check('finale: everyone is in the standings and the TV shows the top of the table on one screen', game.standings.length === COUNT && rows > 0 && rows <= 9 && (COUNT <= 8 ? rows === COUNT : !!more) && await finaleFits(), { standings: game.standings.length, rows, more }); await layout(tv, `TV, finale (${COUNT} phones)`);
+    check('finale: everyone is in the standings, the wearer too, and the TV shows the top of the table on one screen', game.standings.length === COUNT + 1 && game.standings.some(row => row.wore && row.id === game.headsetId) && rows > 0 && rows <= 9 && (COUNT < 8 ? rows === COUNT + 1 : !!more) && await finaleFits(), { standings: game.standings.length, rows, more }); await layout(tv, `TV, finale (${COUNT} phones)`);
     if (SOCKETS) { report.numbers.socketPhones = { ...acts, share: acts.sent ? Math.round(acts.accepted / acts.sent * 100) / 100 : null }; check('socket phones: every one of them played, and most of what they tried was allowed', acts.accepted > SOCKETS && acts.accepted / acts.sent > .5, report.numbers.socketPhones); check('socket phones: every one stayed connected', bots.every(bot => bot.connected), bots.filter(bot => !bot.connected).map(bot => bot.name)); }
-    check('results: the platform shows them on the TV and a phone', await toResults() && await has(phones[0].page, '.kp-round-results'), await text(tv, '.kp-round-results h1')); await snap(tv, 'results-tv'); await snap(phones[1].page, 'results-phone-320'); await layout(tv, `TV, results (${COUNT} phones)`); await layout(phones[1].page, `results on a 320 px phone (${COUNT} phones)`);
+    check('results: the platform shows them on the TV and a phone', await toResults() && await has(phones[0].page, '.kp-round-results'), await text(tv, '.kp-round-results h1')); await snap(tv, 'results-tv'); await snap(phones[0].page, 'results-phone'); await snap(phones[1].page, 'results-phone-320'); if (COUNT < 8) check('results: the wearer has a row among the players', (await text(tv, '.kp-round-results') ?? '').includes('Glasses'), (await text(tv, '.kp-round-results') ?? '').slice(0, 200)); await layout(tv, `TV, results (${COUNT} phones)`); await layout(phones[1].page, `results on a 320 px phone (${COUNT} phones)`);
     had = false; await ctx.tap(tv, 'Play again'); await ctx.skip(1.5, { every: 1 }); check('play again: back in the lobby with the seats kept', await has(tv, '.pxr-lobby')); await snap(tv, 'again-tv-lobby'); await restart();
-    game = await until('the second evening', value => value.turn.phase === 'ready' && value.standings.every(row => !row.total), 180).catch(() => null);
-    check('play again: a second evening starts, and people who have not worn the glasses go first', !!game && (COUNT <= turns || !wearers.includes(game.turn.wearerName)), game && { wearer: game.turn.wearerName, before: wearers });
-    if (game) { await begin({ tag: 'again', charm: 'wick' }); for (let i = 0; i < 3; i++) await hop(); await settle(); await snap(tv, 'again-tv-live'); }
+    game = await until('the second game', value => value.turn.phase === 'ready' && value.standings.every(row => !row.total), 180).catch(() => null);
+    check('play again: a second game starts and the glasses seat still wears', !!game && game.turn.wearer === game.headsetId && game.turn.wearerName === 'Glasses' && game.turn.index === 0, game && game.turn);
+    if (game) { await settle(); await snap(tv, 'again-tv-ready'); await snap(phones[0].page, 'again-phone-ready'); check('play again: no phone is offered the glasses', !await offered(phones[0].page) && !await offered(phones[1].page)); await begin({ tag: 'again', charm: 'wick' }); for (let i = 0; i < 3; i++) await hop(); await settle(); await snap(tv, 'again-tv-live'); }
   }
-} catch (error) { failed = error; step('FAILED', String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ')); }
+} catch (error) {
+  failed = error; step('FAILED', String(error?.stack ?? error).split('\n').slice(0, 4).join(' | '));
+  // What every screen showed when the run stopped.
+  for (const [name, page] of [['tv', ctx.tv], ['glasses', ctx.headset], ...ctx.phones.map(phone => [phone.name.toLowerCase(), phone.page])]) await ctx.snap(page, `${out}/failed-${name}.png`).catch(() => {});
+}
 report.errors = ctx.errors(); report.passed = !failed && Object.values(report.checks).every(item => item.ok) && !Object.keys(report.errors).length; save();
 step(report.passed ? 'PASSED' : 'NOT PASSED', { failed: Object.entries(report.checks).filter(([, item]) => !item.ok).map(([name]) => name), errors: report.errors });
 for (const run of runs) run.close(); await ctx.close(); process.exit(report.passed ? 0 : 1);

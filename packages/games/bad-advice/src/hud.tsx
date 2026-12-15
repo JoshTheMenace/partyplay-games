@@ -41,26 +41,26 @@ export function Results({ outcome, publicView: view, playerId, isHost }: Results
 }
 
 export function TvHud({ view, color, serverNowMs }: { view: View; color?: string; serverNowMs(): number }) {
-  const now = serverNowMs(), who = wearerName(view), alone = solo(view), stage = stageOf(view), kind = kindOf(view), told = revealNow(view, now), line = headline(view, now);
+  const now = serverNowMs(), who = wearerName(view), stage = stageOf(view), kind = kindOf(view), told = revealNow(view, now), line = headline(view, now);
   const robots = view.advisers.every(id => seatOf(view, id)?.bot), liars = liarsFor(view.advisers.length), crews = !!view.crew.length, suspects = crews ? 'crews' : 'advisers';
   let card: ReactNode = null, caption: ReactNode = null;
   if (view.phase === 'handoff' || view.phase === 'ready') card = <div className="ba-card ba-briefing">
     <img alt="" src="/games/bad-advice/cover.webp" width="640" height="360"/>
     <p className="kp-eyebrow">Bad Advice · Turn {view.index + 1} of {view.turns}</p>
-    <h1>{alone ? 'Glasses on!' : `${who}, glasses on!`}</h1>
+    <h1>{who}, glasses on!</h1>
     <p>{robots ? 'Listen to the three robots.' : crews ? 'Your crew votes for one flag per step.' : 'Shout your clue and send a flag from your phone.'} <b>{liars === 1 ? 'One adviser lies.' : `Two ${suspects} lie.`}</b></p>
     <p>Point and pinch for one second. Save a scan for a tricky choice. Catch a liar at the end.</p>
-    <strong>{view.left ? `Turn passes in ${clockText(view.left)}s` : view.phase === 'ready' ? `Pinch or wait ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}s` : 'Waiting for the glasses…'}</strong>
+    <strong>{view.left ? `Glasses left the room. Skipping this turn in ${clockText(view.left)}s` : view.phase === 'ready' ? `Pinch or wait ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}s` : 'Waiting for the glasses…'}</strong>
   </div>;
   else if (view.phase === 'paused') card = <div className="ba-card ba-card-small"><h1>Paused</h1><p>Put the glasses back on to continue.</p></div>;
   else if (told?.beat === 'sums' || view.phase === 'finale' || view.phase === 'done') {
     const turn = told?.beat === 'sums', people = standings(view), best = people[0]?.score ?? 0, winners = people.filter(row => row.score === best), reveal = view.reveal;
     card = <div className={`ba-card ${turn ? 'ba-sums' : 'ba-finale'}`} data-count={scoreColumns(people.length)} data-many={people.length > 33}>
-      <p className="kp-eyebrow">{turn ? `Turn ${view.index + 1} of ${view.turns} · ${view.tally.filter(Boolean).length}/${view.rounds} machines solved${view.next ? ` · Next up · ${nameOf(view, view.next)}` : ''}` : 'Final scores'}</p>
+      <p className="kp-eyebrow">{turn ? `Turn ${view.index + 1} of ${view.turns} · ${view.tally.filter(Boolean).length}/${view.rounds} machines solved` : 'Final scores'}</p>
       <h1>{turn && reveal ? reveal.abandoned ? 'Turn abandoned' : reveal.caught ? `${who} caught ${nameOf(view, reveal.accused)}!` : `${reveal.liars.map(id => nameOf(view, id)).join(' & ')} got away!`
         : people.length === 1 ? `${best} points!` : winners.length === 1 ? `${winners[0].name} wins!` : `${winners.length} inventors share the win!`}</h1>
       <Gains view={turn ? view : { ...view, reveal: undefined }}/>
-      {!turn && <p>{alone ? 'Pinch Play again in the glasses.' : 'Play again on a phone to give the next inventors a turn.'}</p>}
+      {!turn && <p>Pinch Play again in the glasses{solo(view) ? '.' : ' or tap it on a phone.'}</p>}
     </div>;
   }
   else if (stage === 'intro' && kind) caption = <><p className="kp-eyebrow">{kind.name} · +{worth(view.rig!.steps)} points</p><h2>{line.footer}</h2><p>{robots ? 'The robots are about to give their advice.' : 'Check your phone for a secret clue.'}</p></>;

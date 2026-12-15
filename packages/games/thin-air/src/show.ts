@@ -1,6 +1,9 @@
 /** What the screens work out from the public view in the same way: the standings, and the running order of the end-of-evening show. Pure. */
 import type { PublicView } from './types';
 
+/** Voting has its own deadline, even when the artist finishes the drawing early. */
+export const voteSeconds = (view: Pick<PublicView, 'endsAt'>, nowMs: number) => Math.max(0, Math.ceil((view.endsAt - nowMs) / 1000));
+
 /** People by score, then the computer guessers. `place` is shared by equal scores. */
 export function standings(view: Pick<PublicView, 'roster' | 'scores' | 'gains'>) {
   const rows = view.roster.map((seat, index) => ({ ...seat, index, score: view.scores[index], gain: view.gains?.[index] ?? 0, place: 0 })).sort((a, b) => Number(a.bot) - Number(b.bot) || b.score - a.score || a.index - b.index);

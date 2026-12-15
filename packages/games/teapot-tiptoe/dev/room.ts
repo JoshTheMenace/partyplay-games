@@ -8,7 +8,7 @@ const NAMES = ['Maya', 'Leo', 'Sam', 'Priya', 'Wilhelmina', 'Jo', 'Bartholomew',
 export type Room = ReturnType<typeof createRoom>;
 export function createRoom(q: URLSearchParams, clock: 'real' | 'manual') {
   const count = Number(q.get('phones') ?? 2), players = [{ id: 'specs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: i < NAMES.length ? NAMES[i] : `${NAMES[i % NAMES.length]} ${Math.floor(i / NAMES.length) + 1}`, color: COLORS[i % COLORS.length] }))];
-  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ seconds: Number(q.get('seconds') ?? 90), hide: Number(q.get('hide') ?? 45), hiders: Number(q.get('hiders') ?? 4), house: q.get('house') ?? 'tour', rule: q.get('rule') ?? 'classic', seekers: Number(q.get('seekers') ?? 8) }));
+  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ seconds: Number(q.get('seconds') ?? 90), hide: Number(q.get('hide') ?? 45), hiders: Number(q.get('hiders') ?? 4), house: q.get('house') ?? 'tour', rule: q.get('rule') ?? 'classic', hunts: Number(q.get('hunts') ?? 2) }));
   const inputs = new Map<string, Input>(players.map(player => [player.id, rules.neutralInput()])), listeners = new Set<() => void>();
   let now = 0, last = 0, epoch = performance.now();
   const serverNowMs = () => clock === 'real' ? performance.now() - epoch : now;

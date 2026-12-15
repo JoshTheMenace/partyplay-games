@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_PHONES } from '../src/manifest';
-import { COLLECTIONS, CREWS, KINDS, PAY, PLAIN, RATTLES, SILLY, SLOTS, THINGS, TIME, darkMs, detectivePay, kindValue, meddled, revealMs, sameLook, saltOf, whyNot } from '../src/model';
+import { COLLECTIONS, CREWS, KINDS, PAY, PLAIN, RATTLES, SILLY, SKIP_MS, SLOTS, THINGS, TIME, darkMs, detectivePay, kindValue, meddled, revealMs, sameLook, saltOf, whyNot } from '../src/model';
 import { rules } from '../src/server';
 import { SPECS, differs, game } from './harness';
 
@@ -12,8 +12,8 @@ test('the cabinet: 27 different things every turn, none of them silly, and every
   const g = game(), first = g.state.base.map(look => [...look]);
   assert.equal(first.length, SLOTS); assert.equal(new Set(first.map(look => look[0])).size, SLOTS, 'no thing twice');
   for (const look of g.state.base) { const thing = THINGS[look[0]]; assert(PLAIN.includes(look[0])); assert(thing.colors.includes(look[1])); assert(look[2] >= 0 && look[2] <= 2); if (look[3]) assert(thing.flip); if (look[4] === 1) assert(thing.face); }
-  g.act(g.wearer, { kind: 'skip', turn: g.turn });
-  assert(differs(first as never, g.state.base).length > 20, 'a new arrangement for the next wearer');
+  rules.onPresenceChange(g.state, SPECS, false, g.now); g.until(() => g.turn === 2, 91000);
+  assert(differs(first as never, g.state.base).length > 20, 'a new arrangement for the next turn');
 });
 
 test('every kind of mischief changes how its thing looks, wherever it is legal', () => {
@@ -46,10 +46,10 @@ test('a turn has a shape: study, dark, hunt, reveal, and takes about a minute an
 });
 
 test('choosing: quick, one thing each, never the same thing twice, and only changes that show', () => {
-  const g = game({ settings: people, phones: 4 }), [a, b, c] = g.meddlers, turn = g.turn;
+  const g = game({ settings: people, phones: 3 }), [a, b, c] = g.meddlers, turn = g.turn;
   g.refuses(a, { kind: 'pick', turn, slot: 0, change: 0 }, /Wait for the turn/);
   g.start();
-  g.refuses(g.wearer, { kind: 'pick', turn, slot: 0, change: 0 }, /wearing the glasses/); g.refuses(SPECS, { kind: 'pick', turn, slot: 0, change: 0 }, /wearing the glasses/);
+  g.refuses(SPECS, { kind: 'pick', turn, slot: 0, change: 0 }, /detective cannot meddle/);
   const slot = g.free('flip'); g.pick(a, slot, 'flip');
   g.refuses(b, { kind: 'pick', turn, slot, change: 0 }, /Somebody else has taken/);
   const other = g.free('paint', 0, [slot]);
@@ -73,14 +73,14 @@ test('a swap trades two things, and finding either end finds it', () => {
 });
 
 test('the shutters lock a ballot at the deadline, auto-fill without points and accept one prediction', () => {
-  const g = game({ settings: people, phones: 4 }), [a, b, c] = g.meddlers, turn = g.turn;
+  const g = game({ settings: people, phones: 3 }), [a, b, c] = g.meddlers, turn = g.turn;
   g.start(); g.pick(a, g.free('flip'), 'flip');
   g.refuses(a, { kind: 'forecast', found: 0, turn }, /during lights out/);
   g.toDark(); const at = g.now;
   assert.equal(g.view().locked, 3); assert.equal(g.view().left, darkMs(3));
   g.refuses(b, { kind: 'pick', slot: 2, change: 0, turn }, /locked/);
   g.refuses(b, { kind: 'forecast', found: 4, turn }, /more than/);
-  g.refuses(g.wearer, { kind: 'forecast', found: 1, turn }, /Meddlers/);
+  g.refuses(SPECS, { kind: 'forecast', found: 1, turn }, /Meddlers/);
   g.act(b, { kind: 'forecast', found: 0, turn }); g.refuses(b, { kind: 'forecast', found: 2, turn }, /locked/);
   g.toHunt(); assert(Math.abs(g.now - at - darkMs(3)) < 60);
   g.refuses(c, { kind: 'forecast', found: 0, turn }, /during lights out/);
@@ -151,8 +151,8 @@ test('taking the glasses off stops every clock; a wearer who never comes back fo
 });
 
 test('alone with the glasses: three computer meddlers choose, rattle and score, and the evening reaches its results', () => {
-  const g = game({ phones: 0 }); assert.deepEqual(g.view().roster.map(seat => seat.bot), [false, true, true, true]); assert.equal(g.view().turns, 2); assert.equal(g.wearer, SPECS);
-  for (let turn = 1; turn <= 2; turn++) {
+  const g = game({ phones: 0 }); assert.deepEqual(g.view().roster.map(seat => seat.bot), [false, true, true, true]); assert.equal(g.view().turns, 3);
+  for (let turn = 1; turn <= 3; turn++) {
     g.start(); g.toDark(); assert.equal(g.view().locked, 3, 'computer meddlers choose during the study'); g.toHunt(); assert.equal(differs(g.state.base, g.state.now).length >= 3, true);
     const change = g.state.changes[0]; g.advance(1500); g.accuse(change.a); g.until(() => g.view().phase === 'recap');
     assert(g.happened('rattle').length > 0, 'they rattle'); assert.equal(g.view().reveal!.gains[0], detectivePay(1, 3, 0));
@@ -162,31 +162,37 @@ test('alone with the glasses: three computer meddlers choose, rattle and score, 
   const outcome = rules.outcome(g.state); assert.deepEqual(outcome.rows.map(row => row.playerId), [SPECS]); assert.deepEqual(outcome.winners, [SPECS]);
 });
 
-test('one phone: its owner wears the glasses and computer meddlers do the rest, even with them switched off', () => {
-  const g = game({ phones: 1, settings: people }); assert.equal(g.wearer, 'p0'); assert.deepEqual(g.state.saboteurs, ['bot-1', 'bot-2', 'bot-3']);
-  g.start(); g.toHunt(); assert.equal(g.secret('p0'), null);
+test('one phone meddles while the glasses hunt: by itself with fill switched off, with two computers otherwise', () => {
+  const g = game({ phones: 1, settings: people }); assert.deepEqual(g.state.saboteurs, ['p0']);
+  g.start(); assert(g.secret('p0')); g.toHunt(); assert.equal(g.view().saboteurs, 1);
+  assert.deepEqual(game({ phones: 1 }).state.saboteurs, ['p0', 'bot-1', 'bot-2']);
 });
 
-test('skipping a turn and playing again', () => {
-  const g = game({ settings: people }), first = g.wearer, other = g.meddlers[0];
-  g.refuses(other, { kind: 'skip', turn: 1 }, /Give them a moment/); g.advance(12100); g.act(other, { kind: 'skip', turn: 1 }); assert.equal(g.view().turn, 2); assert.notEqual(g.wearer, first);
-  g.refuses(g.wearer, { kind: 'again', turn: 2 }, /not over/); g.refuses(other, { kind: 'start', turn: 2 }, /Only whoever wears/); g.refuses(g.wearer, { kind: 'start', turn: 2 }, /Put the glasses on/);
-  g.wear(); g.until(() => g.view().phase === 'ready'); g.act(g.wearer, { kind: 'start', turn: 2 }); assert.equal(g.view().stage, 'study'); g.refuses(g.wearer, { kind: 'skip', turn: 2 }, /Too late/);
-  const [a] = g.meddlers; g.pick(a, g.free('prank'), 'prank'); g.toHunt(); g.until(() => g.view().phase === 'recap'); g.until(() => g.view().phase === 'handoff'); g.act(g.wearer, { kind: 'skip', turn: 3 });
-  assert.equal(g.view().phase, 'finale'); assert(g.view().scores.some(points => points > 0));
-  g.act(first, { kind: 'again', turn: 3 }); assert.equal(g.view().phase, 'handoff'); assert.equal(g.view().turn, 4); assert(g.view().scores.every(points => points === 0)); assert.equal(g.view().scene, null);
+test('nobody on a phone can start a turn, and playing again keeps the same wearer', () => {
+  const g = game({ settings: { ...people, length: 'single' } }), [a] = g.meddlers;
+  g.refuses(a, { kind: 'again', turn: 1 }, /not over/); g.refuses(a, { kind: 'start', turn: 1 }, /Only whoever wears/); g.refuses(SPECS, { kind: 'start', turn: 1 }, /Put the glasses on/);
+  g.wear(); g.until(() => g.view().phase === 'ready'); g.refuses(a, { kind: 'start', turn: 1 }, /Only whoever wears/); g.act(SPECS, { kind: 'start', turn: 1 }); assert.equal(g.view().stage, 'study');
+  g.pick(a, g.free('prank'), 'prank'); g.toHunt(); g.until(() => g.view().phase === 'finale'); assert(g.view().scores.some(points => points > 0));
+  g.act(a, { kind: 'again', turn: 1 }); assert.equal(g.view().phase, 'handoff'); assert.equal(g.view().turn, 2); assert.equal(g.view().wearer, SPECS); assert.equal(g.view().turns, 1);
+  assert(g.view().scores.every(points => points === 0)); assert.equal(g.view().scene, null);
+});
+
+test('a visit is one, three or five turns for the same detective, however many phones are in the room', () => {
+  for (const [length, turns] of [['single', 1], ['tour', 3], ['long', 5]] as const) for (const phones of [0, 2, MAX_PHONES]) {
+    const g = game({ phones, settings: { length } }); assert.equal(g.view().turns, turns); assert.deepEqual(g.state.turns.order, Array(turns).fill(SPECS));
+  }
 });
 
 test('settings and messages are validated', () => {
   assert.deepEqual(rules.validateSettings(undefined), { hunt: 45, length: 'tour', collection: -1, bots: 'auto', xr: 'vr' });
   assert.throws(() => rules.validateSettings({ hunt: 50 }), /30, 45 or 60/); assert.throws(() => rules.validateSettings({ collection: 10 }), /exhibition/); assert.throws(() => rules.validateSettings({ extra: 1 }), /Invalid/);
-  for (const bad of [null, {}, { kind: 'pick', turn: 1 }, { kind: 'pick', turn: 1, slot: 27, change: 0 }, { kind: 'pick', turn: 1, slot: 0, change: 9 }, { kind: 'accuse', turn: 1 }, { kind: 'accuse', turn: 1, slot: 1, other: 2 }, { kind: 'start', turn: 1, slot: 1 }, { kind: 'rattle', turn: 0, slot: 1 }, { kind: 'nope', turn: 1 }]) assert.throws(() => rules.parseAction(bad), /Invalid/);
+  for (const bad of [null, {}, { kind: 'pick', turn: 1 }, { kind: 'pick', turn: 1, slot: 27, change: 0 }, { kind: 'pick', turn: 1, slot: 0, change: 9 }, { kind: 'accuse', turn: 1 }, { kind: 'accuse', turn: 1, slot: 1, other: 2 }, { kind: 'start', turn: 1, slot: 1 }, { kind: 'skip', turn: 1, slot: 1 }, { kind: 'rattle', turn: 0, slot: 1 }, { kind: 'nope', turn: 1 }]) assert.throws(() => rules.parseAction(bad), /Invalid/);
   assert.throws(() => rules.parseInput([1, 2, 3])); assert.equal(rules.parseInput(null), null);
 });
 
 test('sixty-three phones share five hands. Every active phone votes, predicts, baits and scores', () => {
-  const g = game({ phones: MAX_PHONES, settings: { length: 'single', hunt: 30 } }), turn = g.turn;
-  assert.equal(g.view().turns, 1); assert.equal(g.meddlers.length, MAX_PHONES - 1);
+  const g = game({ phones: MAX_PHONES, name: 'W'.repeat(16), settings: { length: 'single', hunt: 30 } }), turn = g.turn;
+  assert.equal(g.view().turns, 1); assert.equal(g.meddlers.length, MAX_PHONES);
   assert(g.view().roster.every(seat => seat.name.length === 16));
   g.start();
   assert.equal(g.view().saboteurs, CREWS.length);
@@ -209,83 +215,44 @@ test('sixty-three phones share five hands. Every active phone votes, predicts, b
   assert.equal(g.happened('rattle').length, 1, 'coincident rattles merge');
   g.accuse(innocent);
   g.until(() => g.view().phase === 'recap');
-  for (const [i, seat] of g.view().roster.entries()) if (seat.id !== g.wearer) assert.equal(g.view().scores[i], kindValue(5, g.view().collection) + PAY.forecast + PAY.decoy);
+  for (const [i, seat] of g.view().roster.entries()) assert.equal(g.view().scores[i], seat.id === SPECS ? 0 : kindValue(5, g.view().collection) + PAY.forecast + PAY.decoy);
   g.until(() => g.state.complete);
   const outcome = rules.outcome(g.state);
-  assert.equal(outcome.winners.length, MAX_PHONES - 1); assert.equal(outcome.rows.at(-1)!.rank, MAX_PHONES);
-  assert(!outcome.rows.some(row => row.playerId === SPECS));
+  assert.equal(outcome.winners.length, MAX_PHONES); assert.deepEqual(outcome.rows.at(-1), { playerId: SPECS, score: 0, rank: MAX_PHONES + 1 });
 });
 
-test('rematches prioritise the other phones, with no repeat wearers in a full rotation', () => {
-  const g = game({ phones: MAX_PHONES }), worn = new Set<string>();
-  for (let visit = 0; visit < Math.ceil(MAX_PHONES / 4); visit++) {
-    assert.equal(g.view().turns, 4);
-    for (let t = 0; t < 4; t++) {
-      if (worn.size < MAX_PHONES) assert(!worn.has(g.wearer));
-      worn.add(g.wearer);
-      g.act(g.wearer, { turn: g.turn, kind: 'skip' });
-    }
-    assert.equal(g.view().phase, 'finale');
-    g.act('p0', { turn: g.turn, kind: 'again' });
+test('a new round has no queue: the glasses seat wears again, whatever the seed and whoever joined first', () => {
+  const { players, state: { settings } } = game({ phones: 3 });
+  for (let seed = 1; seed <= 5; seed++) {
+    const state = rules.create({ roomId: 'again', roundId: String(seed), players: [...players.slice(1), players[0]], seed, nowMs: 1000 }, settings);
+    assert.deepEqual(state.turns.order, [SPECS, SPECS, SPECS]); assert.equal(state.roster[0].id, SPECS); assert.deepEqual(state.saboteurs, ['p0', 'p1', 'p2']);
   }
-  assert.equal(worn.size, MAX_PHONES);
 });
 
-test('lobby replay offers every phone in a full room a turn before repeating', () => {
-  const { players, state: { settings } } = game({ phones: MAX_PHONES }), seen: string[] = [];
-  for (let seed = 1; seed <= Math.ceil(MAX_PHONES / 4); seed++) {
-    const state = rules.create({ roomId: 'queue', roundId: String(seed), players, seed, nowMs: 1000 }, settings);
-    for (const id of state.turns.order) {
-      seen.push(id);
-      rules.applyAction(state, id, { kind: 'skip', turn: state.turns.turn }, 1000);
-    }
-    assert.equal(state.turns.phase, 'finale');
-  }
-  assert.equal(new Set(seen.slice(0, MAX_PHONES)).size, MAX_PHONES);
-  assert.equal(seen[MAX_PHONES], seen[0]);
-});
-
-test('solo setup waits for permissions even if the only phone sleeps', () => {
-  for (const phones of [0, 1]) {
+test('glasses in the room but not yet on a head are waited for, with or without phones', () => {
+  for (const phones of [0, 2]) {
     const g = game({ phones, settings: { length: 'single' } });
-    if (phones) rules.onPresenceChange(g.state, g.wearer, false, g.now);
+    if (phones) rules.onPresenceChange(g.state, 'p0', false, g.now);
     g.advance(91000); assert.equal(g.view().phase, 'handoff'); assert.equal(g.view().left, 0);
     g.start(); assert.equal(g.view().phase, 'live');
   }
 });
 
-test('a fresh pickup gives the wearer the full reading time after their phone sleeps', () => {
-  const g = game({ phones: 3 }), wearer = g.wearer;
+test('glasses left off for a minute: a phone can skip that turn, to the same detective’s next one and then to the scores', () => {
+  const g = game({ phones: 2 });
+  g.advance(SKIP_MS - 500); g.refuses('p0', { kind: 'skip', turn: 1 }, /off for a minute/);
+  g.advance(600); g.refuses(SPECS, { kind: 'skip', turn: 1 }, /off for a minute/);
+  g.act('p0', { kind: 'skip', turn: 1 }); assert.deepEqual([g.view().turn, g.view().phase, g.view().wearer], [2, 'handoff', SPECS]);
+  // With the glasses on, nobody can skip: the detective is getting ready.
+  g.wear(); g.until(() => g.view().phase === 'ready'); g.advance(SKIP_MS / 3); g.refuses('p1', { kind: 'skip', turn: g.turn }, /off for a minute/);
+});
+
+test('a phone that falls asleep neither hurries nor skips the wearer', () => {
+  const g = game({ phones: 2 });
   g.wear(); g.until(() => g.view().phase === 'ready');
-  rules.onPresenceChange(g.state, wearer, false, g.now);
-  g.advance(13000); assert.equal(g.wearer, wearer); assert.equal(g.view().phase, 'ready');
-  assert.equal(g.view().left, 0);
-  g.advance(17200); assert.equal(g.wearer, wearer); assert.equal(g.view().phase, 'live');
-});
-
-test('glasses still on the last head cannot rescue an absent wearer, but a new pickup can', () => {
-  for (const pickup of [false, true]) {
-    const g = game({ phones: 3 }), [, absent, next] = g.state.turns.order;
-    g.wear(); g.until(() => g.view().phase === 'ready');
-    g.act(g.wearer, { kind: 'skip', turn: g.turn });
-    rules.onPresenceChange(g.state, absent, false, g.now);
-    g.until(() => g.view().phase === 'ready'); assert(g.view().left > 0);
-    if (pickup) { g.off(); g.advance(2500); g.wear(); }
-    g.advance(13000);
-    assert.equal(g.wearer, pickup ? absent : next);
-    assert.equal(g.view().phase, 'ready'); assert.equal(g.view().left, 0);
-  }
-});
-
-test('passing bypasses a disconnected phone but preserves its place when it comes back', () => {
-  const g = game({ phones: 4 }), [, absent, next] = g.state.turns.order;
-  rules.onPresenceChange(g.state, absent, false, g.now);
-  g.act(g.wearer, { kind: 'skip', turn: g.turn });
-  assert.equal(g.wearer, next);
-  rules.onPresenceChange(g.state, absent, true, g.now);
-  while (g.view().phase === 'handoff') g.act(g.wearer, { kind: 'skip', turn: g.turn });
-  g.act(next, { kind: 'again', turn: g.turn });
-  assert.equal(g.wearer, absent);
+  rules.onPresenceChange(g.state, 'p0', false, g.now);
+  g.advance(13000); assert.equal(g.view().phase, 'ready'); assert.equal(g.view().left, 0);
+  g.advance(17200); assert.equal(g.view().turn, 1); assert.equal(g.view().phase, 'live');
 });
 
 test('a disconnect preserves the ballot and the frozen hunt clock keeps the bait valid', () => {
@@ -301,10 +268,15 @@ test('a disconnect preserves the ballot and the frozen hunt clock keeps the bait
   g.rattle(b, 11); g.advance(TIME.decoy + 100); g.accuse(11); assert.equal(g.secret(b)!.bait, 0);
 });
 
-test('a dark handoff cannot strand a room with a missing headset', () => {
-  const g = game({ phones: 0, settings: { length: 'single' } });
-  rules.onPresenceChange(g.state, SPECS, false, g.now);
-  g.until(() => g.state.complete, 110000); assert.deepEqual(g.view().scores, [0, 0, 0, 0]);
+test('a dark handoff cannot strand a room with a missing headset, and the turns it skips stay the wearer’s', () => {
+  const solo = game({ phones: 0, settings: { length: 'single' } });
+  rules.onPresenceChange(solo.state, SPECS, false, solo.now);
+  solo.until(() => solo.state.complete, 110000); assert.deepEqual(solo.view().scores, [0, 0, 0, 0]);
+  const g = game({ settings: people }); rules.onPresenceChange(g.state, SPECS, false, g.now);
+  g.advance(60000); assert.equal(g.view().turn, 1); assert(Math.abs(g.view().left - 30000) < 50, 'the TV counts down to the skip');
+  g.advance(30100); assert.equal(g.view().turn, 2); assert.equal(g.view().phase, 'handoff'); assert.equal(g.view().wearer, SPECS);
+  rules.onPresenceChange(g.state, SPECS, true, g.now); g.advance(95000); assert.equal(g.view().turn, 2); assert.equal(g.view().left, 0);
+  g.start(); assert.equal(g.view().phase, 'live');
 });
 test('drawing the ray pays one point privately per decoy and a wrong guess upgrades it to three', () => {
   const g = game({ phones: MAX_PHONES, settings: { length: 'single', hunt: 30 } });

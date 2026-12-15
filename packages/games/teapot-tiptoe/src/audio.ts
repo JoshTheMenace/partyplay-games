@@ -39,7 +39,7 @@ export const RECIPES: Record<string, SfxRecipe> = {
   // The dust sheet whisked away, and the house put down on the floor.
   lift: (s, { gain }) => { s.noise({ ms: 480, from: 300, to: 2600, q: .6, gain: .9 * gain }); s.tone({ from: 240, to: 720, ms: 380, gain: .12 * gain, attack: .1 }); },
   place: (s, { gain }) => { s.tone({ from: 170, to: 62, ms: 200, gain: .34 * gain }); s.noise({ ms: 90, from: 520, to: 200, filter: 'lowpass', gain: .2 * gain }); run(s, { pan: 0, gain }, [523, 784], 90, 180, .1, 'triangle', 120); },
-  // The room's cues, on the TV: the next wearer called up, the giant sitting down to a house on the floor, a hunt held up and let go again, the evening's standings.
+  // The room's cues, on the TV: the giant called up for a hunt, the giant sitting down to a house on the floor, a hunt held up and let go again, the evening's standings.
   next: (s, v) => run(s, v, [494, 659, 831, 0, 831, 988], 120, 300, .17),
   giant: (s, { gain }) => { for (const at of [0, 320]) { s.tone({ from: 130, to: 46, ms: 260, at, gain: .38 * gain }); s.noise({ ms: 120, at, from: 420, to: 150, filter: 'lowpass', gain: .24 * gain }); } run(s, { pan: 0, gain }, [392, 587], 110, 360, .1, 'triangle', 640); },
   pause: (s, v) => run(s, v, [587, 0, 587, 0, 587], 130, 110, .2, 'sine'),

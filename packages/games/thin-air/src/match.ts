@@ -5,11 +5,12 @@
 import type { Verdict } from './types';
 export type Entry = { word: string; level: 0 | 1 | 2 | 3; cat: string; alts?: readonly string[]; near?: readonly string[] };
 
+const article = (token: string) => token === 'a' || token === 'an' || token === 'the';
 const singular = (token: string) => token.length <= 3 ? token : token.endsWith('ies') ? token.slice(0, -3) + 'y' : /(?:s|x|z|ch|sh)es$/.test(token) ? token.slice(0, -2) : /[^s]s$/.test(token) ? token.slice(0, -1) : token;
 /** Lower case, no accents, apostrophes or punctuation, no leading article, plurals folded. `key` keeps word breaks, `compact` drops them. */
 export function fold(text: string) {
   const tokens = text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
-  while (tokens.length > 1 && ['a', 'an', 'the'].includes(tokens[0])) tokens.shift();
+  while (tokens.length > 1 && article(tokens[0])) tokens.shift();
   const folded = tokens.map(singular);
   return { tokens: folded, key: folded.join(' '), compact: folded.join('') };
 }
@@ -30,12 +31,27 @@ const squeeze = (text: string) => text.replace(/(.)\1+/g, '$1');
 /** Every word, alternative and near word of a list plus `others`, folded: the words a typo must not be mistaken for. */
 export const knownWords = (entries: readonly Entry[], others: readonly string[] = []) => new Set([...entries.flatMap(entry => [entry.word, ...(entry.alts ?? []), ...(entry.near ?? [])]), ...others].map(text => fold(text).compact));
 
+/** Accept conversational guesses, but a whole card like “jet ski” outranks the shorter alias “jet” inside it. */
+function inPhrase(guess: ReturnType<typeof fold>, answer: ReturnType<typeof fold>, known: ReadonlySet<string>) {
+  const match = ` ${answer.key} `;
+  if (!` ${guess.key} `.includes(match)) return false;
+  const words = guess.tokens;
+  for (let i = 0; i < words.length; i++) {
+    if (article(words[i])) continue; // As in fold: “a corn” should not match “acorn”.
+    for (let end = i + answer.tokens.length + 1; end <= words.length; end++) {
+      const phrase = words.slice(i, end);
+      if (known.has(phrase.join('')) && ` ${phrase.join(' ')} `.includes(match)) return false;
+    }
+  }
+  return true;
+}
+
 export function judge(guess: string, entry: Entry, known: ReadonlySet<string>): Verdict {
   const g = fold(guess);
   if (!g.compact) return 'wrong';
   const answers = [entry.word, ...(entry.alts ?? [])].map(fold);
-  if (answers.some(a => g.compact === a.compact || ` ${g.key} `.includes(` ${a.key} `))) return 'correct';
   const typo = !known.has(g.compact);
+  if (answers.some(a => g.compact === a.compact || typo && inPhrase(g, a, known))) return 'correct';
   if (typo && answers.some(a => {
     if (a.compact.length >= 5 && squeeze(g.compact) === squeeze(a.compact)) return true;
     if (g.compact[0] !== a.compact[0] || a.compact.length < 7) return false;

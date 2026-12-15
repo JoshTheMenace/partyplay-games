@@ -2,7 +2,7 @@ import type { GameManifest } from '../../../party-contract/src/index';
 export const manifest = {
   contractVersion: '1.0', xrHeadset: true, id: 'duck-duck-splat', title: 'Duck Duck Splat',
   description: 'A food fight you dodge for real. One of you wears the glasses and ducks, swats and wipes; everyone else is a chef flinging dinner from a phone. Three kitchens, one very big cake.',
-  // One seat is the glasses (a device, not a person); one to thirty-two people hold phones. Alone, computer chefs fill in.
+  // Whoever joins as the glasses wears them all game; up to thirty-two more people hold phones. Alone, computer chefs fill in.
   assetBase: '/games/duck-duck-splat/', modes: ['shared-display'], players: { min: 1, max: 33 },
   orientation: { controller: 'any', personalView: 'any' }, timing: 'realtime', input: ['state', 'action'],
   privatePlayerViews: false, supportsSolo: false,

@@ -63,7 +63,10 @@ export const HAND = {
 export const STARE = { reach: .6, radius: .075, slow: .6 } as const;
 export const GRAVITY = 2.6;
 
-export type Settings = { seconds: 45 | 60 | 90 | 120; format: 'sprint' | 'tour' | 'relay'; district: 'mix' | District; bots: 'auto' | 'off'; extraCharge: boolean };
+/** Glasses left off this long before a turn starts let a phone skip that turn. */
+export const SKIP_MS = 60000;
+/** `turns` is how many turns the giant plays: whoever joined as the glasses wears them for all of them. */
+export type Settings = { seconds: 45 | 60 | 90 | 120; turns: 1 | 3 | 6; district: 'mix' | District; bots: 'auto' | 'off'; extraCharge: boolean };
 /** Held input. The glasses send a stamped pose; a phone sends where it wants to drive, in town axes, and a press counter. */
 export type Held = { k: 'h'; t: number; p: number[] } | { k: 'd'; x: number; z: number; b: number; route?: boolean } | null;
 export type Action = { kind: 'start' | 'skip' | 'again' | 'shield'; turn: number };
@@ -80,14 +83,14 @@ export type Happening = { n: number; t: number; k: EventKind; x: number; z: numb
 export type View = {
   /** Snapshot cache revision: bumps when `roster` or `drivers` change. */
   rev: number;
-  /** The people who score, then the computer drivers. */
+  /** The giant (the glasses seat), the people on phones, then the computer drivers. */
   roster: Seat[];
-  /** Who drives each vehicle this turn, in the order of `cars`. */
+  /** Who drives each vehicle, in the order of `cars`: everyone in `roster` but the giant. */
   drivers: string[];
   headsetId: string;
   turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null;
   remainingMs: number; turnMs: number;
-  district: District; next: string | null;
+  district: District;
   /** Star shop index, the giant's chain meter and the marked spot of a pending remote pat in millimetres. */
   star: number; chain: number; mark: [number, number, number] | null; pinchWait: number;
   /** The headset's packed pose (party-xr) in the stage frame, or null while it is silent. */
@@ -173,4 +176,6 @@ export function aimSpot({ o, d }: XrPose['ray']) {
   if (Math.abs(x) > W / 2 + .07 || Math.abs(z) > D / 2 + .07) return null;
   return { x: Math.max(-W / 2, Math.min(W / 2, x)), z: Math.max(-D / 2, Math.min(D / 2, z)) };
 }
+/** Between turns: the same giant goes again, or the game is over. */
+export const nextLine = (view: View) => view.index + 1 < view.turns ? `Turn ${view.index + 2} of ${view.turns} coming up` : 'Final scores coming up';
 export const clockText = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

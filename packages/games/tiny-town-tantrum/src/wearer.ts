@@ -11,13 +11,13 @@ import { XR_LAYERS } from '../../../party-xr/src/layers';
 import { packPose } from '../../../party-xr/src/pose';
 import { XrBanner } from '../../../party-xr/src/ui';
 import { Autopilot, MouseHand, type Hands, type Move } from './hands';
-import { CHAIN, D, DISTRICTS, DRIVE, HAND, MEGA, RAY, aimSpot, clockText, patHand, type CarWire, type Held, type Settings, type View } from './model';
+import { CHAIN, D, DISTRICTS, DRIVE, HAND, MEGA, RAY, aimSpot, clockText, nextLine, patHand, type CarWire, type Held, type Settings, type View } from './model';
 import type { World } from './render/world';
 
 type Props = SceneViewProps<Settings, View, null>;
 /** The town's near edge sits this far in front of the wearer's eyes, and its streets this far below them. */
 export const PLACE = { gap: .2, drop: .72, lowest: .7, highest: 1.05 } as const;
-declare global { interface Window { /** For QA scripts and the demo: drive the stand-in giant. Present only on a stand-in headset's page. */ __tttGiant?: { auto(on: boolean): void; play(moves: Move[]): void; readonly busy: boolean; readonly targets: Record<string, [number, number] | null> } } }
+declare global { interface Window { /** For QA scripts and the demo: drive the stand-in giant. Present only on a stand-in headset's page. */ __tttGiant?: { auto(on: boolean): void; play(moves: Move[]): void; readonly busy: boolean; readonly targets: Record<string, [number, number] | null> }; /** For QA scripts on any glasses page: what pinching the in-world Start (or Play again) button does, without a pinch. */ __tttStart?: () => void } }
 
 export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrStage, world: World, sfx: XrSfx, props: () => Props, onAuto: (on: boolean) => void) {
   const ui = headset.ui, flat = { overlay: false } as const;
@@ -62,8 +62,9 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   scope.listen(window, 'keydown', event => { shift = (event as KeyboardEvent).shiftKey; }); scope.listen(window, 'keyup', event => { shift = (event as KeyboardEvent).shiftKey; });
   const spot = (panel: XrPanel): [number, number] | null => { if (!panel.mesh.visible) return null; const p = panel.mesh.getWorldPosition(new Vector3()).project(headset.camera); return [p.x, p.y]; };
   const hook = { auto(on: boolean) { pilot.auto = on; if (!on) pilot.hold = false; onAuto(on); }, play(moves: Move[]) { pilot.play(moves); onAuto(true); }, get busy() { return pilot.busy; }, get targets() { return { start: phase === 'ready' ? spot(start) : null, again: phase === 'finale' ? spot(start) : null, move: spot(tools[0]), higher: spot(tools[1]), lower: spot(tools[2]) }; } };
-  if (headset.getState().standIn) window.__tttGiant = hook;
-  scope.defer(() => { if (window.__tttGiant === hook) delete window.__tttGiant; });
+  const press = () => void act();
+  window.__tttStart = press; if (headset.getState().standIn) window.__tttGiant = hook;
+  scope.defer(() => { if (window.__tttGiant === hook) delete window.__tttGiant; if (window.__tttStart === press) delete window.__tttStart; });
 
   return {
     pilot,
@@ -72,11 +73,11 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
       const view = props().publicView, local = xr.local, seconds = xr.nowMs / 1000;
       head.p = local.head.p; head.q = local.head.q; banner.update(xr.nowMs); synth = null;
       if (!view) { for (const panel of [card, start, sign, ...tools]) panel.mesh.visible = false; cue.visible = false; return; }
-      const live = view.phase === 'live', name = view.roster.find(seat => seat.id === view.wearer)?.name ?? 'Someone', solo = view.roster[0]?.id === view.headsetId, mine = view.roster.findIndex(seat => seat.id === view.wearer);
+      const live = view.phase === 'live';
       if (view.turn !== turn) { turn = view.turn; seen = 0; low = false; lift = 0; }
       const changed = view.phase !== phase, district = DISTRICTS[view.district];
       const ready = view.phase === 'ready', waiting = ready || view.phase === 'handoff', final = view.phase === 'finale';
-      // Keep Start and Recenter in reach even if the previous giant wore the glasses through handoff.
+      // Keep Start and Recenter in reach even if the giant kept the glasses on between turns.
       if (local.worn && (xr.resumed || placed !== turn || ready && changed || live && phase === 'paused')) {
         placed = turn; place(local.head);
       }
@@ -88,18 +89,18 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
         if (live) banner.show({ title: 'Stop three zaps', footer: 'Tap the air or aim and pinch above town', tone: 'sun' }, xr.nowMs, 3800);
       }
       const scores = final ? view.roster.map((seat, index) => ({ seat, score: view.scores[index] })).filter(row => !row.seat.bot) : [];
-      const best = Math.max(0, ...scores.map(row => row.score)), winners = scores.filter(row => row.score === best);
-      const next = view.roster.find(seat => seat.id === view.next)?.name;
+      // Solo: nobody on a phone, so the giant's is the only score.
+      const best = Math.max(0, ...scores.map(row => row.score)), winners = scores.filter(row => row.score === best), solo = scores.length === 1;
       show(card, waiting ? {
         eyebrow: `${district.name} · ${view.index + 1} of ${view.turns}`, title: 'Check your reach',
-        lines: [solo ? 'Stay still. Clear people and furniture from arm’s reach.' : `${name}, stay still. Keep people and furniture out of reach.`,
+        lines: ['Stay still. Clear people and furniture from arm’s reach.',
           'Use small motions in open air. Pat or swat a car. Pinch low to lift it, high to pat from afar.'],
         footer: `${district.rule}. Stop three zaps to win.`, tone: 'sun',
       } : view.phase === 'recap' ? {
         eyebrow: view.won === 'town' ? view.zaps === RAY.zaps ? 'Three zaps' : 'Time away' : 'Time’s up',
         title: view.won === 'town' ? 'The town gets away!' : 'You held them off!',
-        lines: [`${view.tally.squashed} squashed · ${view.tally.swatted} swatted · ${view.tally.tossed} tossed`, `+${view.gains?.[mine] ?? 0} points this turn`],
-        footer: !next ? 'Final scores coming up' : view.next === view.wearer ? 'You’re up again' : `Hand the glasses to ${next}`,
+        lines: [`${view.tally.squashed} squashed · ${view.tally.swatted} swatted · ${view.tally.tossed} tossed`, `+${view.gains?.[0] ?? 0} points this turn`],
+        footer: nextLine(view),
         tone: view.won === 'town' ? 'sky' : 'coral',
       } : final ? {
         eyebrow: 'Final scores',

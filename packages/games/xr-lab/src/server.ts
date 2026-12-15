@@ -1,5 +1,5 @@
 import type { GameRules } from '../../../party-contract/src/index';
-import { XR_TURN_DEFAULTS, createXrTurns, parseXrSeat, packPose, roundXrSeats, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrRemainingMs, xrTurnOrder, xrWearer, type XrPose, type XrTurns } from '../../../party-xr/src/index';
+import { XR_TURN_DEFAULTS, createXrTurns, parseXrSeat, packPose, roundXrSeats, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrRemainingMs, xrWearer, xrWearerOrder, type XrPose, type XrTurns } from '../../../party-xr/src/index';
 import { COLORS, STAGE, type Action, type Balloon, type Secret, type Settings, type View } from './model';
 type State = { headsetId: string; people: View['people']; turns: XrTurns; config: typeof XR_TURN_DEFAULTS; pose: XrPose | null; balloons: Balloon[]; next: number; random: number; complete: boolean };
 const WORDS = ['teapot', 'walrus', 'kazoo', 'pickle'];
@@ -21,7 +21,7 @@ export const rules: GameRules<State, number[] | null, Action, Settings, View, Se
   },
   create(ctx, settings) {
     const { headset, people } = roundXrSeats(ctx.players);
-    const state: State = { headsetId: headset.id, people: people.map(person => ({ id: person.id, name: person.name, color: person.color, pops: 0 })), turns: createXrTurns(xrTurnOrder(people.length ? people.map(person => person.id) : [headset.id], ctx.seed), ctx.nowMs), config: { ...XR_TURN_DEFAULTS, turnMs: settings.seconds * 1000, recapMs: 4000, finaleMs: 6000 }, pose: null, balloons: [], next: 1, random: ctx.seed >>> 0, complete: false };
+    const state: State = { headsetId: headset.id, people: [headset, ...people].map(person => ({ id: person.id, name: person.name, color: person.color, pops: 0 })), turns: createXrTurns(xrWearerOrder(headset.id), ctx.nowMs), config: { ...XR_TURN_DEFAULTS, turnMs: settings.seconds * 1000, recapMs: 4000, finaleMs: 6000 }, pose: null, balloons: [], next: 1, random: ctx.seed >>> 0, complete: false };
     for (let i = 0; i < 5; i++) state.balloons.push(balloon(state));
     return state;
   },
@@ -34,7 +34,7 @@ export const rules: GameRules<State, number[] | null, Action, Settings, View, Se
       if (playerId !== state.headsetId) throw new Error('Only the glasses can pop.');
       const index = state.balloons.findIndex(item => item.id === action.id); if (index < 0) throw new Error('Already popped.');
       state.balloons.splice(index, 1); const person = state.people.find(item => item.id === wearer); if (person) person.pops++;
-    } else { if (playerId === state.headsetId || playerId === wearer) throw new Error('The wearer cannot blow balloons.'); if (state.balloons.length >= STAGE.max) throw new Error('The stage is full.'); state.balloons.push(balloon(state)); }
+    } else { if (playerId === state.headsetId) throw new Error('The wearer cannot blow balloons.'); if (state.balloons.length >= STAGE.max) throw new Error('The stage is full.'); state.balloons.push(balloon(state)); }
   },
   tick(state, inputs, _dt, nowMs) {
     const raw = inputs.get(state.headsetId); state.pose = raw ? unpackPose(raw) : null;

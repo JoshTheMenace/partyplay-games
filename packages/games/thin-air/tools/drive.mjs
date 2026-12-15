@@ -23,7 +23,7 @@ export async function nod(page, pitch, wait = frames(page)) {
   for (let step = 1; step <= 8; step++) { const t = step / 8, eased = t * t * (3 - 2 * t); await standIn(page, 'look', yaw, from + (pitch - from) * eased); await wait(33); }
 }
 /**
- * Aim at a named in-world control and pinch it. `pick` is `unlock`, `card`, `other`, `skip`, `again`, `tune`, `undo`,
+ * Aim at a named in-world control and pinch it. `pick` is `card`, `other`, `skip`, `again`, `tune`, `undo`,
  * `clear`, `done`, or `colors` / `tuneKeys` with an index. The palette answers only while the wearer looks down at it, so
  * those glance down first and back to where the head was afterwards.
  */

@@ -10,7 +10,7 @@ export type Room = ReturnType<typeof createRoom>;
 export function createRoom(q: URLSearchParams) {
   const count = Math.min(32, Number(q.get('phones') ?? 3)), players = [{ id: 'specs', name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: count > NAMES.length ? String(i).padStart(2, '0') + 'W'.repeat(14) : NAMES[i], color: COLORS[i % COLORS.length] }))];
   const district = q.get('district') ?? 'mix';
-  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ seconds: Number(q.get('seconds') ?? 60), district: district === 'mix' ? district : Number(district), format: q.get('format') ?? 'tour', bots: q.get('bots') ?? 'auto', extraCharge: q.get('extraCharge') === '1' }));
+  const state = rules.create({ roomId: 'dev', roundId: 'dev-1', players, seed: Number(q.get('seed') ?? 7), nowMs: 0 }, rules.validateSettings({ seconds: Number(q.get('seconds') ?? 60), district: district === 'mix' ? district : Number(district), turns: Number(q.get('turns') ?? 3), bots: q.get('bots') ?? 'auto', extraCharge: q.get('extraCharge') === '1' }));
   const inputs = new Map<string, Input>(players.map(player => [player.id, rules.neutralInput()])), listeners = new Set<() => void>(), epoch = performance.now(), pilot = new Autopilot();
   let last = 0, selects = 0, pinched = false;
   const serverNowMs = () => performance.now() - epoch;

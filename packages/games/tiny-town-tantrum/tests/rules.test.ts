@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CAR, CHUTE, DIZZY, DRIVE, FLAT, FLY, HAND, HELD, LOTS, RAY, SHOP, SHOPS, STARE, keepOnStreet, lotDistance, node, zapNeed } from '../src/model';
+import { CAR, CHUTE, DIZZY, DRIVE, FLAT, FLY, HAND, HELD, LOTS, RAY, SHOP, SHOPS, SKIP_MS, STARE, keepOnStreet, lotDistance, node, zapNeed } from '../src/model';
 import { rules } from '../src/server';
 import { SPECS, STEP, game, type Game, type Hand } from './harness';
 
@@ -16,7 +16,8 @@ function deliver(g: Game, id: string, index = 0) {
 }
 
 test('settings, inputs and actions are validated', () => {
-  assert.deepEqual(rules.validateSettings({}), { seconds: 60, format: 'tour', district: 'mix', bots: 'auto', extraCharge: false });
+  assert.deepEqual(rules.validateSettings({}), { seconds: 60, turns: 3, district: 'mix', bots: 'auto', extraCharge: false });
+  assert.throws(() => rules.validateSettings({ turns: 2 }), /1, 3 or 6 turns/); assert.throws(() => rules.validateSettings({ format: 'tour' }), /Invalid/);
   for (const extraCharge of ['false', null, 1, {}]) assert.throws(() => rules.validateSettings({ extraCharge }), /Extra charge/);
   assert.throws(() => rules.validateSettings({ seconds: 5 }), /60, 90 or 120/); assert.throws(() => rules.validateSettings({ extra: 1 }), /Invalid/);
   assert.equal(rules.parseInput(null), null);
@@ -36,27 +37,30 @@ test('one person alone: the glasses seat is the giant and four computer drivers 
   g.until(() => g.sim.zaps >= 1, 60000);
   assert(g.sim.tally.delivered + g.sim.tally.stars >= g.sim.need);
 });
-test('computer drivers make it four vehicles, and leave when enough people drive', () => {
-  assert.equal(game({ phones: 1 }).view().drivers.length, 4);
-  assert.equal(game({ phones: 2 }).view().drivers.length, 4);
-  assert.equal(game({ phones: 5 }).view().drivers.length, 4);
+test('everyone on a phone drives; computer drivers make it four vehicles, and leave when enough people drive', () => {
+  assert.deepEqual(game({ phones: 1 }).view().roster.map(seat => seat.bot), [false, false, true, true, true]);
+  assert.equal(game({ phones: 3 }).view().drivers.length, 4);
+  assert.deepEqual(game({ phones: 4 }).view().drivers, ['p0', 'p1', 'p2', 'p3']);
   const full = game({ phones: 8 }).view();
-  assert.equal(full.drivers.length, 7); assert(full.roster.every(seat => !seat.bot)); assert.equal(full.need, zapNeed(7));
-  assert.equal(game({ phones: 3, settings: NO_BOTS }).view().drivers.length, 2);
+  assert.equal(full.drivers.length, 8); assert(full.roster.every(seat => !seat.bot)); assert.equal(full.need, zapNeed(8));
+  assert.deepEqual(game({ phones: 1, settings: NO_BOTS }).view().drivers, ['p0']);
+  // The giant is a player with the name and colour typed in the lobby.
+  assert.deepEqual(full.roster[0], { id: SPECS, name: 'Glasses', color: '#ffffff', bot: false });
 });
 
 test('a turn waits for the glasses, starts on the Start button and not on a stray pinch', () => {
-  const g = game({ settings: NO_BOTS }), giant = g.view().wearer!, driver = g.players.find(player => player.id !== SPECS && player.id !== giant)!.id;
+  const g = game({ settings: NO_BOTS }), driver = 'p0';
   g.advance(3000); assert.equal(g.view().phase, 'handoff');
   g.hands(); g.until(() => g.view().phase === 'ready');
   g.hands(null, { at: [0, .3, 0], pinch: true }); g.advance(300); g.hands(); g.advance(300);
   assert.equal(g.view().phase, 'ready');
   // Nobody swings an arm until the giant says there is room: with people in the room the turn never starts by itself.
   g.advance(45000); assert.equal(g.view().phase, 'ready');
-  g.refuses(driver, { kind: 'start', turn: g.view().turn }, /Only the giant/); g.refuses(giant, { kind: 'start', turn: 99 }, /turn is over/);
-  g.act(giant, { kind: 'start', turn: g.view().turn });
+  g.refuses(driver, { kind: 'start', turn: g.view().turn }, /Only the giant/); g.refuses(SPECS, { kind: 'start', turn: 99 }, /turn is over/);
+  g.refuses(driver, { kind: 'skip', turn: g.view().turn }, /has the glasses on/);
+  g.act(SPECS, { kind: 'start', turn: g.view().turn });
   assert.equal(g.view().phase, 'live'); assert.deepEqual(g.view().drivers, [driver]);
-  g.refuses(giant, { kind: 'skip', turn: g.view().turn }, /Too late/);
+  g.refuses(driver, { kind: 'skip', turn: g.view().turn }, /Too late/);
 });
 
 test('a hand resting on the town does nothing, however long', () => {
@@ -104,7 +108,7 @@ test('a swat sends a vehicle flying; one swatted off the island parachutes back'
 
 test('a quick pinch and release between ticks uses the only tracked hand for both grabs and pats', () => {
   for (const left of [true, false]) for (const high of [true, false]) {
-    const g = game({ phones: 2, settings: NO_BOTS }); g.start();
+    const g = game({ settings: NO_BOTS }); g.start();
     const at: Hand['at'] = [0, high ? .36 : .05, .1];
     // The room receives the released pose with an advanced press count and no active selectHand.
     for (const pinch of [true, false]) { const hand = { at, pinch }; if (left) g.hands(hand); else g.hands(null, hand); }
@@ -173,7 +177,7 @@ test('driving: steering moves the vehicle along the streets, walls stop it, boos
 });
 
 test('leaning in to stare slows the vehicles under the giant\'s nose; a look from standing height does not, and a boost breaks away', () => {
-  const g = game({ phones: 3, settings: NO_BOTS }); g.start();
+  const g = game({ phones: 2, settings: NO_BOTS }); g.start();
   const [id, other] = g.view().drivers, [x, z] = node(1, 1), run = (presses = 0) => { const car = place(g, id, x, z); g.stick(id, 1, 0, presses); g.advance(600); return car.x - x; };
   const free = run();
   assert.equal(g.view().gaze?.[2], 0, 'from over the near edge the giant only looks'); assert.equal(g.view().cars[0][5] & 8, 0);
@@ -187,7 +191,7 @@ test('leaning in to stare slows the vehicles under the giant\'s nose; a look fro
   assert(run(1) > free, 'a boost is not slowed');
 });
 test('batteries: shops restock, a flattened shop sells nothing, vehicles pump it back up', () => {
-  const g = game({ phones: 3, settings: NO_BOTS }); g.start(); const [a, b] = g.view().drivers;
+  const g = game({ phones: 2, settings: NO_BOTS }); g.start(); const [a, b] = g.view().drivers;
   place(g, a, ...kerb()); g.advance(STEP * 2); assert(g.car(a).cargo); assert.equal(g.view().stock[0], 0);
   place(g, b, ...kerb()); g.advance(STEP * 2); assert(!g.car(b).cargo, 'the counter is empty');
   g.advance(SHOP.restockMs); assert(g.car(b).cargo, 'restocked');
@@ -200,7 +204,7 @@ test('batteries: shops restock, a flattened shop sells nothing, vehicles pump it
 });
 
 test('enough batteries fire the ray: the giant is tickled, drops what it holds, and three zaps win the turn for the town', () => {
-  const g = game({ phones: 3, settings: NO_BOTS }); g.start(); const [a, b] = g.view().drivers, need = g.view().need, giant = g.view().wearer!;
+  const g = game({ phones: 2, settings: NO_BOTS }); g.start(); const [a, b] = g.view().drivers, need = g.view().need, giant = SPECS;
   assert.equal(need, zapNeed(2));
   g.sim.star = 3; g.sim.starAt = g.now + 60000; // Keep shops 0 and 1 single-charge for the exact-count test.
   // The giant is holding the other vehicle when the ray fires.
@@ -217,28 +221,49 @@ test('enough batteries fire the ray: the giant is tickled, drops what it holds, 
   assert.deepEqual(view.scores, view.gains);
 });
 
-test('if the clock runs out first the tantrum wins; then the next person is the giant, and the evening ends in a finale', () => {
-  const g = game({ phones: 2, settings: { seconds: 60, bots: 'off' } }); g.start(); const first = g.view().wearer!, second = g.view().drivers[0];
-  g.sim.star = 3; deliver(g, second); g.advance(60000);
-  let view = g.view(); assert.equal(view.phase, 'recap'); assert.equal(view.won, 'giant');
-  const seat = (id: string) => view.roster.findIndex(item => item.id === id);
-  assert.equal(view.gains![seat(first)], 40 + 5 * 3); assert.equal(view.gains![seat(second)], 20);
+test('if the clock runs out first the tantrum wins; the same giant plays the next turn, and only glasses left off for a minute let a phone skip one', () => {
+  const g = game({ settings: { seconds: 60, bots: 'off' } }); g.start(); const driver = 'p0';
+  g.sim.star = 3; deliver(g, driver); g.advance(60000);
+  let view = g.view(); assert.equal(view.phase, 'recap'); assert.equal(view.won, 'giant'); assert.deepEqual(view.gains, [40 + 5 * 3, 20]);
   g.until(() => g.view().phase === 'handoff', 12000); view = g.view();
-  assert.equal(view.wearer, second); assert.deepEqual(view.drivers, [first]); assert.equal(view.turn, 2); assert.equal(view.charge, 0); assert.deepEqual(view.scores, [seat(first) ? 20 : 55, seat(first) ? 55 : 20]);
-  // The second giant would rather not: they pass, and the evening is over.
-  g.refuses(first, { kind: 'skip', turn: 2 }, /Give them a moment/); g.act(second, { kind: 'skip', turn: 2 });
-  assert.equal(g.view().phase, 'finale'); assert.equal(rules.outcome(g.state).complete, false);
-  g.act(first, { kind: 'again', turn: g.view().turn }); assert.equal(g.view().phase, 'handoff'); assert.deepEqual(g.view().scores, [0, 0]); assert.equal(g.view().turn, 3);
-  g.act(g.view().wearer!, { kind: 'skip', turn: 3 }); g.advance(13000); g.act(SPECS, { kind: 'skip', turn: 4 });
+  assert.equal(view.wearer, SPECS); assert.deepEqual(view.drivers, [driver]); assert.equal(view.turn, 2); assert.equal(view.index, 1); assert.equal(view.charge, 0); assert.deepEqual(view.scores, [55, 20]);
+  // The glasses are on a head: no phone can skip the giant's turn, however long the room waits.
+  g.refuses(driver, { kind: 'skip', turn: 2 }, /has the glasses on/); g.advance(SKIP_MS + 5000); assert.equal(g.view().phase, 'ready'); g.refuses(driver, { kind: 'skip', turn: 2 }, /has the glasses on/);
+  // They come off and stay off: after a minute a phone may skip that turn, and the same giant is up for the next one.
+  g.off(); g.until(() => g.view().phase === 'handoff', 3000); g.advance(SKIP_MS - 1000); g.refuses(driver, { kind: 'skip', turn: 2 }, /Give the giant a minute/);
+  g.advance(1100); g.act(driver, { kind: 'skip', turn: 2 }); view = g.view();
+  assert.equal(view.phase, 'handoff'); assert.equal(view.turn, 3); assert.equal(view.index, 2); assert.equal(view.wearer, SPECS); assert.deepEqual(view.drivers, [driver]);
+  g.refuses(driver, { kind: 'skip', turn: 3 }, /Give the giant a minute/); g.advance(SKIP_MS + 100); g.act(driver, { kind: 'skip', turn: 3 });
+  assert.equal(g.view().phase, 'finale'); assert.deepEqual(g.view().scores, [55, 20]); assert.equal(rules.outcome(g.state).complete, false);
+  // Play again, asked for on the phone: the glasses seat is still the giant.
+  g.act(driver, { kind: 'again', turn: g.view().turn }); view = g.view(); assert.equal(view.phase, 'handoff'); assert.deepEqual(view.scores, [0, 0]); assert.equal(view.turn, 4); assert.equal(view.index, 0); assert.equal(view.wearer, SPECS);
+  for (const turn of [4, 5, 6]) { g.advance(SKIP_MS + 100); g.act(driver, { kind: 'skip', turn }); }
   g.advance(21000);
-  const outcome = rules.outcome(g.state); assert.equal(outcome.complete, true); assert.deepEqual(outcome.rows.map(row => row.playerId).sort(), ['p0', 'p1']); assert.equal(outcome.winners.length, 2);
+  const outcome = rules.outcome(g.state); assert.equal(outcome.complete, true); assert.deepEqual(outcome.rows.map(row => row.playerId).sort(), ['p0', SPECS]); assert.equal(outcome.winners.length, 2);
+});
+
+test('a phone that is in the room before the glasses never becomes the giant: three turns, a finale, and the same giant after Play again', () => {
+  const g = game({ phones: 2, phoneFirst: true, settings: { seconds: 45 } });
+  assert.deepEqual(g.players.map(player => player.id), ['p0', 'p1', SPECS]); assert.deepEqual(g.state.turns.order, [SPECS, SPECS, SPECS]);
+  assert.deepEqual(g.view().roster.map(seat => seat.id), [SPECS, 'p0', 'p1', 'bot-1', 'bot-2']); assert.deepEqual(g.view().drivers, ['p0', 'p1', 'bot-1', 'bot-2']);
+  const districts = new Set<number>();
+  for (let index = 0; index < 3; index++) {
+    g.refuses('p0', { kind: 'start', turn: g.view().turn }, /Only the giant/); g.start();
+    assert.equal(g.view().index, index); assert.equal(g.view().turns, 3); districts.add(g.view().district);
+    g.until(() => g.view().phase === 'recap', 46000); g.until(() => g.view().phase !== 'recap', 8000);
+  }
+  // `check()` has held the glasses seat to be the wearer on every tick of all three turns.
+  assert.equal(districts.size, 3); assert.equal(g.view().phase, 'finale'); assert.equal(g.view().wearer, null);
+  assert.deepEqual(rules.outcome(g.state).rows.map(row => row.playerId).sort(), ['p0', 'p1', SPECS]);
+  g.act('p1', { kind: 'again', turn: g.view().turn }); assert.equal(g.view().wearer, SPECS); assert.equal(g.view().index, 0); assert.deepEqual(g.view().drivers, ['p0', 'p1', 'bot-1', 'bot-2']);
 });
 
 test('a giant who walks off for a minute forfeits the turn: no bonus for anyone, and the evening moves on', () => {
   const g = game({ settings: NO_BOTS }); g.start();
-  const giant = g.view().roster.findIndex(seat => seat.id === g.view().wearer);
-  g.off(); g.until(() => g.state.turns.phase === 'paused', 10000); g.until(() => g.state.turns.phase === 'recap', 70000);
-  assert.equal(g.view().won, 'town'); assert.deepEqual(g.view().gains, [0, 0]); assert.equal(g.view().scores[giant], 0);
+  g.off(); g.until(() => g.state.turns.phase === 'paused', 10000); g.refuses('p0', { kind: 'skip', turn: 1 }, /Too late/); g.until(() => g.state.turns.phase === 'recap', 70000);
+  assert.equal(g.view().won, 'town'); assert.deepEqual(g.view().gains, [0, 0]); assert.equal(g.view().scores[0], 0);
+  // The next turn is the same giant's: it waits for the glasses.
+  g.until(() => g.view().phase === 'handoff', 8000); assert.equal(g.view().wearer, SPECS); assert.equal(g.view().index, 1);
 });
 test('a pose that is late or stale: stamps are clamped, and a silent headset has no hands', () => {
   // A headset whose clock is two seconds off still slams: its stamps are clamped to the last quarter second.
@@ -259,9 +284,9 @@ test('a headset whose clock runs ahead, with poses that miss a tick now and then
   for (let tick = 0; tick < 12; tick++) g.advance(STEP, () => { if (tick % 3 === 1) return; const delayed = tick % 3 === 2; g.lag = delayed ? STEP - 17 : -17; g.hands(null, path((tick - (delayed ? 1 : 0)) * STEP)); }, false);
   const [slam] = g.happened('slam'); assert(slam, 'the slam was judged'); assert(Math.abs(slam.a! - 160) <= 12, `judged at ${slam.a! / 100} m/s, not 1.6`); assert.equal(car.state, FLAT);
 });
-test('the fullest room: 32 people, 31 vehicles, every view transportable through a whole turn', () => {
+test('the fullest room: the giant and 32 vehicles, every view transportable through a whole turn', () => {
   const g = game({ phones: 32, settings: { seconds: 60 } }); g.start();
-  const drivers = g.view().drivers; assert.equal(drivers.length, 31);
+  const drivers = g.view().drivers; assert.equal(drivers.length, 32);
   let presses = 0;
   g.advance(60000, elapsed => { drivers.forEach((id, index) => g.stick(id, Math.sin(elapsed / 700 + index), Math.cos(elapsed / 900 + index * 2), elapsed % 4000 < 40 ? ++presses & 255 : presses & 255)); if (elapsed % 1500 < STEP) g.hands({ at: [-.2, .03 + (elapsed % 3000 < 1500 ? .27 : 0), 0] }, { at: [.2, .3 - (elapsed % 3000 < 1500 ? .27 : 0), .1] }); });
   assert.equal(g.view().phase, 'recap'); assert(JSON.stringify(g.view()).length < 10000, `view is ${JSON.stringify(g.view()).length} bytes`);

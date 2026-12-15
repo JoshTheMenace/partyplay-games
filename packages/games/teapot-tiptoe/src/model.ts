@@ -9,11 +9,11 @@ import type { XrTurnPhase } from '../../../party-xr/src/turns';
 
 export const HOUSE_IDS = ['dollhouse', 'castle', 'toyshop', 'hotel'] as const, RULE_IDS = ['classic', 'torch', 'feast'] as const;
 export type HouseId = typeof HOUSE_IDS[number]; export type RuleId = typeof RULE_IDS[number];
-/** `seconds` is the hunt, `hide` the head start (never under 45). `seekers`: how many people wear the glasses in one game, 0 for everyone. */
-export type Settings = { seconds: 45 | 90 | 120 | 150; hide: 45 | 60 | 90; hiders: number; house: 'tour' | HouseId; rule: RuleId; seekers: 0 | 3 | 5 | 8; music: boolean; tune: Partial<Tune> };
+/** `seconds` is the hunt, `hide` the head start (never under 45). `hunts`: how many hunts the giant plays in one game; whoever joined as the glasses is the giant in all of them. */
+export type Settings = { seconds: 45 | 90 | 120 | 150; hide: 45 | 60 | 90; hiders: number; house: 'tour' | HouseId; rule: RuleId; hunts: 1 | 2 | 3 | 4; music: boolean; tune: Partial<Tune> };
 export type Stick = { x: number; y: number };
-/** What a seat holds on the wire: a phone its stick, turned into the house's frame; the glasses their packed pose and how large they show the house. */
-export type Held = Stick | number[] | { pose: number[]; scale: number };
+/** What a seat holds on the wire: a phone its stick, turned into the house's frame; the glasses their packed pose, how large they show the house, and `on` while they are on a head but the house is not yet put down (the pose says not worn until it is). */
+export type Held = Stick | number[] | { pose: number[]; scale: number; on?: boolean };
 /** A stick pushed on a screen whose camera is turned by `yaw`, as a push in the house's frame: up the screen is away from the camera. Kept inside the range the rules accept: a full push, rounded to thousandths and turned, can come to 1.0004. */
 export const turnStick = (stick: Stick, yaw: number): Stick => { const cos = Math.cos(yaw), sin = Math.sin(yaw), clamp = (n: number) => Math.max(-1, Math.min(1, n)); return { x: clamp(stick.x * cos + stick.y * sin), y: clamp(-stick.x * sin + stick.y * cos) }; };
 export type Action = { t: 'start' | 'squeak' | 'shake' | 'haunt' | 'pass'; turn: number } | { t: 'poke'; turn: number; id: number } | { t: 'disguise'; turn: number; on: boolean } | { t: 'tune'; turn: number; key: TuneKey | 'reset'; value: number };
@@ -221,7 +221,7 @@ export type Player = Cast & { score: number; turn: number; role: Role; caught: b
 /**
  * Things that happen. `door`, `prank`, `home` and `yelp` are noises the house makes: `kind` is the doorway, the
  * gadget or the hole. `pop`: a warm-up target burst. `quake`: a Shake is coming. `gold`: a golden crumb appeared.
- * `fool`: a ghost's haunted prop was poked. `skip`: the glasses were passed on.
+ * `fool`: a ghost's haunted prop was poked. `skip`: a hunt the giant never started was skipped.
  */
 export type Fx = { n: number; at: number; t: 'spot' | 'catch' | 'miss' | 'rattle' | 'squeak' | 'door' | 'prank' | 'home' | 'hunt' | 'over' | 'pop' | 'quake' | 'yelp' | 'fool' | 'gold' | 'skip'; x: number; z: number; slot?: number; kind?: number; tier?: number };
 /** The seeker's view: all the TV and the glasses are ever sent. */
@@ -231,8 +231,8 @@ export type View = {
   /** `[score, this turn's points, role (0 idle, 1 hide, 2 seek) + 4 if caught, slot]` for each of the cast. */
   tally: number[];
   house: number; rule: number; turn: number; phase: XrTurnPhase; sub: Sub; wearer: string | null; headset: string;
-  /** Who wears the glasses after this turn, and which turn of how many this is. */
-  next: string | null; nth: number; of: number;
+  /** Which of the giant's hunts this is, of how many; `skip`: the glasses have been off a head for a minute before this hunt, so a phone may skip it. */
+  nth: number; of: number; skip: boolean;
   /** The hunt and the hide in seconds; milliseconds left of each (the hunt's are frozen while paused). */
   seconds: number; hides: number; left: number; hide: number;
   /** The headset's packed pose in the house's frame, and how large the wearer shows the house (thousandths): the giant the phones draw is that much bigger than a person. */
@@ -247,8 +247,8 @@ export type View = {
   drill: number[]; popped: number; shakes: number; quake: number;
   fx: Fx[];
 };
-/** A phone's private view. The wearer's own phone gets `role: 'seek'` and nothing else. `props` is sent about once a second (they do not move): keep the last. */
-export type Own = { role: Role; me: Me | null; mice: number[]; props?: number[]; crumbs: number[] };
+/** A phone's private view; nobody on a phone is ever the seeker. `props` is sent about once a second (they do not move): keep the last. */
+export type Own = { role: Exclude<Role, 'seek'>; me: Me | null; mice: number[]; props?: number[]; crumbs: number[] };
 /**
  * `carry`: 0 nothing, 1 a crumb, 2 the golden one. `done` has a bit for each gadget this mouse has set off; `dusty`: it is
  * running fast enough to leave a trail. A caught mouse is a ghost: `haunt` is the kind of the prop it could shake now (−1:

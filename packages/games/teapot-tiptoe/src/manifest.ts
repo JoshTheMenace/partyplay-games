@@ -1,7 +1,7 @@
 import type { GameManifest } from '../../../party-contract/src/index';
 export const manifest = {
-  contractVersion: '1.0', xrHeadset: true, id: 'teapot-tiptoe', title: 'Teapot Tiptoe', description: 'Hide and seek for XR glasses. One giant hunts through four toy houses. Up to 31 mice disguise themselves, steal crumbs and come back as ghosts.',
-  // One seat is the glasses (a device, not a person); up to 32 people play on phones (MAX_PEOPLE in server.ts). One seat alone plays against computer mice.
+  contractVersion: '1.0', xrHeadset: true, id: 'teapot-tiptoe', title: 'Teapot Tiptoe', description: 'Hide and seek for XR glasses. One giant hunts through four toy houses. Up to 32 mice disguise themselves, steal crumbs and come back as ghosts.',
+  // Whoever joins as the glasses is the giant all game; up to 32 people play on phones (MAX_PEOPLE in server.ts). The glasses alone play against computer mice.
   assetBase: '/games/teapot-tiptoe/', modes: ['shared-display'], players: { min: 1, max: 33 },
   // The phone controller lays itself out for either orientation, and the glasses must never meet a rotate prompt.
   orientation: { controller: 'any', personalView: 'any' }, timing: 'realtime', input: ['state', 'action'],

@@ -1,5 +1,6 @@
 /**
- * Isolated real room and real-time UI test. The browser owner runs solo, pass, phones, crew32 or full.
+ * Isolated real room and real-time UI test. The browser owner runs solo, one, phones, crew32 or full. The phones join before
+ * the glasses do: whoever joins as the glasses wears them every turn and no phone is ever offered them.
  * Full uses two browser phones and one real socket for every other player, with 16-character names at every seat.
  */
 import assert from 'node:assert/strict';
@@ -13,8 +14,8 @@ import { Puppet, Wearer, plant, sent, sleep, spoilers } from './drive.mjs';
 const { values: args } = parseArgs({ options: { port: { type: 'string', default: '4462' }, mode: { type: 'string', default: 'phones' }, out: { type: 'string' } } });
 const base = `http://127.0.0.1:${args.port}`, out = args.out ?? process.env.XR_OUT ?? `output/astra-xr/bad-advice/qa-${args.mode}`;
 const report = { mode: args.mode, base, steps: [], errors: [], warnings: [] };
-const count = { solo: 0, pass: 1, phones: 2, crew32: 32, full: MAX_PHONES }[args.mode];
-assert(count !== undefined, 'Use --mode solo, pass, phones, crew32 or full.');
+const count = { solo: 0, one: 1, phones: 2, crew32: 32, full: MAX_PHONES }[args.mode];
+assert(count !== undefined, 'Use --mode solo, one, phones, crew32 or full.');
 const full = count > 8, phones = [], puppets = [], pages = [], captures = [];
 const note = (step, detail = {}) => { report.steps.push({ step, ...detail }); console.log(new Date().toISOString().slice(11, 19), step, JSON.stringify(detail)); };
 const shot = (page, name) => captureStill(page, `${out}/${name}.png`).catch(error => report.warnings.push(`${name}: ${error.message}`));
@@ -94,7 +95,7 @@ try {
   await click(tv, 'Settings'); await click(tv, 'Game rules');
   await tv.getByLabel('Each contraption gets').selectOption(count ? '45' : '20');
   await tv.getByLabel('Contraptions a turn').selectOption(full ? '4' : count ? '3' : '2');
-  await tv.getByLabel('Turn order').selectOption(full ? 'quick' : 'party');
+  await tv.getByLabel('Game length').selectOption(full ? 'quick' : 'party');
   await shot(tv, '00-tv-settings'); await click(tv, 'Apply settings'); await tv.locator('.pxr-lobby').waitFor();
   for (let i = 0; i < count; i++) {
     const name = full ? `WWWWWWWWWWWWWW${String(i).padStart(2, '0')}` : ['Sam', 'Bo'][i];
@@ -116,7 +117,7 @@ try {
   const begin = async () => {
     await click(tv, 'Start game');
     const v = await phase('ready');
-    assert.equal(v.roster.filter(p => !p.bot).length, Math.max(1, count));
+    assert.equal(v.roster.filter(p => !p.bot).length, count + 1); assert.equal(nameOf(v, v.wearer), 'Glasses');
     assert(v.scores.every(n => n === 0)); return v;
   };
   const wearer = new Wearer(glasses, () => Promise.all([sleep(55), glasses.evaluate(() => new Promise(done => requestAnimationFrame(() => done())))]));
@@ -139,39 +140,27 @@ try {
       if (screen.role !== 'phone') assert(!screen.secret, 'TV or glasses received private state');
     }
     for (const [i, phone] of phones.entries()) {
-      const { view, secret } = screens[i + 2], wearing = nameOf(view, view.wearer) === phone.name;
-      assert.equal(!!secret, !wearing && ['live', 'paused'].includes(view.phase), `wrong private data at ${phone.name}`);
+      const { view, secret } = screens[i + 2];
+      assert.notEqual(nameOf(view, view.wearer), phone.name, `${phone.name} was named as the wearer`);
+      assert.equal(!!secret, ['live', 'paused'].includes(view.phase), `wrong private data at ${phone.name}`);
+      assert.equal(await phone.page.getByRole('button', { name: /my turn|Skip/ }).count(), 0, `${phone.name} was offered the glasses`);
     }
     for (const puppet of puppets) if (puppet.view) {
       assert.deepEqual(spoilers(puppet.view), []);
-      assert.equal(!!puppet.secret, puppet.view.wearer !== puppet.id && ['live', 'paused'].includes(puppet.view.phase));
+      assert.notEqual(puppet.view.wearer, puppet.id); assert.equal(!!puppet.secret, ['live', 'paused'].includes(puppet.view.phase));
     }
     note(`privacy ${label}`, { wearer: nameOf(screens[0].view, screens[0].view.wearer), phones: count });
   };
   const ready = await begin();
   note('round started', { turns: ready.turns, roster: ready.roster.length, cards: ready.advisers.length });
-  if (args.mode === 'pass') {
-    for (const iteration of [0, 1]) {
-      for (let n = 0; n < ready.turns; n++) {
-        const v = await phase('ready', 'handoff');
-        await phones[0].page.locator(`.ba-phone[data-turn="${v.turn}"]`).getByRole('button', { name: 'Skip my turn' }).click();
-        await wait(next => next.turn !== v.turn || next.phase === 'finale', 'turn skipped');
-      }
-      await phase('finale');
-      if (!iteration) {
-        await click(phones[0].page, 'Play again'); const rematch = await phase('ready', 'handoff');
-        note('rematch inside the round', { turn: rematch.turn, scores: rematch.scores });
-      }
-    }
-  } else {
-    const worn = [];
+  {
     for (let turn = 0; turn < ready.turns; turn++) {
-      const start = await phase('ready'), tag = `t${turn + 1}`, who = nameOf(start, start.wearer); worn.push(who);
-      const mine = phones.find(p => p.name === who), advisers = phones.filter(p => p !== mine), active = puppets.filter(p => p.id !== start.wearer);
+      const start = await phase('ready'), tag = `t${turn + 1}`, advisers = phones, active = puppets;
+      assert.equal(nameOf(start, start.wearer), 'Glasses', 'whoever joined as the glasses wears them every turn');
+      if (phones[0]) await phones[0].page.getByText('Glasses has the glasses').waitFor({ timeout: 8000 });
       const take = suffix => Promise.all([shot(tv, `${tag}-${suffix}-tv`), shot(glasses, `${tag}-${suffix}-glasses`), ...advisers.map(({ page }, i) => shot(page, `${tag}-${suffix}-phone${i}`))]);
       await take('a-ready'); await secrets('ready'); await layout(tv, 'ready');
-      if (mine && !turn) await click(mine.page, 'Start my turn');
-      else assert(await wearer.start(), 'Start button never appeared in the glasses');
+      assert(await wearer.start(), 'Start button never appeared in the glasses');
       await phase('live');
       let flags = 0, firstLiar = null;
       for (let round = 0; round < ready.rounds; round++) {
@@ -263,7 +252,7 @@ try {
       ]);
       note('accepted actions', { flags, predictions: locked.ballots, socketAcks: active.flatMap(p => p.acks).length, openedMs: accuse.left, aimedMs: wearer.trace.ms });
       if (full) {
-        assert.equal(flags, (count - 1) * 6); assert.equal(locked.ballots, count - 1);
+        assert.equal(flags, count * 6); assert.equal(locked.ballots, count);
         assert(active.every(p => p.acks.length === 7 && p.acks.every(ack => ack.accepted)));
       }
       capture(take('f-accuse'));
@@ -274,11 +263,10 @@ try {
       note('reveal', recap.reveal);
       await wearer.look(0, PREVIEW.pitch, 2); await sleep(1700); capture(take('g-reveal'));
       await tv.locator('.ba-sums').waitFor({ timeout: 12000 });
-      await sleep(320); capture(take('h-sums')); await Promise.all([layout(tv, 'sums', Math.max(1, count)), secrets('sums')]);
+      await sleep(320); capture(take('h-sums')); await Promise.all([layout(tv, 'sums', count + 1), secrets('sums')]);
     }
-    if (args.mode === 'phones') assert.equal(new Set(worn).size, 2);
   }
-  await phase('finale'); await sleep(350); await layout(tv, 'finale', Math.max(1, count)); await secrets('finale');
+  await phase('finale'); await sleep(350); await layout(tv, 'finale', count + 1); await secrets('finale');
   capture(shot(tv, 'f-tv-finale'), shot(glasses, 'f-glasses-finale'), phones[0] && shot(phones[0].page, 'f-phone-finale'));
   await tv.locator('.kp-round-results').waitFor({ timeout: 60000 }); await sleep(500);
   const names = ready.roster.filter(p => !p.bot).map(p => p.name);

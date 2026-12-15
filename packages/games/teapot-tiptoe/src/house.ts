@@ -179,11 +179,20 @@ export function buildHouse(scope: ResourceScope, options: { cut?: boolean; toast
     /** How the house is lit. See-through glasses add light to the real room, so the wash stays up there; `glow` is the wearer's own brightness; lights out (`dark`) leaves a dim house and the torch. A phone keeps its lights on and is shown the torch's reach (`torch`). */
     light({ additive = false, glow = 1, dark = false, ring = 1, torch: lit = dark }: { additive?: boolean; glow?: number; dark?: boolean; ring?: number; torch?: boolean }) { torch = lit; bold = ring; wash.intensity = (additive ? 2.1 : 1.5) * glow * (dark ? additive ? .5 : .3 : 1); sun.intensity = 1.23 * glow * (dark ? .25 : 1); },
     /** Choosing where the house goes: its outline on the floor, and how far a steady look has got towards putting it down (0 to 1). */
-    placing(on: boolean, progress = 0) { placing = on; outline.visible = on; life.visible = !on; const made = built.get(shown); if (made) made.floor.visible = !on; filling.visible = on && progress > 0; if (filling.visible) { filling.position.y = .014; filling.scale.setScalar(.15 + progress * .75); } },
+    placing(on: boolean, progress = 0) {
+      placing = on; outline.visible = on; life.visible = !on;
+      const made = built.get(shown);
+      if (on) { cover.visible = false; liftAt = 0; if (made) made.all.visible = true; }
+      if (made) made.floor.visible = !on;
+      filling.visible = on && progress > 0;
+      if (filling.visible) { filling.position.y = .014; filling.scale.setScalar(.15 + progress * .75); }
+    },
     /** Where a mouse is drawn right now (smoothed), for a camera to follow. */
     where: (slot: number) => smooth.get(8000 + slot) ?? null,
     /** The dust sheet with the hide's countdown and a hint (read from `from`, the wearer's head in the house's frame), or null for the house: the sheet is whisked up and away as the hunt begins. */
     sheet(text: { count: string; hint: string; popped: number } | null, nowMs: number, from?: readonly number[]) {
+      // Tall scenery can pierce the dust sheet. Bring the house back as the sheet lifts.
+      const made = built.get(shown); if (made) made.all.visible = !text;
       if (text) {
         cover.visible = true; life.visible = false; liftAt = 0; cover.position.y = 0; sheetSide.opacity = sheetTop.opacity = sheetWords.opacity = 1; drawSheet(text.count, text.hint, text.popped);
         // A wearer on a diagonal does not flip it back and forth: it turns only once they are well round the corner.

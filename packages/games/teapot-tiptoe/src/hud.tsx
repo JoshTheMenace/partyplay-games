@@ -27,7 +27,7 @@ export function news(view: View, item: Fx): string {
     case 'pop': return (RULES.drill as readonly number[]).includes(item.tier ?? 0) ? 'Pop! That earns another Shake.' : 'Pop!';
     case 'quake': return !item.tier ? 'The house is shaking! Freeze!' : item.tier > 1 ? `Shake! ${item.tier - 1} ${item.tier === 2 ? 'mouse' : 'mice'} yelped.` : 'Shake! Nobody was moving.';
     case 'gold': return `A golden crumb in the ${(h.rooms[item.kind ?? 0]?.name ?? 'house').toLowerCase()}!`;
-    case 'skip': return 'The glasses are passed on.';
+    case 'skip': return 'That hunt was skipped.';
     default: return '';
   }
 }
@@ -37,19 +37,21 @@ export function toast(view: View, item: Fx): string {
   return item.t === 'catch' ? `Caught ${who}!` : item.t === 'spot' ? `Spotted ${who}!` : item.t === 'fool' ? `Ghost trick! −${RULES.missMs / 1000} s` : item.t === 'miss' ? view.fx.some(other => other.t === 'fool' && other.at === item.at) ? '' : `Just a ${short(KIND_NAMES[item.kind!])} −${RULES.missMs / 1000} s`
     : item.t === 'rattle' ? item.tier ? 'Rattled out!' : `Empty −${RULES.rattleMs / 1000} s` : item.t === 'pop' ? (RULES.drill as readonly number[]).includes(item.tier ?? 0) ? 'Pop! +1 Shake' : 'Pop!' : item.t === 'gold' ? 'Golden crumb!' : item.t === 'yelp' ? 'Eek!' : '';
 }
+/** Between hunts nothing is handed over: the same giant goes again. Empty after the last one. */
+export const upNext = (view: View) => view.nth < view.of ? `Hunt ${view.nth + 1} of ${view.of} is next.` : '';
 /** What every screen says about the turn: a headline and a line under it. */
 export function headline(view: View): [string, string] {
-  const people = players(view), name = (id: string | null) => people.find(person => person.id === id)?.name, wearer = name(view.wearer) ?? 'Seeker', hiders = people.filter(person => person.role === 'hide'), caught = hiders.filter(person => person.caught).length, house = HOUSES[view.house].name, next = name(view.next);
+  const people = players(view), wearer = people.find(person => person.id === view.wearer)?.name ?? 'Seeker', hiders = people.filter(person => person.role === 'hide'), caught = hiders.filter(person => person.caught).length, house = HOUSES[view.house].name;
   if (view.phase === 'finale' || view.phase === 'done') {
     const humans = people.filter(person => !person.bot), best = Math.max(0, ...humans.map(person => person.score)), leaders = humans.filter(person => person.score === best);
     const points = `${best} ${best === 1 ? 'point' : 'points'}`;
     if (humans.length === 1) return [caught === hiders.length ? 'Every mouse caught!' : `Caught ${caught} of ${hiders.length} mice`, `You scored ${points}.`];
     return ['Final standings', leaders.length === 1 ? `${leaders[0].name} wins with ${points}.` : `${leaders.length} players tie at ${points}.`];
   }
-  return view.phase === 'handoff' ? [`${wearer}, you’re up!`, `Sit down, put on the glasses and put ${house} on the floor.`]
+  return view.phase === 'handoff' ? [view.nth > 1 ? `Hunt ${view.nth} of ${view.of}, ${wearer}!` : `${wearer}, you’re up!`, view.nth > 1 ? `With the glasses on, put ${house} on the floor.` : `Sit down, put on the glasses and put ${house} on the floor.`]
     : view.phase === 'ready' ? [`Pinch Start, ${wearer}!`, `The mice get ${view.hides} seconds to hide in ${house}.`]
     : view.phase === 'paused' ? ['Paused', 'The glasses came off. The clock waits.']
-    : view.sub === 'over' ? [caught === hiders.length ? `${wearer} caught them all!` : `${wearer} caught ${caught} of ${hiders.length}`, `${caught === hiders.length ? `With ${clock(view.left)} to spare.` : 'The rest were hiding here.'}${next ? ` ${next} is next.` : ''}`]
+    : view.sub === 'over' ? [caught === hiders.length ? `${wearer} caught them all!` : `${wearer} caught ${caught} of ${hiders.length}`, `${caught === hiders.length ? `With ${clock(view.left)} to spare.` : 'The rest were hiding here.'} ${upNext(view)}`.trim()]
     : view.sub === 'hide' ? [`No peeking! ${Math.ceil(view.hide / 1000)}`, view.popped ? `The mice are hiding. ${wearer} has popped ${view.popped} dust ${view.popped === 1 ? 'bunny' : 'bunnies'}.` : `The mice are hiding. ${wearer} warms up on dust bunnies.`] : ['', ''];
 }
 /** Where somebody stands among the people (computer mice have no score). */
@@ -63,7 +65,7 @@ export function TvHud({ view, nowMs: now }: { view: View; nowMs: number }): Reac
     <header>
       <div className="tt-tv-left">
         {!final && <p className="tt-tv-clock kp-numeral" data-low={hunt && view.left < 10000 || undefined}>{view.sub === 'hide' ? Math.ceil(view.hide / 1000) : clock(view.left)}</p>}
-        <p className="tt-tv-where"><b>{HOUSES[view.house].name}</b>{view.rule > 0 && <em>{RULE_NAMES[view.rule]}</em>}<span>Turn {view.nth} of {view.of}</span></p>
+        <p className="tt-tv-where"><b>{HOUSES[view.house].name}</b>{view.rule > 0 && <em>{RULE_NAMES[view.rule]}</em>}<span>Hunt {view.nth} of {view.of}</span></p>
         {hunt && <p className="tt-tv-shakes" aria-label={`${view.shakes} shakes left`}>Shakes {[0, 1, 2].map(i => <i key={i} data-on={i < view.shakes || undefined}/>)}{view.quake > 0 && <strong>Shaking!</strong>}</p>}
       </div>
       {/* The last turn's parts are over by the final standings, which list everybody. */}

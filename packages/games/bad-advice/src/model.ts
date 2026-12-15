@@ -67,10 +67,8 @@ export const CREWS: Seat[] = ['Sparks', 'Rivets', 'Bolts', 'Gears', 'Springs', '
 }));
 export const deskOf = (view: View, id: string | null) => view.crew.length ? view.crew[view.roster.findIndex(s => s.id === id)] ?? -1 : id ? view.advisers.indexOf(id) : -1;
 export const suspect = (view: View, id: string | null) => view.advisers[deskOf(view, id)] ?? null;
-export const TURN_LIMIT = { quick: 1, party: 4, tour: 8 } as const;
-export function turnCount(count: number, mode: Settings['rotation']) {
-  return Math.min(TURN_LIMIT[mode], Math.max(2, count * (mode === 'tour' ? 2 : 1)));
-}
+/** Turns in one game. Whoever joined as the glasses plays every one of them. */
+export const TURNS = { quick: 1, party: 2, tour: 3 } as const;
 
 /**
  * The workshop, in metres, +Y up, the wearer standing at the origin looking down -Z. The bench is an arc in front of them;
@@ -190,7 +188,7 @@ export type Reveal = { liars: string[]; accused: string | null; caught: boolean;
 export type View = {
   /** Snapshot cache revision: bumps when `roster` changes. */
   rev: number; roster: Seat[];
-  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null; next: string | null;
+  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null;
   /** The contraption of this turn that is up (0-based) and how many there are. */
   round: number; rounds: number;
   /** The part of a live turn, milliseconds into it, and what is left and the whole of its clock. */
@@ -219,8 +217,10 @@ export type View = {
 /** Adviser-only. A bluff is a plausible false clue supplied in the same format as an honest clue. */
 export type Payout = { flags: number; stamp: number; machine: number };
 export type Secret = { payout?: Payout; liar: boolean; clues: Clue[]; answer?: number[]; partners?: string[]; bluff?: Clue[]; votes?: number[]; voters?: number; nudge: number; stamped: boolean; prediction: number; earned: number };
-export type Settings = { pace: 20 | 30 | 45; rounds: 2 | 3 | 4; rotation: keyof typeof TURN_LIMIT; xr: 'vr' | 'ar' };
-export type Action = { kind: 'start' | 'skip' | 'again'; turn: number }
+export type Settings = { pace: 20 | 30 | 45; rounds: 2 | 3 | 4; length: keyof typeof TURNS; xr: 'vr' | 'ar' };
+/** Glasses that stay off a head this long before a turn starts let a phone skip that turn. Never while they are on. */
+export const SKIP_MS = 60000;
+export type Action = { kind: 'start' | 'again' | 'skip'; turn: number }
   | { kind: 'nudge'; turn: number; round: number; option: number; step?: number; stamp?: boolean }
   | { kind: 'scan'; turn: number; round: number; step: number }
   | { kind: 'predict'; turn: number; card: number };

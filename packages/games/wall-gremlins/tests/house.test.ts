@@ -10,6 +10,16 @@ const triples = (house: House) => house.cogSpots.flatMap((a, i) => house.cogSpot
 const dealt = (house: House, machines: Machines) => machines.every((state, at) => house.machines[at].deal[state] > 0);
 const each = (name: string, check: (house: House) => void) => { for (const house of HOUSES) test(`${house.name}: ${name}`, () => check(house)); };
 
+each('tapping any room label chooses its own vent and each dot remains directly selectable', house => {
+  for (const room of house.rooms) {
+    const nodes = house.nodes.filter(n => n.room === room.id);
+    const x = nodes.reduce((sum, n) => sum + n.x, 0) / nodes.length, z = nodes.reduce((sum, n) => sum + n.z, 0) / nodes.length;
+    assert.equal(house.vents[house.ventNear(x, z)]?.room, room.id, room.name);
+  }
+  house.vents.forEach((v, i) => assert.equal(house.ventNear(v.x - v.nx * .25, v.z - v.nz * .25), i));
+  assert.equal(house.ventNear(house.plan.x0 - 4, house.plan.z1 + 4), -1);
+});
+
 test('there is more than one house, each with its own rooms and its own machines', () => {
   assert(HOUSES.length >= 2); assert.equal(new Set(HOUSES.map(house => house.id)).size, HOUSES.length); assert.deepEqual(HOUSES.map(house => house.index), HOUSES.map((_, at) => at));
   const kinds = HOUSES.map(house => house.machines.map(machine => machine.kind).sort().join()); assert.equal(new Set(kinds).size, HOUSES.length, 'no two houses have the same set of machines');

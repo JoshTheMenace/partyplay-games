@@ -6,9 +6,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Results, TvHud } from '../src/hud';
 import { rules } from '../src/server';
-import { optionName } from '../src/model';
+import { SKIP_MS, optionName } from '../src/model';
 import { Phone } from '../src/phone';
-import { game, type Game } from './harness';
+import { SPECS, game, type Game } from './harness';
 
 const phone = (g: Game, playerId: string) => renderToStaticMarkup(createElement(Phone, {
   roomId: 'room', roundId: 'round', playerId, viewRole: 'controller', isHost: false,
@@ -17,11 +17,15 @@ const phone = (g: Game, playerId: string) => renderToStaticMarkup(createElement(
 }));
 const tv = (g: Game) => renderToStaticMarkup(createElement(TvHud, { view: g.view(), serverNowMs: () => g.now }));
 
-test('the TV distinguishes waiting, passing and starting', () => {
+test('the TV names the glasses player while it waits for them, and no phone is offered the turn', () => {
   assert.match(tv(game({ phones: 0 })), /Waiting for the glasses/);
   const g = game({ phones: 2 });
-  assert.match(tv(g), /Turn passes in 60s/);
-  g.wear(); g.until(() => g.view().phase === 'ready');
+  assert.match(tv(g), /Glasses, glasses on!/); assert.match(tv(g), /Waiting for the glasses/);
+  for (const seat of g.state.roster) assert.doesNotMatch(phone(g, seat.id), /Start my turn|Skip|Your turn/);
+  assert.match(phone(g, 'p0'), /Glasses has the glasses/);
+  // Left off for a minute: the phones, and only the phones, can move the room on. Back on a head, the offer goes.
+  g.advance(SKIP_MS + 100); assert.match(phone(g, 'p0'), /Skip this turn/); assert.doesNotMatch(tv(g), /Skip this turn/);
+  g.wear(); g.until(() => g.view().phase === 'ready'); assert.doesNotMatch(phone(g, 'p0'), /Skip/);
   assert.match(tv(g), /Pinch or wait 30s/);
 });
 const results = (g: Game, playerId: string | null) => renderToStaticMarkup(createElement(Results, {
@@ -30,9 +34,9 @@ const results = (g: Game, playerId: string | null) => renderToStaticMarkup(creat
 const role = /Liar · try this bluff|Helper · say this clue|Truth is #/;
 
 test('all seats render private advice, the two-step bench, seven prediction choices and maximum-length standings', () => {
-  const g = game({ phones: MAX_PHONES, settings: { rotation: 'quick', rounds: 4 } });
+  const g = game({ phones: MAX_PHONES, settings: { length: 'quick', rounds: 4 } });
   const a = g.helpers[0], b = g.liars[0];
-  assert.match(phone(g, g.wearer), /Skip my turn/); assert.match(tv(g), /glasses on!/);
+  assert.equal(g.wearer, SPECS); assert.match(tv(g), /glasses on!/);
   g.start(); g.play([true, true, true]); g.until(() => g.state.stage === 'intro'); g.toAdvice();
   for (const seat of g.state.roster) {
     const html = phone(g, seat.id);
@@ -55,15 +59,15 @@ test('all seats render private advice, the two-step bench, seven prediction choi
   assert.doesNotMatch(phone(g, a), /data-card=/); assert.match(phone(g, a), /Predictions closed/);
   g.accuse(g.state.cards[1]); g.until(() => tv(g).includes('ba-sums'));
   const recap = g.view();
-  for (const id of [g.wearer, a, b]) {
+  for (const id of [a, b]) {
     const gain = recap.reveal!.gains[recap.roster.findIndex(seat => seat.id === id)];
     assert.ok(phone(g, id).includes(`<h1>You earned +${gain}</h1>`));
   }
-  assert.equal(tv(g).match(/data-me=/g)?.length, MAX_PHONES);
+  assert.equal(tv(g).match(/data-me=/g)?.length, MAX_PHONES + 1);
   assert.match(tv(g), /data-many="true"/); assert.match(tv(g), /data-columns="3"/);
   g.until(() => g.state.turns.phase === 'finale');
   for (const seat of g.state.roster) assert(tv(g).includes(seat.name));
-  assert.match(phone(g, b), /Play again/); assert.match(phone(g, a), new RegExp(`Rank .* of ${MAX_PHONES}`));
+  assert.match(phone(g, b), /Play again/); assert.match(phone(g, a), new RegExp(`Rank .* of ${MAX_PHONES + 1}`));
 });
 
 test('a live flag stays visible and the private payout adds up across picks without giving away another player’s role', () => {
@@ -91,28 +95,34 @@ test('a live flag stays visible and the private payout adds up across picks with
 test('platform results preserve all long names and ties, with private placement on phones', () => {
   for (const count of [2, 12, 32, MAX_PHONES]) {
     const g = game({ phones: count });
-    const people = g.state.roster.filter(p => !p.bot);
+    const people = g.state.roster.filter(p => !p.bot), total = count + 1;
+    assert.equal(people.length, total, 'the glasses player is on the board with the phones');
     people.forEach((p, index) => { p.score = index < 2 ? 110 : count - index; });
-    const board = results(g, null), columns = Math.min(3, Math.ceil(count / 11));
+    const board = results(g, null), columns = Math.min(3, Math.ceil(total / 11));
     assert.match(board, /2 inventors share the win!/); assert.doesNotMatch(board, /Rank /);
-    assert(board.includes(`data-columns="${columns}"`)); assert(board.includes(`--ba-rows:${Math.ceil(count / columns)}`));
-    assert(board.includes(`data-many="${count > 33}"`)); assert.equal(board.match(/data-win="true"/g)?.length, 2);
-    assert.equal(board.match(/data-me=/g)?.length, count);
+    assert(board.includes(`data-columns="${columns}"`)); assert(board.includes(`--ba-rows:${Math.ceil(total / columns)}`));
+    assert(board.includes(`data-many="${total > 33}"`)); assert.equal(board.match(/data-win="true"/g)?.length, 2);
+    assert.equal(board.match(/data-me=/g)?.length, total);
     for (const p of people) assert(board.includes(`<span>${p.name}</span>`));
     const own = results(g, people.at(-1)!.id);
-    assert(own.includes(`Rank ${count === 2 ? 1 : count} of ${count}`)); assert.equal(own.match(/data-me="true"/g)?.length, 1);
+    assert(own.includes(`Rank ${total} of ${total}`)); assert.equal(own.match(/data-me="true"/g)?.length, 1);
   }
 });
 
-test('a single phone is the wearer and the TV directs them to listen to the computers', () => {
-  const g = game({ phones: 1, settings: { rotation: 'quick', rounds: 2 } });
+test('the glasses alone listen to three computers; one phone is an adviser beside two of them and predicts', () => {
+  const g = game({ phones: 0, settings: { length: 'quick', rounds: 2 } });
   g.start(); g.toAdvice(); assert.match(tv(g), /Three robots/);
   g.solve(); g.until(() => g.state.round === 1); g.solve();
   assert.doesNotMatch(tv(g), /Predict the accusation/);
+  const one = game({ phones: 1, settings: { length: 'quick', rounds: 2 } });
+  assert.equal(one.wearer, SPECS); assert.deepEqual(one.view().advisers.map(id => !!one.state.roster.find(seat => seat.id === id)?.bot).sort(), [false, true, true]);
+  one.start(); one.toAdvice(); assert.match(phone(one, 'p0'), role); assert.doesNotMatch(tv(one), /Three robots/);
+  one.solve(); one.until(() => one.state.round === 1); one.solve();
+  assert.match(tv(one), /Predict the accusation/);
 });
 
 test('solo never presents a phone prediction or a computer score as a real winner', () => {
-  const g = game({ phones: 0, settings: { rotation: 'quick', rounds: 2 } });
+  const g = game({ phones: 0, settings: { length: 'quick', rounds: 2 } });
   g.start(); g.play([false, false]); assert.doesNotMatch(tv(g), /predictions/);
   g.accuse(g.liars[0]); g.until(() => g.state.turns.phase === 'finale');
   assert.match(tv(g), /3 points/); assert.equal(tv(g).match(/data-me=/g)?.length, 1);

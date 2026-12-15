@@ -53,10 +53,10 @@ function target(seen: View, before: View, random: () => number, limited: boolean
 }
 
 const players = [{ id: 'specs', name: 'Glasses', color: '#fff', lobbyChoice: { xr: 'headset', standIn: true } },
-  ...Array.from({ length: 32 }, (_, i) => ({ id: 'p' + i, name: 'P' + i, color: '#ffb500' }))];
+  ...Array.from({ length: 31 }, (_, i) => ({ id: 'p' + i, name: 'P' + i, color: '#ffb500' }))];
 
 export function probe(seed: number, seconds: number, giant: Giant, group: Group, extraCharge = false) {
-  const settings = rules.validateSettings({ seconds, format: 'sprint', bots: 'off', extraCharge });
+  const settings = rules.validateSettings({ seconds, turns: 1, bots: 'off', extraCharge });
   const state = rules.create({ roomId: 'traffic', roundId: 'r1', players, seed, nowMs: 0 }, settings);
   const inputs = new Map<string, Input>(), pilot = new Autopilot(), random = rng(seed), history: View[] = [];
   const [boosters, defenders, min, max] = GROUPS[group];

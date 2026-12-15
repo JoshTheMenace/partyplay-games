@@ -215,8 +215,17 @@ export function buildHouse(def: HouseDef, index: number) {
     for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1], points[i][2] - points[i - 1][2]));
     const made = { points, lengths, total: lengths[lengths.length - 1] }; crawls.set(key, made); return made;
   }
-  /** The vent nearest a point on the plan (a tap on the phone's map). */
-  const ventNear = (x: number, z: number) => vents.reduce((best, v, at) => Math.hypot(v.x - x, v.z - z) < Math.hypot(vents[best].x - x, vents[best].z - z) ? at : best, 0);
+  /** A direct hit wins. Otherwise snap to a vent in the tapped room, even on a large room's label. */
+  const ventNear = (x: number, z: number) => {
+    const home = rooms.find(item => inPoly(item.poly, x, z));
+    let nearest = -1, distance = 2.6, local = -1, localDistance = Infinity;
+    vents.forEach((v, i) => {
+      const d = Math.hypot(v.x - v.nx * .25 - x, v.z - v.nz * .25 - z);
+      if (d < distance) { nearest = i; distance = d; }
+      if (v.room === home?.id && d < localDistance) { local = i; localDistance = d; }
+    });
+    return distance <= .55 || local < 0 ? nearest : local;
+  };
   /** The machine whose lever can be pulled from this vent, or -1. */
   const machineAt = (vent: number) => machines.findIndex(machine => machine.rooms.includes(vents[vent].room));
   /**

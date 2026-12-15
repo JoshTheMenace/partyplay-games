@@ -6,8 +6,8 @@ import { XrSfx } from '../../../party-xr/src/sfx';
 import { SOUNDS } from './audio';
 import { Curio, ChangePair } from './curio';
 import { COVER, Caption, Heard, Name, Scores, tint } from './hud';
-import { BAY_NAMES, COLLECTIONS, COLS, CREWS, KIND, KINDS, PAY, PER_BAY, SLOTS, THINGS, clockText, kindValue, lookName, meddled, saltOf, slotName, slotOnRay, whyNot, withPick, type Action, type Pick, type Secret, type View } from './model';
-import { nameOf, revealNow, wearerName } from './show';
+import { BAY_NAMES, COLLECTIONS, COLS, CREWS, KIND, KINDS, PAY, PER_BAY, SKIP_MS, SLOTS, THINGS, clockText, kindValue, lookName, meddled, saltOf, slotName, slotOnRay, whyNot, withPick, type Action, type Pick, type Secret, type View } from './model';
+import { revealNow, wearerName } from './show';
 import { useScreen } from './store';
 
 type Props = GameViewProps<unknown, Action, View, Secret | null>;
@@ -25,7 +25,7 @@ function Controls({ roomId, roundId, publicView: view, privateView: secret, play
   useScreen('phone', view, secret);
   const [notice, setNotice] = useState({ for: '', text: '' }), [busy, setBusy] = useState(false), sfx = useRef<XrSfx | null>(null);
   const { turn, phase, stage } = view, now = serverNowMs(), me = view.roster.findIndex(seat => seat.id === playerId);
-  const wearing = view.wearer === playerId, who = wearerName(view), mine = secret?.changes.find(change => change.crew === secret.crew);
+  const who = wearerName(view), mine = secret?.changes.find(change => change.crew === secret.crew);
   const chapter = [roomId, roundId, playerId, turn, stage ?? phase].join('|');
   const pose = stage === 'hunt' && view.pose ? unpackPose(view.pose) : null;
   const aim = pose ? slotOnRay(pose.ray, view.scene) : -1;
@@ -65,18 +65,11 @@ function Controls({ roomId, roundId, publicView: view, privateView: secret, play
   </div>);
 
   if (phase === 'handoff' || phase === 'ready') return sheet(<>
-    <p className="kp-eyebrow">{COLLECTIONS[view.collection].title} · {view.index + 1}/{view.turns}</p>
-    {wearing ? <>
-      <h1>You’re the detective!</h1>
-      <p>Put the glasses on. Stay in place and look around. Mark two shelves, then pinch what changed.</p>
-      <ArcadeButton size="lg" tone="lime" disabled={phase !== 'ready'} onClick={() => void act({ kind: 'start', turn })}>{phase === 'ready' ? 'Start my turn' : 'Waiting for glasses…'}</ArcadeButton>
-      <ArcadeButton tone="ghost" onClick={() => void act({ kind: 'skip', turn })}>Skip my turn</ArcadeButton>
-    </> : <>
-      <h1><Name name={who}/> has the glasses</h1>
-      <p>{view.grouped ? 'Vote on a trick with your crew. Most votes wins. First vote breaks a tie. Every voter can score.' : 'Secretly pick an exhibit and a trick. Bold changes pay more if they go unnoticed.'}</p>
-      <p>Then predict the catch count and rattle decoys to fool the detective.</p>
-      {now - view.phaseAt >= 12000 && <ArcadeButton tone="ghost" onClick={() => void act({ kind: 'skip', turn })}>Skip this turn</ArcadeButton>}
-    </>}
+    <p className="kp-eyebrow">{COLLECTIONS[view.collection].title} · Turn {view.index + 1} of {view.turns}</p>
+    <h1><Name name={who}/> has the glasses</h1>
+    <p>{view.grouped ? 'Vote on a trick with your crew. Most votes wins. First vote breaks a tie. Every voter can score.' : 'Secretly pick an exhibit and a trick. Bold changes pay more if they go unnoticed.'}</p>
+    <p>Then predict the catch count and rattle decoys to fool the detective.</p>
+    {phase === 'handoff' && serverNowMs() - view.phaseAt >= SKIP_MS && <ArcadeButton tone="ghost" onClick={() => void act({ kind: 'skip', turn: view.turn })}>Glasses still off · Skip this turn</ArcadeButton>}
   </>);
 
   if (phase === 'finale' || phase === 'done') return sheet(<>
@@ -87,19 +80,18 @@ function Controls({ roomId, roundId, publicView: view, privateView: secret, play
   if (view.reveal) {
     const index = revealNow(view, now)?.index ?? -1, receipt = view.reveal.receipts[me];
     return sheet(index < view.reveal.items.length ? <Caption view={view} index={index}/> : <>
-      <p className="kp-eyebrow">{view.reveal.abandoned ? 'Turn cancelled' : wearing ? 'Detective' : 'Meddler'} · {view.scores[me] ?? 0} total</p>
+      <p className="kp-eyebrow">{view.reveal.abandoned ? 'Turn cancelled' : 'Meddler'} · {view.scores[me] ?? 0} total</p>
       <h1 className="so-gain">+{view.reveal.gains[me] ?? 0}</h1>
-      {view.next && <p>{view.next === playerId ? 'You wear the glasses next!' : `Next up · ${nameOf(view, view.next)}`}</p>}
-      {!view.reveal.abandoned && (wearing ? <p>{view.tally.found} caught · {view.tally.wrong} misses</p> : receipt && <>
+      {!view.reveal.abandoned && receipt && <>
         <p>Trick +{receipt.survival} · Dare +{receipt.dare}<br/>Bait +{receipt.bait} · Prediction +{receipt.forecast}</p>
         <p>Up to {PAY.cap} points per turn</p>
-      </>)}
+      </>}
     </>, false);
   }
   if (!secret) return sheet(<>
     <p className="kp-eyebrow">{clockText(view.left)}</p>
-    <h1>{wearing ? 'Eyes up, detective!' : 'Watch the cabinet'}</h1>
-    <p>{stage === 'study' ? 'Point and pinch in the glasses to mark two shelves.' : 'Point at what changed and pinch. Hold up an open hand to scan.'}</p>
+    <h1>Watch the cabinet</h1>
+    <p><Name name={who}/> has the glasses.</p>
     <Heard view={view}/>
   </>);
   if (stage === 'dark') {
@@ -151,7 +143,8 @@ function Desk({ chapter, view, secret, act, aim, hot }: { chapter: string; view:
     swap ? 'Swap with…' : kinds ? THINGS[look[0]].name : pick ? crew ? 'Vote saved' : 'Trick saved' : crew ? 'Vote on a trick' : 'Pick an exhibit';
   const sub = hunt ? `${view.tally.found}/${view.saboteurs} caught · ${secret.left} ${secret.left === 1 ? 'rattle' : 'rattles'}` :
     crew ? `${CREWS[secret.crew]} · ${secret.members} voters` : COLLECTIONS[collection].title;
-  const status = (choice: Pick) => `${KIND[KINDS[choice.kind]].label} · ${THINGS[secret.base[choice.a][0]].name}`;
+  const exhibit = (index: number) => THINGS[secret.base[index][0]].name;
+  const status = ({ kind, a, b }: Pick) => `${KIND[KINDS[kind]].label} · ${exhibit(a)}${b === undefined ? '' : ` & ${exhibit(b)}`}`;
   const menu = kinds ? <div className="so-grid so-kinds">
     {KINDS.map((kind, index) => {
       const why = whyNot(kind, look), choice = { a: slot, kind: index }, on = same(pick, choice);

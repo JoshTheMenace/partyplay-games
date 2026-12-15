@@ -91,7 +91,7 @@ export const ARENA = {
   /** A standing eye height outside this range is taken as the nearest end (a child, a tall adult); a gentle turn may be played seated. */
   standMin: 1.15, standMax: 1.9, sitMin: .95,
 } as const;
-/** The most people a room holds besides the glasses: see DESIGN.md "The roster". */
+/** The most people on phones a room holds besides the wearer: see DESIGN.md "The roster". */
 export const MAX_PEOPLE = 32;
 /** How many chefs stand at the counter at once. More throwers than this take the counter in shifts, and the rest run the kitchen. */
 export const LINE = 6;
@@ -170,18 +170,18 @@ export type Settings = {
   kitchen: 'tour' | KitchenId;
   /** House rules: rush hour has no warm-up and reloads faster; golden hour deals a golden item now and then. */
   rule: 'classic' | 'rush' | 'golden';
-  /** Most people who wear the glasses in one evening; 0 is everyone. */
-  wearers: 0 | 4 | 8;
+  /** Turns the wearer plays in one game. */
+  turns: 1 | 3 | 5;
   bots: 'auto' | 'none'; world: 'ar' | 'vr';
-  /** Everyone plays gentle turns: nothing to duck, slower food, seated is fine. A wearer can also choose it for their own turn. */
+  /** Every turn is gentle: nothing to duck, slower food, seated is fine. The wearer can also choose it from the glasses. */
   gentle: boolean;
-  /** A first-time wearer is taught to dodge, wipe, swat and punch before their clock starts. */
+  /** The wearer is taught to dodge, wipe, swat and punch before the clock of their first turn starts. */
   lesson: boolean;
   music: boolean;
   /** The evening's starting values for the tuning table; only what differs from the defaults. */
   tune: Partial<Tune>;
 };
-export const DEFAULT_SETTINGS: Settings = { length: 'full', kitchen: 'tour', rule: 'classic', wearers: 8, bots: 'auto', world: 'ar', gentle: false, lesson: true, music: true, tune: {} };
+export const DEFAULT_SETTINGS: Settings = { length: 'full', kitchen: 'tour', rule: 'classic', turns: 3, bots: 'auto', world: 'ar', gentle: false, lesson: true, music: true, tune: {} };
 /**
  * The shape of a turn, in milliseconds of play: the kitchen's plain food only until `warm`, everything until `frenzy`, then
  * the room charges the big one for `charge`. Volleys fire at `volleys`; the house lobs the gadget at `gadget`. The wearer starts
@@ -335,7 +335,7 @@ export const AWARDS: Record<AwardId, { title: string; line(count: number): strin
   butter: { title: 'Butterfingers', line: n => `${n} throws at nobody at all` },
 };
 /** The end of the evening: the best moments again, then who earned what. */
-export type Show = { clips: Clip[]; awards: { id: AwardId; who: number; count: number }[]; /** Evening out an evening in which not everybody wore the glasses: above zero, credited to everyone who never did; below, its size to everyone who did (0: everybody wore them, or it came out even). */ house: number };
+export type Show = { clips: Clip[]; awards: { id: AwardId; who: number; count: number }[] };
 /** How the finale's time is spent, in milliseconds from its start: a title, each clip, each award, then the scores. */
 export const SHOW = { titleMs: 2600, clipMs: 7800, awardMs: 3600, scoresMs: 26000 } as const;
 export const showMs = (show: Pick<Show, 'clips' | 'awards'> | null) => show ? (show.clips.length ? SHOW.titleMs + show.clips.length * SHOW.clipMs : 0) + show.awards.length * SHOW.awardMs : 0;
@@ -346,20 +346,20 @@ export function showAt(show: Show | null, ms: number): { part: 'title' } | { par
   return ms < show.awards.length * SHOW.awardMs ? { part: 'award', index: Math.floor(ms / SHOW.awardMs), ms: ms % SHOW.awardMs } : { part: 'scores' };
 }
 export type Base = {
-  /** People first (phone seats, or the headset seat itself when it plays alone), then computer chefs. */
+  /** The wearer (whoever joined as the glasses), then the people on phones, then computer chefs. */
   roster: Person[];
   /** Roster indices of everyone throwing this turn. */
   throwers: number[];
   /** Who is at the counter now, left to right as the wearer sees them, and who takes it at the next shift ([] when there is none). */
   line: number[]; next: number[];
-  /** Roster index of who wears the glasses this turn, or −1 in the finale. */
+  /** Roster index of the wearer (always 0), or −1 in the finale. */
   wearer: number;
-  /** Wearing order as roster indices. */
-  order: number[];
+  /** Which of the wearer's turns this is, from 1, and how many they play. */
+  turnOf: [number, number];
   length: Settings['length']; rule: Settings['rule']; kitchen: KitchenId; music: boolean;
   /** A personal gentle turn can be switched off. A room-wide one cannot. */
   gentle: boolean; gentleForAll?: true; teach: boolean;
-  /** The glasses' own seat id, so that seat knows it is the device. */
+  /** The wearer's seat id. */
   headset: string;
   tune: Tune;
   /** The turn's best moment, from the recap on. */
@@ -426,12 +426,10 @@ export type View = {
   /** Per roster index: total score, and this turn's part of it. */
   scores: number[]; turnScores: number[];
   tally: Tally;
-  /** From this server time anyone may skip a named wearer who has not started; 0 when there is nobody to skip to. */
+  /** From this server time a phone may skip a turn whose wearer has left the glasses off; 0 while they are on, when there is nothing to skip or nobody to do it. */
   skipAt: number;
   /** Omitted while learning the controls alone, tuning, or calibrating. */
   autoStartAt?: number;
-  /** Roster index at the recap, after skipping absent phones. */
-  nextWearer?: number;
 };
 export type HeadInput = { k: 'h'; /** The headset's estimate of the server clock when this pose was sampled. */ t: number; /** party-xr packed pose. */ p: number[]; /** The wearer has a panel open or is pointing at a button: a pinch now is not "go", and the turn does not start itself. */ b?: 1 };
 /**
@@ -443,6 +441,6 @@ export type HeadInput = { k: 'h'; /** The headset's estimate of the server clock
 export type PhoneInput = { k: 'p'; n: number; f: [number, number]; m: number; w: number; s: number; o: number; c: number; a?: [number, number] };
 export type Input = HeadInput | PhoneInput | { k: 'n' };
 export type Action =
-  | { type: 'start' | 'again' | 'skip' | 'gentle' | 'calibrate' | 'taught'; turn: number }
+  | { type: 'again' | 'skip' | 'gentle' | 'calibrate' | 'taught'; turn: number }
   /** One number of the tuning table; `key: 'reset'` puts every one back. */
   | { type: 'tune'; turn: number; key: TuneKey | 'reset'; value: number };

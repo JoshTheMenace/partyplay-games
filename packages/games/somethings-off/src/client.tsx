@@ -11,13 +11,13 @@ const Cabinet = lazy(() => import('./scene'));
 
 export const client: GameClientModule<unknown, Action, Settings, View, Secret | null> = {
   sceneSeat: seat => seat.viewRole === 'display' || isHeadsetSeat(seat),
-  LobbyView: props => <XrLobbyView {...props} cover={COVER} title="Something’s Off" prefer={props.settings.xr ?? 'vr'} phones="Take turns as detective. On your phone, change an exhibit in secret and set bait to throw the detective off."/>,
+  LobbyView: props => <XrLobbyView {...props} cover={COVER} title="Something’s Off" prefer={props.settings.xr ?? 'vr'} phones="Change an exhibit in secret, then set bait to throw the detective off."/>,
   SceneView: props => <Suspense fallback={null}><Cabinet {...props}/></Suspense>,
   DisplayView: () => null,
   ControllerView: Phone,
   SettingsView: ({ settings, onChange, disabled }) => <div className="so-settings">
     <label>Visit length<select value={settings.length ?? 'tour'} disabled={disabled} onChange={event => onChange({ ...settings, length: event.target.value as Settings['length'] })}>
-      <option value="single">One turn · about 2 min</option><option value="tour">Up to 4 turns · 2 solo</option><option value="long">Up to 6 turns · 3 solo</option>
+      <option value="single">One turn · about 2 min</option><option value="tour">Three turns · about 5 min</option><option value="long">Five turns · about 8 min</option>
     </select></label>
     <label>Exhibition<select value={settings.collection ?? -1} disabled={disabled} onChange={event => onChange({ ...settings, collection: Number(event.target.value) })}>
       <option value={-1}>Mystery tour · changes each turn</option>{COLLECTIONS.map((c, i) => <option key={c.title} value={i}>{c.title}</option>)}
@@ -28,7 +28,7 @@ export const client: GameClientModule<unknown, Action, Settings, View, Secret | 
     <label>The glasses show<select value={settings.xr ?? 'vr'} disabled={disabled} onChange={event => onChange({ ...settings, xr: event.target.value as Settings['xr'] })}>
       <option value="vr">The curiosity shop (VR)</option><option value="ar">Your own room (AR)</option>
     </select></label>
-    <ToggleRow label="Fill with computer meddlers (always on solo)" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
+    <ToggleRow label="Fill with computer meddlers (always on with no phones)" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
   </div>,
   InstructionsView: () => <>
     <h2>Catch the meddlers</h2>

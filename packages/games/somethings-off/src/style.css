@@ -235,7 +235,7 @@
   .so-sheet .so-pair { gap: .2em; }
   .so-sheet .so-pair .so-curio { width: 20cqh; }
   .so-sheet .so-caption { flex-direction: row; }
-  .so-desk { grid-template: 1fr 1fr / 38% minmax(0,1fr); padding: 6px; min-height: 216px; gap: .5rem; }
+  .so-desk { grid-template: 1fr minmax(max-content,1fr) / 38% minmax(0,1fr); padding: 6px; min-height: 216px; gap: .5rem; }
   .so-rack { grid-area: 1 / 2 / span 2; display: grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr); }
   .so-rack:has(.so-back + .so-bays) { grid-template-columns: auto minmax(0,1fr); }
   .so-rack:has(.so-back + .so-bays) .so-back { font-size: 0; width: 44px; }
@@ -247,7 +247,7 @@
   .so-kinds b { right: .26rem; bottom: .18em; }
   .so-desk header { flex-direction: column-reverse; text-align: center; justify-content: center; }
   .so-desk output { font-size: 1.68rem; }
-  .so-desk footer .kp-btn { font-size: 1rem; padding: .3em; }
+  .so-desk footer .kp-btn { font-size: .95rem; padding: .3em; }
   .so-desk footer p, .so-desk header p { font-size: .9rem; }
 }
 @keyframes so-arrive { from { transform: translateY(.4em); opacity: .55; } }

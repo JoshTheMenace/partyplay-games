@@ -19,7 +19,7 @@ if (!shared) {
 }
 // Several phones share one page on the stage; each frame stands for its own device.
 if (shared) window.addEventListener('blur', event => event.stopImmediatePropagation(), true);
-const wearer = state.turns.order[0], playerId = role === 'headset' ? 'specs' : role === 'phone' ? q.get('as') ?? players.find(player => player.id !== 'specs' && player.id !== wearer)?.id ?? 'p0' : null;
+const playerId = role === 'headset' ? 'specs' : role === 'phone' ? q.get('as') ?? 'p0' : null;
 
 function Seat() {
   const [, render] = useState(0), [ready, setReady] = useState(false), [signal] = useState(() => new AbortController().signal);
@@ -37,7 +37,7 @@ function Seat() {
 }
 /** All four screens of a party, as the demo video lays them out. */
 function Stage() {
-  const people = players.filter(player => player.id !== 'specs' && player.id !== wearer).slice(0, 2), frame = (query: string, style: CSSProperties) => <iframe key={query} src={`?${query}&shared=1`} style={{ border: 0, borderRadius: 10, ...style }}/>;
+  const people = players.filter(player => player.id !== 'specs').slice(0, 2), frame = (query: string, style: CSSProperties) => <iframe key={query} src={`?${query}&shared=1`} style={{ border: 0, borderRadius: 10, ...style }}/>;
   return <div style={{ display: 'grid', gridTemplateColumns: '880px 380px', gap: 10, padding: 10, background: '#05071a', width: 1280, height: 720, boxSizing: 'border-box' }}>
     <div style={{ display: 'grid', gridTemplateRows: '495px 1fr', gap: 10 }}>{frame('view=tv', { width: 880, height: 495 })}{frame('view=headset', { width: 352, height: 195 })}</div>
     <div style={{ display: 'flex', gap: 10 }}>{people.map(player => frame(`view=phone&as=${player.id}`, { width: 366, height: 792, transform: 'scale(.5)', transformOrigin: 'top left', marginRight: -183, flex: 'none' }))}</div>

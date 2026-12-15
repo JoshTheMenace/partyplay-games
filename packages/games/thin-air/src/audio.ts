@@ -74,7 +74,4 @@ export const SOUNDS: Record<string, SfxRecipe> = {
   gallery: s => { s.noise({ ms: 700, from: 600, to: 5000, gain: .3, q: 1.4 }); s.tone({ from: 1047, ms: 500, at: 230, gain: .1 }); },
   /** An award is handed out: three quick high chimes over a low note. */
   award: s => { for (const [index, note] of [1568, 1976, 2637].entries()) s.tone({ from: note, ms: 500, at: index * 70, gain: .13 }); s.tone({ type: 'triangle', from: 392, ms: 500, gain: .16 }); },
-  // Phones.
-  /** "You are up": three square steps, played on the wearer's own phone with a buzz. */
-  you: s => { for (const [index, note] of [523, 659, 880].entries()) s.tone({ type: 'square', from: note, ms: 300, at: index * 150, gain: .13 }); },
 };

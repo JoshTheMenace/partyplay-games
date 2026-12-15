@@ -1,5 +1,5 @@
 /**
- * A scripted evening for the balance tests and the balance tool: a wearer of a given skill who leans, ducks, threads, swats,
+ * A scripted game for the balance tests and the balance tool (`people` counts the wearer): a wearer of a given skill who leans, ducks, threads, swats,
  * wipes, fans, blocks, sprays, rings and punches about as a person would (late, and not always), and people on phones who
  * throw whenever they may, hold their aim for a volley, send orders from the kitchen, pump the big one and wipe their
  * screens. It reads the flights in the air, which a person does with their eyes.

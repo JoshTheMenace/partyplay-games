@@ -5,7 +5,7 @@ import { unpackPose } from '../../../party-xr/src/pose';
 import { HOUSES, guideHeading, guideTo } from './houses';
 import { KIND_NAMES, RULES, gazeOf, padCount, players, readCrumbs, readMice, readProps, readTune, turnStick, type Action, type Held, type MouseView, type Own, type View } from './model';
 import { Shade, paintMap } from './map';
-import { RULE_BLURBS, RULE_NAMES, Standings, clock, headline, news } from './hud';
+import { RULE_BLURBS, RULE_NAMES, Standings, clock, headline, news, upNext } from './hud';
 import type { Feed } from './phone3d';
 
 // three.js reaches a phone only when it hides, and only where it will draw.
@@ -145,18 +145,14 @@ export function Phone(props: Props) {
   // The glasses' own page: everything the wearer needs is drawn in the scene.
   if (playerId === view.headset || !own) return null;
   if (own.me && (view.sub === 'hide' || view.sub === 'hunt')) return <Hider {...props}/>;
-  const seeking = own.role === 'seek', waiting = view.phase === 'handoff' || view.phase === 'ready', send = (t: 'start' | 'pass') => void sendAction({ t, turn: view.turn }).then(result => setError(result.accepted ? null : result.reason ?? 'Not yet.'), () => setError('Not sent. Try again.'));
+  const skip = () => void sendAction({ t: 'pass', turn: view.turn }).then(result => setError(result.accepted ? null : result.reason ?? 'Not yet.'), () => setError('Not sent. Try again.'));
   return <Panel className="tt-wait">
-    <p className="kp-eyebrow">{house.name}{view.rule > 0 && ` · ${RULE_NAMES[view.rule]}`} · turn {view.nth} of {view.of}</p>
+    <p className="kp-eyebrow">{house.name}{view.rule > 0 && ` · ${RULE_NAMES[view.rule]}`} · hunt {view.nth} of {view.of}</p>
     {view.phase === 'finale' || view.phase === 'done' ? <><h1>Final standings</h1><p>{headline(view)[1]}</p><Standings view={view} me={playerId}/></>
-      : view.sub === 'over' ? <><h1>{seeking ? 'Glasses off!' : 'Turn over'}</h1>{view.next && <p>{view.next === playerId ? <b>You wear the glasses next.</b> : <><b>{name(view.next)}</b> wears the glasses next.</>}</p>}<Standings view={view} me={playerId}/></>
-      : seeking ? <><h1>{view.phase === 'handoff' ? 'You’re the seeker!' : view.sub === 'wait' ? 'Pinch Start' : view.phase === 'paused' ? 'Paused' : `Seeking · ${clock(view.left)}`}</h1>
-        <p>{view.phase === 'handoff' ? `Sit down, put on the glasses, look at the floor and pinch to put ${house.name} there.` : view.sub === 'wait' ? 'Start is under the sign past the house. If the pinch is not picked up, start from here.' : view.phase === 'paused' ? 'Put the glasses back on to carry on.' : 'Your phone has nothing to tell you. Use your eyes.'}</p>
-        {view.phase === 'ready' && <ArcadeButton size="xl" tone="lime" onClick={() => send('start')}>Start the hunt</ArcadeButton>}
-        {waiting && <ArcadeButton tone="ghost" onClick={() => send('pass')}>Not this time: pass the glasses on</ArcadeButton>}</>
-      : own.role === 'hide' ? <><h1>Get ready to hide</h1><p><b>{name(view.wearer)}</b> is putting on the glasses. Once they start you have {view.hides} seconds before they can see {house.name}.</p>
+      : view.sub === 'over' ? <><h1>Hunt over</h1>{upNext(view) && <p>{upNext(view)} <b>{name(view.wearer)}</b> hunts again.</p>}<Standings view={view} me={playerId}/></>
+      : own.role === 'hide' ? <><h1>Get ready to hide</h1><p><b>{name(view.wearer)}</b> {view.nth > 1 ? 'hunts again' : 'is putting on the glasses'}. Once they start you have {view.hides} seconds before they can see {house.name}.</p>
         <p className="kp-muted">{view.rule > 0 && <b>{RULE_NAMES[view.rule]}: {RULE_BLURBS[view.rule]} </b>}Use the stick to run. Drag the room to look around. Visit two purple pads and try a disguise for five quiet seconds. Carry crumbs home and freeze in the light. Caught? You come back as a ghost.</p>
-        {waiting && <details className="tt-pass"><summary>{name(view.wearer)} is not coming?</summary><ArcadeButton tone="ghost" onClick={() => send('pass')}>Skip this turn with the glasses</ArcadeButton></details>}</>
+        {view.skip && <details className="tt-pass"><summary>The glasses have been off for a minute. {name(view.wearer)} is not coming?</summary><ArcadeButton tone="ghost" onClick={skip}>Skip this hunt</ArcadeButton></details>}</>
       : <><h1>Watching this one</h1><p>You joined after the game began. Follow the TV; you are in from the next game.</p></>}
     {error && <StatusNotice tone="error">{error}</StatusNotice>}
   </Panel>;

@@ -4,7 +4,7 @@ import { angleBetween, forward, mixPose, packPose, quatFromYawPitch, restPose, u
 import { FlinchMeter, HeadMotion, flinchScore } from '../src/flinch';
 import { MAX_ROOM_PLAYERS } from '../../party-contract/src/index';
 import { computerFill, computerPlayers, headsetWait, isHeadsetSeat, isStandInSeat, parseXrSeat, roundXrSeats, splitXrSeats, validateXrStart } from '../src/seats';
-import { XR_TURN_DEFAULTS, createXrTurns, finishXrTurn, restartXrTurns, skipXrTurn, startXrTurn, stepXrTurns, xrNextWearer, xrRemainingMs, xrTurnOrder, xrWearer, type XrTurnEvent } from '../src/turns';
+import { XR_TURN_DEFAULTS, createXrTurns, finishXrTurn, restartXrTurns, skipXrTurn, startXrTurn, stepXrTurns, xrRemainingMs, xrTurnOrder, xrWearer, xrWearerOrder, type XrTurnEvent } from '../src/turns';
 import { PoseHistory, PoseTrack } from '../src/track';
 
 const near = (a: number, b: number, epsilon = 1e-3) => assert(Math.abs(a - b) <= epsilon, `${a} is not within ${epsilon} of ${b}`);
@@ -118,13 +118,14 @@ test('headset-seat rules: one device seat, people are the phones, bad choices ar
   assert.equal(computerFill(0, 2), 2); assert.equal(computerFill(3, 2), 0); assert.deepEqual(computerPlayers(2).map(bot => bot.id), ['bot-1', 'bot-2']); assert(computerPlayers(9).length <= 6);
 });
 
-test('turn rotation: everyone wears once in a seeded order, laps repeat it, solo is one wearer', () => {
+test('one wearer: the glasses seat wears every turn; the seeded shuffle deals phone-side parts only', () => {
+  assert.deepEqual(xrWearerOrder('glasses'), ['glasses']); assert.deepEqual(xrWearerOrder('glasses', 3), ['glasses', 'glasses', 'glasses']); assert.deepEqual(xrWearerOrder('glasses', 0), ['glasses']);
   const people = ['ann', 'bo', 'cy', 'di'], order = xrTurnOrder(people, 7);
   assert.deepEqual([...order].sort(), people); assert.deepEqual(xrTurnOrder(people, 7), order); assert.notDeepEqual(xrTurnOrder(people, 8), order);
   assert.deepEqual(xrTurnOrder(people, 7, 2), [...order, ...order]); assert.deepEqual(xrTurnOrder(['glasses'], 1), ['glasses']); assert.throws(() => createXrTurns([], 0));
 });
-test('turn director: waits for a worn headset, starts on select, pauses on a drop, recaps, rotates and finishes', () => {
-  const config = { ...XR_TURN_DEFAULTS, turnMs: 60000, recapMs: 5000, finaleMs: 8000, readyMs: 0 }, turns = createXrTurns(['ann', 'bo'], 0);
+test('turn director: waits for a worn headset, starts on select, pauses on a drop, recaps, gives the same wearer their next turn and finishes', () => {
+  const config = { ...XR_TURN_DEFAULTS, turnMs: 60000, recapMs: 5000, finaleMs: 8000, readyMs: 0 }, turns = createXrTurns(xrWearerOrder('ann', 2), 0);
   let now = 0, selects = 0; const log: XrTurnEvent[] = [];
   const run = (ms: number, worn: boolean | null) => { for (const end = now + ms; now < end; now += 100) log.push(...stepXrTurns(turns, now, worn === null ? null : { worn, selects }, config)); };
   run(3000, null); assert.equal(turns.phase, 'handoff'); assert.equal(xrWearer(turns), 'ann'); assert.equal(xrRemainingMs(turns, now, config), 60000);
@@ -136,37 +137,23 @@ test('turn director: waits for a worn headset, starts on select, pauses on a dro
   const frozen = turns.remainingMs; run(20000, false); assert.equal(xrRemainingMs(turns, now, config), frozen); assert(frozen > 44000, 'the clock is credited back to the drop');
   run(1000, true); assert.equal(turns.phase, 'live'); near(xrRemainingMs(turns, now, config), frozen, 250);
   assert.equal(finishXrTurn(turns, now), true); assert.equal(turns.phase, 'recap'); assert.equal(finishXrTurn(turns, now), false);
-  run(5100, true); assert.equal(turns.phase, 'handoff'); assert.equal(xrWearer(turns), 'bo'); assert.equal(turns.turn, 2);
+  run(5100, true); assert.equal(turns.phase, 'handoff'); assert.equal(xrWearer(turns), 'ann'); assert.equal(turns.turn, 2);
   run(1000, true); assert.equal(turns.phase, 'ready'); run(2100, null); assert.equal(turns.phase, 'handoff', 'a headset that leaves before the start returns to handoff');
-  run(1000, true); assert.equal(startXrTurn(turns, now, config), true, 'the wearer’s phone can start the turn'); assert.equal(startXrTurn(turns, now, config), false);
+  run(1000, true); assert.equal(startXrTurn(turns, now, config), true, 'the glasses seat can start the turn without a pinch'); assert.equal(startXrTurn(turns, now, config), false);
   run(60100, true); assert.equal(turns.phase, 'recap'); run(5100, true); assert.equal(turns.phase, 'finale'); assert.equal(xrWearer(turns), null);
   run(8100, true); assert.equal(turns.phase, 'done'); assert.deepEqual(log, ['ready', 'start', 'pause', 'resume', 'next', 'ready', 'ready', 'timeout', 'finale', 'done']);
-  restartXrTurns(turns, ['bo', 'ann'], now); assert.equal(turns.phase, 'handoff'); assert.equal(turns.turn, 3); assert.equal(xrWearer(turns), 'bo');
+  restartXrTurns(turns, xrWearerOrder('ann', 2), now); assert.equal(turns.phase, 'handoff'); assert.equal(turns.turn, 3); assert.equal(xrWearer(turns), 'ann');
 });
-test('turn director: a person who passes is skipped from handoff or ready, without a recap', () => {
-  const turns = createXrTurns(['ann', 'bo'], 0); let now = 0;
-  assert.equal(skipXrTurn(turns, now), 'next'); assert.equal(xrWearer(turns), 'bo'); assert.equal(turns.turn, 2); assert.equal(turns.phase, 'handoff');
+test('turn director: glasses left off: the waiting turn is dropped from handoff or ready, without a recap, and the same wearer has the next', () => {
+  const turns = createXrTurns(xrWearerOrder('ann', 2), 0); let now = 0;
+  assert.equal(skipXrTurn(turns, now), 'next'); assert.equal(xrWearer(turns), 'ann'); assert.equal(turns.turn, 2); assert.equal(turns.phase, 'handoff');
   for (; now < 1000; now += 100) stepXrTurns(turns, now, { worn: true, selects: 0 }); assert.equal(turns.phase, 'ready');
   stepXrTurns(turns, now, { worn: true, selects: 1 }); assert.equal(turns.phase, 'live'); assert.equal(skipXrTurn(turns, now), null, 'a running turn is finished, not skipped');
   const last = createXrTurns(['ann'], 0); assert.equal(skipXrTurn(last, 0), 'finale'); assert.equal(last.phase, 'finale');
 });
-test('a pass goes to the next connected wearer in one step and leaves room to reconnect', () => {
-  const turns = createXrTurns(['ann', 'bo', 'cy', 'dee', 'elle', 'fred'], 100);
-  assert.equal(xrNextWearer(turns, id => id === 'dee'), 'dee');
-  assert.equal(xrWearer(turns), 'ann');
-  assert.equal(skipXrTurn(turns, 300, id => id === 'dee'), 'next');
-  assert.equal(xrWearer(turns), 'dee'); assert.equal(turns.turn, 2);
-  assert.equal(xrNextWearer(turns, () => false), 'elle');
-  assert.equal(skipXrTurn(turns, 400, () => false), 'next');
-  assert.equal(xrWearer(turns), 'elle'); assert.equal(turns.turn, 3);
-  assert.equal(skipXrTurn(turns, 500, () => true), 'next');
-  assert.equal(xrWearer(turns), 'fred');
-  assert.equal(xrNextWearer(turns), null);
-  assert.equal(skipXrTurn(turns, 600, () => false), 'finale');
-});
-test('turn director: auto-starts after readyMs, forfeits an abandoned turn and skips people whose phones are gone', () => {
-  const config = { ...XR_TURN_DEFAULTS, turnMs: 30000, recapMs: 1000, readyMs: 5000, abandonMs: 10000 }, turns = createXrTurns(['ann', 'bo', 'cy'], 0), log: XrTurnEvent[] = [];
-  let now = 0; const run = (ms: number, worn: boolean) => { for (const end = now + ms; now < end; now += 100) log.push(...stepXrTurns(turns, now, { worn, selects: 0 }, config, id => id !== 'bo')); };
+test('turn director: auto-starts after readyMs and forfeits an abandoned turn; the wearer keeps their next one', () => {
+  const config = { ...XR_TURN_DEFAULTS, turnMs: 30000, recapMs: 1000, readyMs: 5000, abandonMs: 10000 }, turns = createXrTurns(xrWearerOrder('ann', 3), 0), log: XrTurnEvent[] = [];
+  let now = 0; const run = (ms: number, worn: boolean) => { for (const end = now + ms; now < end; now += 100) log.push(...stepXrTurns(turns, now, { worn, selects: 0 }, config)); };
   run(900, true); run(5000, true); assert.equal(turns.phase, 'live'); run(3000, false); assert.equal(turns.phase, 'paused'); run(9100, false); assert.equal(turns.phase, 'recap');
-  run(1100, false); assert.equal(xrWearer(turns), 'cy', 'bo is away and is skipped'); assert.deepEqual(log, ['ready', 'start', 'pause', 'abandon', 'next']);
+  run(1100, false); assert.equal(xrWearer(turns), 'ann'); assert.equal(turns.turn, 2); assert.deepEqual(log, ['ready', 'start', 'pause', 'abandon', 'next']);
 });

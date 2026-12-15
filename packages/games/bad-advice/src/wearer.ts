@@ -49,7 +49,6 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   cue.layers.set(XR_LAYERS.wearer); cue.renderOrder = 940; cue.visible = false; headset.camera.add(cue); scope.defer(() => cue.removeFromParent());
   const show = (panel: XrPanel, content: XrPanelContent | null) => { panel.mesh.visible = !!content; if (content) panel.set(content); };
   const at = new Vector3(), from = new Vector3(), hand: Hand = { grip: null, latch: true };
-  let lastWearer: string | null = null;
   let placed = -1, turn = -1, phase = '', chapter = '', told = '', low = false, says = 0, spokeAt = -1e9, spoke = 0, committed = -1;
   const project = (x: number, y: number, z: number): [number, number] | null => { stage.group.updateWorldMatrix(true, false); const p = stage.group.localToWorld(at.set(x, y, z)).project(headset.camera); return p.z < 1 && Math.abs(p.x) < .98 && Math.abs(p.y) < .98 ? [p.x, p.y] : null; };
   const hook = {
@@ -75,8 +74,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
       frames++;
       const { publicView: view, serverNowMs } = props(); banner.update(xr.nowMs);
       if (!view) { for (const panel of [card, start, name, scan]) panel.mesh.visible = false; cue.visible = false; return; }
-      const now = serverNowMs(), live = view.phase === 'live', stageNow = stageOf(view), alone = solo(view), me = view.roster.findIndex(seat => seat.id === view.wearer), reveal = revealNow(view, now), kind = view.rig ? KINDS[view.rig.kind] : null;
-      if (view.wearer) lastWearer = view.wearer;
+      const now = serverNowMs(), live = view.phase === 'live', stageNow = stageOf(view), alone = solo(view), me = view.roster.findIndex(seat => seat.id === view.headsetId), reveal = revealNow(view, now), kind = view.rig ? KINDS[view.rig.kind] : null;
       if (view.turn !== turn) { turn = view.turn; hand.grip = null; hand.latch = true; says = 0; }
       const ready = view.phase === 'ready';
       if (view.phase !== phase) { if (view.phase === 'paused') banner.hold({ title: 'Paused', footer: 'Put the glasses back on', tone: 'coral' }); else if (phase === 'paused' || phase === 'recap') banner.hide(); phase = view.phase; }
@@ -119,20 +117,23 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
         else if (stageNow === 'result' && view.result) banner.show(view.result.ok ? { eyebrow: 'It worked!', title: `+${worth(view.rig!.steps)} points`, tone: 'lime' } : { eyebrow: view.result.why === 'time' ? 'Too slow' : 'Wrong one', title: line.title, tone: 'coral' }, xr.nowMs, 2800);
         else if (stageNow === 'accuse') banner.show({ eyebrow: 'Find a liar • +3', title: 'Pinch and hold one name', footer: 'Check the flags they got right.', tone: 'grape' }, xr.nowMs, 3400);
       }
-      if (live && stageNow === 'result' && view.round + 1 === view.rounds && view.t >= 2800 && view.roster.some(seat => !seat.bot && seat.id !== view.wearer))
+      if (live && stageNow === 'result' && view.round + 1 === view.rounds && view.t >= 2800 && !alone)
         banner.hold({ title: 'Phones are predicting', footer: `Pick a liar next · ${clockText(TIME.predict - view.t)}s`, tone: 'grape' });
       if (live && (stageNow === 'advice' || stageNow === 'accuse') && !low && view.left <= 6800 && view.left > 0) { low = true; banner.show({ title: stageNow === 'advice' ? 'Last chance!' : 'Accuse a liar!', tone: 'coral' }, xr.nowMs, 1400); }
       if (reveal) { const beat = `${reveal.beat}|${reveal.focus}`; if (beat !== told) { told = beat; if (reveal.beat === 'sums') banner.hide(); else banner.hold({ eyebrow: line.eyebrow, title: line.title, tone: line.tone }); } } else told = '';
       show(card, ready ? {
-        eyebrow: `${alone ? 'Solo' : nameOf(view, view.wearer)} · turn ${view.index + 1} of ${view.turns}`,
+        eyebrow: `${nameOf(view, view.headsetId)} · turn ${view.index + 1} of ${view.turns}`,
         title: 'Bad Advice',
         lines: [`Listen to the clues. ${liars === 1 ? 'One adviser lies.' : view.crew.length ? 'Two crews lie.' : 'Two advisers lie.'}`, 'Point and pinch for 1 second. Release to cancel.', 'Pinch Scan for one true clue each turn.', 'After the last machine, accuse a liar.'],
         tone: 'sun',
-      } : reveal?.beat === 'sums' ? { eyebrow: view.reveal!.abandoned ? 'Turn abandoned' : view.reveal!.caught ? 'You caught a liar!' : view.reveal!.accused ? 'You accused a helper' : 'Nobody accused', title: `+${view.reveal!.gains[me] ?? 0} points`, lines: [`Lying this turn · ${view.reveal!.liars.map(id => nameOf(view, id)).join(' and ')}`], footer: view.index + 1 === view.turns ? 'Final scores coming up' : alone ? 'Another turn coming up' : view.next ? `Pass to ${nameOf(view, view.next)}` : 'Pass the glasses on', tone: 'sun' }
-        : view.phase === 'finale' ? { eyebrow: 'Final scores', title: alone ? `${view.scores[0]} points!` : 'Top inventors', lines: alone ? ['Try another set of machines.'] : standings(view).slice(0, 5).map(row => `${row.name}  ${row.score}`), footer: alone ? 'Thanks for playing!' : standingOf(view, lastWearer) ?? 'Full scores on your phone', tone: 'sun' } : null);
-      show(start, ready ? { title: 'Pinch to start', footer: view.left ? `Turn passes in ${clockText(view.left)}s` : `Starts in ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}s`, tone: 'lime' } : view.phase === 'finale' ? { title: 'Play again', footer: 'Point here and pinch', tone: 'lime' } : null);
+      } : reveal?.beat === 'sums' ? { eyebrow: view.reveal!.abandoned ? 'Turn abandoned' : view.reveal!.caught ? 'You caught a liar!' : view.reveal!.accused ? 'You accused a helper' : 'Nobody accused', title: `+${view.reveal!.gains[me] ?? 0} points`, lines: [`Lying this turn · ${view.reveal!.liars.map(id => nameOf(view, id)).join(' and ')}`], footer: view.index + 1 === view.turns ? 'Final scores coming up' : `Turn ${view.index + 2} of ${view.turns} coming up`, tone: 'sun' }
+        : view.phase === 'finale' ? { eyebrow: 'Final scores', title: alone ? `${view.scores[0]} points!` : 'Top inventors', lines: alone ? ['Try another set of machines.'] : standings(view).slice(0, 5).map(row => `${row.name}  ${row.score}`), footer: alone ? 'Thanks for playing!' : standingOf(view, view.headsetId) ?? 'Full scores on your phone', tone: 'sun' } : null);
+      show(start, ready ? { title: 'Pinch to start', footer: view.left ? `Skipping in ${clockText(view.left)}s` : `Starts in ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}s`, tone: 'lime' } : view.phase === 'finale' ? { title: 'Play again', footer: 'Point here and pinch', tone: 'lime' } : null);
       // A computer adviser has just spoken: its words go under the wearer's eyes as well as in its bubble, and an arrow points at it if it is out of view. The arrow also points back at the bench when they turn away.
       if (live && stageNow === 'advice' && view.says.length > says && !(view.scan && banner.panel.mesh.visible)) { const [adviser, text] = view.says[view.says.length - 1]; spoke = adviser; spokeAt = xr.nowMs; banner.show({ eyebrow: `${nameOf(view, view.advisers[adviser])} says`, title: text, tone: 'cream' }, xr.nowMs, 3000); } says = view.rig ? view.says.length : 0;
+      // Keep the machine clock in play. Otherwise a head-locked message would repeat the sign right behind it.
+      const timed = live && (stageNow === 'advice' || stageNow === 'accuse');
+      world.shop.sign.mesh.visible = !card.mesh.visible && (timed || !banner.panel.mesh.visible);
       const pull = kind && PULL[kind], targetName = onThing ? `#${hover + 1} · ${optionName(view.rig!.options[hover])}` : onCard ? nameOf(view, view.advisers[hover]) : null;
       const gesture = pull ? `Hold or ${pull > 0 ? 'lift' : 'pull down'}` : 'Keep holding';
       show(name, live && targetName && !banner.panel.mesh.visible ? { title: targetName, footer: grip ? gesture : onCard ? `${recordOf(view, hover)} · hold to accuse` : 'Pinch and hold', tone: grip ? 'sun' : 'cream', progress: grip ? Math.floor(grip[1] / 5) / 20 : undefined } : null);

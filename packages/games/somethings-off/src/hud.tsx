@@ -3,7 +3,7 @@ import { BadgeCheck, Crown, Search, Sparkles } from 'lucide-react';
 import { ChangePair } from './curio';
 import { XR_TURN_DEFAULTS } from '../../../party-xr/src/turns';
 import { COLLECTIONS, SEALS, clockText, type View } from './model';
-import { clues, eventLine, nameOf, playing, revealLine, revealNow, scanText, wearerName } from './show';
+import { clues, eventLine, playing, revealLine, revealNow, scanText, wearerName } from './show';
 
 export const COVER = '/games/somethings-off/cover.webp';
 export const tint = (view: View) => ({ '--so-ink': COLLECTIONS[view.collection].ink, '--so-gem': COLLECTIONS[view.collection].gem }) as CSSProperties;
@@ -18,7 +18,7 @@ export function Scores({ view, playerId, final = false }: { view: View; playerId
   const ranks = new Map<number, number>();
   rows.forEach((row, i) => { if (!ranks.has(row.score)) ranks.set(row.score, i + 1); });
   return <section className="so-rank" data-columns={columns} data-large={rows.length > 33}>
-    <p className="kp-eyebrow">{final ? 'Something’s Off  ·  Final scores' : `Turn ${view.index + 1} of ${view.turns}${view.next ? ` · Next up · ${nameOf(view, view.next)}` : ''}`}</p>
+    <p className="kp-eyebrow">{final ? 'Something’s Off  ·  Final scores' : `Turn ${view.index + 1} of ${view.turns}`}</p>
     <h1>{final ? win : recap}</h1>
     {personal && rows.length > 5 && <p className="so-personal">You · #{ranks.get(personal.score)} · {personal.score} points</p>}
     <ol className="so-gains" style={{ '--so-rows': Math.ceil(rows.length / columns) } as CSSProperties}>
@@ -58,10 +58,10 @@ export function TvHud({ view, serverNowMs }: { view: View; serverNowMs(): number
       <img src={COVER} alt=""/>
       <div>
         <p className="kp-eyebrow">{COLLECTIONS[view.collection].title} · Turn {view.index + 1} of {view.turns}</p>
-        <h1>{view.wearer === view.headsetId ? 'Glasses on!' : <><Name name={who + ','}/> glasses on!</>}</h1>
+        <h1><Name name={who + ','}/> glasses on!</h1>
         <p><Search/> <span><b>Detective</b> · Memorise for 20s. Mark two shelves, then hunt for changes.</span></p>
         <p><Sparkles/> <span><b>Phones</b> · {view.grouped ? 'Vote in crews. Everyone who votes can earn points.' : 'Pick a trick and a target.'} Fool the detective to score.</span></p>
-        <strong>{view.left ? `Turn passes in ${clockText(view.left)}` : view.phase === 'ready' ? `Pinch or wait ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}` : 'Waiting for the glasses…'}</strong>
+        <strong>{view.left ? `Glasses left the room. Skipping this turn in ${clockText(view.left)}` : view.phase === 'ready' ? `Pinch or wait ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}` : 'Waiting for the glasses…'}</strong>
       </div>
     </div>}
     {view.phase === 'paused' && <div className="so-card"><h1>Clock paused</h1><p>Put the glasses back on to continue.</p></div>}
@@ -82,7 +82,7 @@ export function TvHud({ view, serverNowMs }: { view: View; serverNowMs(): number
     {told && !summing && <Caption view={view} index={told.index}/>}
     {(summing || view.phase === 'finale') && <div className="so-card so-summary">
       <Scores view={view} final={!summing}/>
-      {!summing && !view.roster.some(row => row.id === view.headsetId) && <p>Tap Play again on a phone for the next group of detectives.</p>}
+      {!summing && view.roster.some(row => !row.bot && row.id !== view.headsetId) && <p>Tap Play again on a phone for another visit.</p>}
     </div>}
   </div>;
 }

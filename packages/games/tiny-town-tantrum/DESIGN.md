@@ -6,11 +6,11 @@ A giant sees a miniature town within arm's reach. A driver sees that same giant 
 
 ## Turns and seats
 
-`src/server.ts` wraps the shared XR turn director. A shuffled human queue feeds Sprint (1 turn), Tour (3 turns, 2 for a pair) or Relay (6 turns). In-round rematches rotate that queue and reset match points. A larger group can keep passing the glasses without committing to 32 turns. The wearer gets one scoring seat, even with no phones. With phones present, the headset is a separate device and the wearer is one of the phone players. Bots fill to four cars by default, always when playing alone. They never enter the standings.
+`src/server.ts` wraps the shared XR turn director. Whoever joined as the glasses is the giant for every turn (`xrWearerOrder`). That seat scores under the name typed in the lobby, and nobody on a phone is offered the glasses. The host chooses 1, 3 or 6 turns for the giant. Everyone on a phone drives in every turn. In-round rematches reset match points and keep the same giant. Bots fill to four cars by default, always when playing alone. They never enter the standings.
 
-- **Handoff and ready.** A stable worn pose opens the placement controls. Either the headset or the named player can confirm start. The named player can pass, and others can skip after 12 seconds. No ready countdown starts play.
+- **Handoff and ready.** A stable worn pose opens the placement controls. Only the glasses can confirm start. If the glasses stay off for a minute before a turn starts, a phone can skip that turn. The same giant has the next one, or the final scores follow. No ready countdown starts play.
 - **Live.** Each turn lasts 45, 60, 90 or 120 seconds, ending immediately on the third zap. A lost headset pauses after a two-second grace period. The clock resumes after 800 ms back on. A minute away gives the town the turn without bonuses. An absent phone stops driving, collecting or scoring team bonuses and resets its input counter on return.
-- **Recap and finale.** Seven seconds to see the winning side and gains, then another handoff or a 16-second final scoreboard. **Play again** works in the glasses and on phones here. Otherwise the platform receives all scores and tied ranks. A platform replay in the same room resets the scores and continues the queue. A pass counts as an offer.
+- **Recap and finale.** Seven seconds to see the winning side and gains, then the giant's next turn or a 16-second final scoreboard. **Play again** works in the glasses and on phones here. Otherwise the platform receives all scores and tied ranks. A platform replay in the same room resets the scores and keeps the same giant.
 
 ## Town and drivers
 
@@ -26,7 +26,7 @@ The shop with a star changes every 10.5 seconds. Its battery gives two charge. A
 
 A stick points relative to the chase camera. Holding **Route** with a neutral stick uses the street navigation in `src/bot.ts` at 80–98% speed. The driver still handles dodging, shortcuts, boosts and shields. Loaded cars travel at 80% speed. Boost doubles unloaded speed for 650 ms every 3.5 seconds. Shield blocks one hit for up to 1.45 seconds every 8.2 seconds. Street pads have a separate 3.6-second lockout.
 
-The 32-phone limit leaves one wearer and 31 moving vehicles on a one-meter board. The starting grid offers 24 crossings and eight additional positions along the curbs. Higher traffic would need more road space or another job for extra players. Each shop rotates priority among waiting cars. The full-room test requires all 31 drivers to make a delivery in a Route-only run against a still giant.
+The 32-phone limit puts 32 moving vehicles on a one-meter board. The starting grid offers 24 crossings and eight additional positions along the curbs, one for each. Higher traffic would need more road space or another job for extra players. Each shop rotates priority among waiting cars. The full-room test requires all 32 drivers to make a delivery in a Route-only run against a still giant.
 
 The starting grid faces open streets. At an outer curb the camera turns toward an interior crossing so the player can steer up to get back into town. The street arrow and compass share a waypoint. They point to the nearest stocked shop, then guide loaded cars toward the ray via a plaza crossing where buildings block the direct route. A nearby hand warns vulnerable drivers and lights Shield when available. Pressing Shield with the other thumb leaves steering active.
 
@@ -64,7 +64,9 @@ Simulation runs at 30 Hz and public snapshots at 20 Hz. The cache revision cover
 
 The first six hits pay full points. Further hits scale by `min(1, sqrt(4 / cars))`, rounded to at least one. Intercepting a star adds two points and popping a shield is worth one. The giant earns at most eight points per pat, including flattened buildings and popped shields. Every affected car still reacts and every successful block still pays its driver in full.
 
-`zapNeed` grows with fleet size and turn length. At 60 seconds, four cars need seven charge per zap and 31 need 63. `shopDelay` starts at six seconds and shrinks above four cars to keep the counters moving. **Expert drivers** adds `ceil(need / 5)` charge to each zap without changing controls, cooldowns or points. Use it when the group consistently wins with time to spare. At capacity the 45 / 60 / 90 / 120 second targets rise from 47 / 63 / 94 / 125 to 57 / 76 / 113 / 150.
+`zapNeed` grows with fleet size and turn length. At 60 seconds, four cars need seven charge per zap and 32 need 65. `shopDelay` starts at six seconds and shrinks above four cars to keep the counters moving. **Expert drivers** adds `ceil(need / 5)` charge to each zap without changing controls, cooldowns or points. Use it when the group consistently wins with time to spare. At capacity the 45 / 60 / 90 / 120 second targets rise from 48 / 65 / 97 / 129 to 58 / 78 / 117 / 155.
+
+2026-12-14: the probe results below predate the one-wearer change. They were measured when one phone player wore the glasses, so N phones meant N − 1 cars and every player was the giant once. Now all N drive and the glasses seat is the giant in every turn. Scoring is unchanged.
 
 ```sh
 # phones, seconds, optional headset sample interval in ms, optional active defense

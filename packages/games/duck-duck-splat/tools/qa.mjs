@@ -1,19 +1,22 @@
 /**
  * QA scenarios for a real Duck Duck Splat room, run by the XR demo recorder (packages/party-xr/tools/record-demo.mjs) on its
  * stepped clock, so a busy machine cannot fake a bug. DDS_QA picks one:
- *   loop   two people, quick turns: a first-time wearer taught by the lesson (timed), started by a pinch; the second wearer
- *          measures their swat, asks for a gentle turn, turns a tuning number and waves the lesson away inside the glasses and
- *          starts from their own phone; the evening's show, the platform's results, Play again, the next round's first throw
- *   solo   the glasses alone against three computer chefs, through the lesson, the show, the results and Play again
- *   full   the advertised maximum, thirty-two people (two phone pages and thirty seats that are only a socket), four of them
- *          wearing: one whole turn with shifts at the counter, orders from the kitchen and everybody charging the big one
- *          (who did nothing is counted), a wearer skipped by somebody else after the wait, the rest passing, the house's
- *          credit in the final scores, Same again
+ * Whoever joins as the glasses wears them every turn (2026-12-14); no phone is offered them. The recorder seats the glasses
+ * first, so the order the owner reported (a phone in the room and Ready before the glasses join) is tools/qa-room.mjs and
+ * tests/room.test.ts.
+ *   loop   the glasses and two phones, three quick turns: the wearer taught by the lesson (timed) before the first; before
+ *          the second they measure their swat, ask for a gentle turn and turn a tuning number inside the glasses; every
+ *          turn started by a pinch; the show, the platform's results, Play again, the next round's first throw
+ *   solo   the glasses alone against three computer chefs, one turn: the lesson, the show, the results and Play again
+ *   full   the advertised maximum, the glasses and thirty-two phones (two phone pages and thirty seats that are only a
+ *          socket): one whole turn with shifts at the counter, orders from the kitchen and everybody charging the big one
+ *          (who did nothing is counted), then the wearer keeps the room waiting and a phone skips each turn left, to the
+ *          final scores, Same again
  *   pinch  the glasses alone, before a turn: every button in the glasses pressed the way a wearer does it, the ray pointed at it
  *          and a pinch (the other scenarios call a button's handler), and a pinch at the card for "go"
  *   party  what a real party does to it: a sixteen-letter name, a chef's phone reloading mid-turn and throwing again, hands
  *          lost by tracking, somebody leaving for good, somebody arriving late, the glasses coming off mid-turn and going back
- *          on, a turn passed, a seated gentle turn chosen from a phone, the host changing kitchen and house rules between
+ *          on, a turn skipped, a seated gentle turn chosen in the glasses, the host changing kitchen and house rules between
  *          rounds, Play again with the late arrival playing
  * Every screen is photographed at each checkpoint and report.json lists what was checked, in DDS_OUT (default
  * output/xr-prototypes/duck-duck-splat/qa/<mode>/). Only the last two seconds are filmed: the checks are the evidence.
@@ -31,9 +34,9 @@ const MODE = process.env.DDS_QA ?? 'loop', OUT = resolve(process.env.DDS_OUT ?? 
 const CROWD = ['Ada', 'Cy', 'Dee', 'Eve', 'Flo', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit', 'Lou', 'Max', 'Nell', 'Oz', 'Pip', 'Quin', 'Ray', 'Sky', 'Tess', 'Uma', 'Val', 'Wes', 'Xan', 'Yas', 'Zed', 'Ash', 'Bea', 'Cal', 'Dot', 'Eli'];
 const SETUP = {
   loop: { phones: ['Sam', 'Bo'], extra: [], rules: { length: 'quick', world: 'vr' } },
-  solo: { phones: [], extra: [], rules: { length: 'quick', world: 'vr' } },
+  solo: { phones: [], extra: [], rules: { length: 'quick', world: 'vr', turns: 1 } },
   pinch: { phones: [], extra: [], rules: { length: 'quick', world: 'vr' } },
-  full: { phones: ['Sam', 'Bo'], extra: CROWD, rules: { length: 'quick', world: 'vr', wearers: 4, lesson: false } },
+  full: { phones: ['Sam', 'Bo'], extra: CROWD, rules: { length: 'quick', world: 'vr', lesson: false } },
   party: { phones: ['Sam', LONG], extra: ['Ada', 'Cy'], rules: { length: 'quick', world: 'vr', lesson: false, kitchen: 'parlour' } },
 }[MODE];
 const puppets = [], sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -46,7 +49,7 @@ export default {
     for (const name of SETUP.extra) { const puppet = await new Puppet(base, code, name).joined; puppet.ready(); puppets.push(puppet); }
   },
   async play(ctx) {
-    const { tv, headset, phones, fps, base, code } = ctx, people = !phones.length ? 1 : phones.length + SETUP.extra.length; ctx.record(false);
+    const { tv, headset, phones, fps, base, code } = ctx, chefs = phones.length + SETUP.extra.length, people = chefs + 1; ctx.record(false);
     let lastPhoto = '';
     const screens = [['tv', tv], ['glasses', headset], ...phones.map((phone, index) => [`phone${index + 1}`, phone.page])], PANES = { tv: 'tv', glasses: 'wearer', phone1: 'phone0', phone2: 'phone1' }, report = { mode: MODE, fps, people, checks: [], turns: [], shots: [], measured: {} };
     mkdirSync(OUT, { recursive: true }); for (const [name, page] of screens) { page.on('pageerror', error => console.log(`  PAGE ERROR on ${name}: ${(error.stack ?? error.message).slice(0, 900)}`)); page.on('console', said => { if (/socket closed/.test(said.text())) (report.socketsClosed ??= []).push(`${name}: ${said.text()}`); if (said.type() === 'error' || /context|WebGL|socket closed|clock answer/i.test(said.text())) console.log(`  CONSOLE on ${name}: ${said.text().slice(0, 400)}`); }); }
@@ -76,7 +79,19 @@ export default {
           now.names.forEach((_, index) => { const row = turn[index], n = now.kt[index * 6 + 3], order = now.kt[index * 6 + 1]; if (row.n0 < 0) row.n0 = n; row.throws = Math.max(row.throws, n - row.n0); if (row.throws && row.first === undefined && open[key]) row.first = +((now.now - open[key]) / 1000).toFixed(1); if (order && !row.had) row.orders++; row.had = order; row.taps = Math.max(row.taps, now.kt[index * 6 + 4]); if (now.line.includes(index)) row.counter++; });
         }
         // A filmed phone that gets creamed, and whether its thumb then rubs it clean through the real cream sheet.
-        if (++frames % 4 === 0) for (const phone of phones) { const mine = await look(phone.page); if (!mine) continue; if (mine.creamed && !creamed) { creamed = phone.name; await ctx.frame(6); await shoot(`creamed-${phone.name.split(' ')[0].toLowerCase()}`); } else if (creamed === phone.name && !mine.creamed && mine.phase === 'live') rubbed = true; }
+        if (++frames % 4 === 0) for (const phone of phones) {
+          const mine = await look(phone.page);
+          if (!mine) continue;
+          if (mine.creamed && !creamed) {
+            creamed = phone.name;
+            await ctx.frame(6); await shoot(`creamed-${phone.name.split(' ')[0].toLowerCase()}`);
+            const hint = await phone.page.evaluate(() => {
+              const meter = document.querySelector('.dds-wipe progress');
+              return meter && meter.getBoundingClientRect().bottom <= innerHeight && meter.parentElement.textContent;
+            });
+            check('the splat shows how to wipe and a visible progress meter', hint && hint.includes('Swipe the cream away'), hint);
+          } else if (creamed === phone.name && !mine.creamed && mine.phase === 'live') rubbed = true;
+        }
       }
     };
     const until = async (what, test, max = 60) => {
@@ -84,33 +99,31 @@ export default {
       await noticed();
       check(`waited for: ${what}`, false, `gave up after ${max} s in ${last?.phase}/${last?.stage}`); throw new Error(`QA waited too long for: ${what}`);
     };
-    const said = (page, selector = 'body') => page.evaluate(wanted => document.querySelector(wanted)?.innerText ?? '', selector), pageOf = name => phones.find(phone => phone.name === name)?.page, puppetOf = name => puppets.find(puppet => puppet.name === name && !puppet.gone);
+    const said = (page, selector = 'body') => page.evaluate(wanted => document.querySelector(wanted)?.innerText ?? '', selector);
     const errors = () => screens.flatMap(([name, page]) => (page.errors ?? []).map(error => `${name}: ${error}`));
     /** A page that has been reloaded: its clock is the recorder's again, and it is back in its seat when the room answers. */
     const back = async (page, what) => { await page.evaluate(() => { window.__partyDemoFrozen = true; }); for (let i = 0; i < 40 * fps; i++) { await tick(); const mine = await look(page).catch(() => null); if (mine?.names) return mine; } check(`${what} is back in the room`, false, 'no view after 40 s'); throw new Error(`${what} did not come back`); };
 
     /**
-     * One whole turn: named, ready, whatever the wearer does before starting (`before`), started by a pinch or from the wearer's
-     * phone, the lesson if this wearer is taught, the parts of the turn (with `during` once it is under way), the replay and the tally.
+     * One whole turn: named, ready, whatever the wearer does in the glasses before starting (`before`), started by a pinch,
+     * the lesson if the wearer is taught, the parts of the turn (with `during` once it is under way), the replay and the tally.
      */
-    const playTurn = async (label, { start = 'pinch', before, during } = {}) => {
-      const ready = await until(`${label} ready`, now => now.phase === 'ready' && now.wearer >= 0, 40), who = ready.names[ready.wearer], phone = pageOf(who);
+    const playTurn = async (label, { before, during } = {}) => {
+      const ready = await until(`${label} ready`, now => now.phase === 'ready' && now.wearer >= 0, 40), who = ready.names[ready.wearer];
       await tick(fps); await shoot(`${label}-1-ready`);
-      check(`${label}: the TV names the wearer`, (await said(tv)).toLowerCase().includes(`${who} is in the glasses`.toLowerCase()), who);
-      if (phone) { const body = await said(phone); check(`${label}: the wearer's phone offers to start${people > 1 ? ', to skip' : ''}, to measure and a gentle turn`, ['Start my turn', 'Measure my swat', 'Gentle or seated turn', ...(people > 1 ? ['Skip my turn'] : [])].every(text => body.includes(text))); }
-      for (const other of phones) if (other.name !== who) check(`${label}: ${other.name}'s phone is told to get ready`, /Get ready to (throw|cook)/.test(await said(other.page)));
-      await before?.(ready, phone);
-      if (start === 'phone' && phone) await ctx.tap(phone, 'Start my turn'); else await ctx.standIn('tap');
-      const live = await until(`${label} live`, now => now.phase === 'live', 20), chefs = live.throwers.length, turn = { label, wearer: who, kitchen: live.kitchen, gentle: live.gentle, chefs, counter: live.line.length };
-      check(`${label}: started by ${start === 'phone' && phone ? 'the wearer’s phone' : 'a pinch'}; ${chefs} chefs, ${live.line.length} at the counter`, chefs === Math.max(3, people - 1) && live.line.length === Math.min(6, chefs), live.line.map(index => live.names[index]).join(', '));
+      check(`${label}: the TV names the glasses' own seat as the wearer`, who === 'Glasses' && (await said(tv)).toLowerCase().includes('glasses is in the glasses'), `${who}, turn ${ready.turnOf.join(' of ')}`);
+      for (const other of phones) { const body = await said(other.page); check(`${label}: ${other.name}'s phone is told to get ready, and nothing about wearing the glasses`, /Get ready to (throw|cook)/.test(body) && new RegExp(`Glasses is ready · turn ${ready.turnOf.join(' of ')}`, 'i').test(body) && !/my turn|Measure my swat|Gentle or seated|You are in the glasses/i.test(body), body.replace(/\s+/g, ' ').slice(0, 90)); }
+      await before?.(ready);
+      await ctx.standIn('tap');
+      const live = await until(`${label} live`, now => now.phase === 'live', 20), throwing = live.throwers.length, turn = { label, wearer: who, kitchen: live.kitchen, gentle: live.gentle, chefs: throwing, counter: live.line.length };
+      check(`${label}: started by a pinch; ${throwing} chefs, ${live.line.length} at the counter`, throwing === Math.max(3, chefs) && live.line.length === Math.min(6, throwing), live.line.map(index => live.names[index]).join(', '));
       check(`${label}: the wearer does not throw`, !live.throwers.includes(live.wearer));
       if (live.teach) {
         // The lesson: off the clock, four moves by doing, and never more than half a minute.
-        check(`${label}: a first-time wearer starts with the lesson`, live.stage === 'lesson'); let step = -1, passed = 0;
+        check(`${label}: the wearer's first turn starts with the lesson`, live.stage === 'lesson'); let step = -1, passed = 0;
         const done = await until(`${label} lesson over`, async now => { if (now.lesson && now.lesson[0] !== step && now.lesson[0] < 4) { step = now.lesson[0]; await tick(Math.round(fps * 1.2)); await shoot(`${label}-lesson-${step + 1}`); } passed = now.lesson?.[1] ?? passed; return now.stage !== 'lesson'; }, 45);
         turn.lessonSeconds = +((done.now - live.phaseAt) / 1000).toFixed(1); check(`${label}: the lesson teaches lean, wipe, swat and punch by doing, in under half a minute`, turn.lessonSeconds < 30 && passed === 15, `${turn.lessonSeconds} s, steps passed ${passed.toString(2).padStart(4, '0')}`);
       } else check(`${label}: no lesson`, live.stage !== 'lesson', live.stage);
-      if (phone) check(`${label}: the wearer's phone says to put it down`, /You are in the glasses/.test(await said(phone)));
       if (last.rule !== 'rush') { await until(`${label} warm-up`, now => now.stage === 'warm' || now.stage === 'frenzy', 10); await tick(Math.round(fps * 3)); await shoot(`${label}-2-warm`); }
       await until(`${label} frenzy`, now => now.stage === 'frenzy'); await tick(Math.round(fps * 2.5)); await shoot(`${label}-3-frenzy`);
       await during?.(live);
@@ -167,7 +180,13 @@ export default {
         await ctx.tap(page, 'Splat Cam'); await tick(3); await ctx.tap(page, 'Impact'); await tick(3);
         lastPhoto = await page.locator('.dds-camera header span').innerText();
       }
-      const later = await until(`${label} tally card`, async now => now.phase !== 'recap' || /scored/.test(await said(tv, '.dds-tv-card')), 20); if (later.phase === 'recap') { await tick(fps); await shoot(`${label}-8-tally`); }
+      const later = await until(`${label} tally card`, async now => now.phase !== 'recap' || /scored/.test(await said(tv, '.dds-tv-card')), 20);
+      if (later.phase === 'recap') {
+        await tick(fps); await shoot(`${label}-8-tally`); const [n, of] = recap.turnOf, next = n < of ? `turn ${n + 1} of ${of} is next` : 'That was the last turn';
+        // Between turns every screen says what is true: the same wearer goes again, or that was the last turn.
+        check(`${label}: the TV says what comes next: ${next}`, new RegExp(n < of ? `Glasses keeps the glasses on: ${next}` : next, 'i').test(await said(tv, '.dds-tv-card')), (await said(tv, '.dds-tv-card')).replace(/\s+/g, ' '));
+        for (const other of phones) if (!await other.page.locator('.dds-camera').count()) check(`${label}: ${other.name}'s phone says the same`, new RegExp(next, 'i').test(await said(other.page)));
+      }
       const key = `${round}:${recap.turn}`, rows = did[key] ?? [];
       Object.assign(turn, { stand: recap.stand, turnSeconds: +((recap.now - live.phaseAt) / 1000).toFixed(1), tally: recap.tally, mostInTheAir: air[key] ?? 0, counters: lines[key]?.size ?? 0, kinds: [...(kinds[key] ?? [])], scores: Object.fromEntries(recap.names.map((name, index) => [name, recap.turnScores[index]]).filter(([, score]) => score)), did: Object.fromEntries(recap.names.map((name, index) => [name, rows[index]]).filter(([, row]) => row).map(([name, row]) => [name, `${row.throws} throws, ${row.orders} orders, ${row.taps} taps`])),
         // Seconds from the first moment anybody may throw to each filmed phone's first throw by thumb.
@@ -227,7 +246,7 @@ export default {
       for (let i = 0; i < 60 * fps && !await tv.evaluate(() => !!document.querySelector('.kp-round-results')); i++) await tick();
       await tick(fps); await shoot(`${label}-results`);
       const board = await said(tv, '.kp-round-results'); check(`${label}: the platform shows the results`, /wins|tie|points/.test(board), board.replace(/\s+/g, ' ').slice(0, 200));
-      check(`${label}: results list people only`, !/Bot /.test(board) && (MODE === 'solo' || !/Glasses/.test(board)));
+      check(`${label}: results list everybody who played and no computer chef: the wearer has a row`, !/Bot /.test(board) && /Glasses/.test(board));
       for (const phone of phones) check(`${label}: ${phone.name}'s phone shows the results`, /wins|tie|points/.test(await said(phone.page)));
       await ctx.tap(tv, 'Play again'); await tick(fps * 2);
       if (rules) {
@@ -243,17 +262,17 @@ export default {
       const fresh = await until(`${label} next round ready`, now => now.phase === 'ready' && now.scores.every(score => score === 0), 90);
       await ctx.standIn('tap'); await until(`${label} next round live`, now => now.phase === 'live', 20);
       const before = seen.size; await until(`${label} next round: something is thrown and decided`, () => seen.size > before, 60); await tick(fps); await shoot(`${label}-next-round`);
-      check(`${label}: Play again starts a new round that plays`, true, `${fresh.names[fresh.wearer]} wears first in ${fresh.kitchen}`); return fresh;
+      check(`${label}: Play again starts a new round that plays, with the same wearer`, fresh.names[fresh.wearer] === 'Glasses' && fresh.turnOf[0] === 1, `${fresh.names[fresh.wearer]} wears in ${fresh.kitchen}, turn ${fresh.turnOf.join(' of ')}`); return fresh;
     };
 
     await tick(fps); await shoot('00-lobby');
     const seats = await tv.locator('.pxr-lobby-seats strong').allTextContents();
-    check('lobby: one glasses seat and the people', seats[0] === 'Glasses' && seats[1] === (people > 3 ? `${people} of ${people} ready` : SETUP.phones.join(', ') || 'Friends or bots'), seats.join(' · '));
+    check('lobby: one glasses seat and the people on phones, told who wears', seats[0] === 'Glasses' && seats[1] === (chefs > 3 ? `${chefs} of ${chefs} ready` : SETUP.phones.join(', ') || 'Friends or bots') && /Glasses wears the glasses for the whole game/.test(await said(tv)), seats.join(' · '));
     const rules = await said(tv, '.dds-tonight');
-    check('lobby: the TV explains the game and shows the chosen rules', /food fight you dodge for real/i.test(await said(tv)) && /Classic/i.test(rules) && /32-second turns/.test(rules), rules.replace(/\s+/g, ' '));
+    check('lobby: the TV explains the game and shows the chosen rules', /food fight you dodge for real/i.test(await said(tv)) && /Classic/i.test(rules) && new RegExp(SETUP.rules.turns === 1 ? 'one 32-second turn' : '3 32-second turns').test(rules), rules.replace(/\s+/g, ' '));
     await ctx.tap(tv, 'Start game');
     const first = await until('the round to load', now => now.phase === 'handoff' || now.phase === 'ready', 120);
-    check('round: everyone is on the roster, computer chefs fill the counter to three', first.names.filter((_, index) => !first.bots[index]).length === people && first.names.length === people + Math.max(0, 3 - Math.max(0, people - 1)), `${first.names.length} on the roster: ${first.names.slice(0, 8).join(', ')}${first.names.length > 8 ? '…' : ''}`);
+    check('round: the wearer is first on the roster, then the phones; computer chefs fill the counter to three', first.names[0] === 'Glasses' && first.wearer === 0 && first.names.filter((_, index) => !first.bots[index]).length === people && first.names.length === people + Math.max(0, 3 - chefs), `${first.names.length} on the roster: ${first.names.slice(0, 8).join(', ')}${first.names.length > 8 ? '…' : ''}`);
     await headset.evaluate(wearerInPage, 5);
     const shapes = await tv.evaluate(() => Object.fromEntries(Object.entries(window.__dds.ammo).map(([kind, ammo]) => [kind, ammo.shape])));
 
@@ -278,9 +297,9 @@ export default {
     } else if (MODE === 'loop') {
       // Swat what can be swatted in the first turn, so a phone gets creamed and has to rub itself clean.
       await steer(headset, { acts: { pie: 'swat', tomato: 'swat', baguette: 'swat', bao: 'swat', leek: 'swat', scoop: 'swat' } });
-      const one = await playTurn('turn1', { start: 'pinch' });
+      const one = await playTurn('turn1');
       await steer(headset, { acts: { pie: undefined, tomato: undefined, baguette: undefined, bao: undefined, leek: undefined, scoop: undefined }, miss: .2 });
-      const two = await playTurn('turn2', { start: 'phone', async before(ready) {
+      const two = await playTurn('turn2', { async before(ready) {
         // Everything the wearer can do for themselves inside the glasses before a turn: measure, gentle, tune, wave the lesson away.
         const speed = ready.tune.swatSpeed; check('glasses: Measure my swat is offered and starts lobbing practice pies', await press(headset, 'measure'));
         await until('measuring to begin', now => !!now.calib, 10); await tick(Math.round(fps * 3)); await shoot('turn2-0-measuring');
@@ -291,50 +310,51 @@ export default {
         check('glasses: Tune opens the tuning table', await press(headset, 'tune')); await tick(fps); await shoot('turn2-0-tune');
         const was = JSON.stringify(gentle.tune); check('glasses: a number can be turned up', await press(headset, 'more')); const tuned = await until('the tuned number to reach the room', now => JSON.stringify(now.tune) !== was, 10);
         check('glasses: the tuned number is the room’s for the rest of the evening', true, Object.keys(tuned.tune).filter(key => tuned.tune[key] !== gentle.tune[key]).map(key => `${key} ${gentle.tune[key]} → ${tuned.tune[key]}`).join(', ')); await press(headset, 'done'); await tick(fps);
-        check('glasses: I know how waves the lesson away', await press(headset, 'lesson')); await until('the lesson to be off', now => !now.teach, 10); await tick(fps); await shoot('turn2-0-ready');
+        check('lesson: it is given once, before the first turn', !ready.teach && !await press(headset, 'lesson')); await shoot('turn2-0-ready');
       } });
-      check('rotation: a different person wore each turn', one.wearer !== two.wearer, `${one.names[one.wearer]}, then ${two.names[two.wearer]}`);
-      check('gentle: nothing that must be ducked was thrown in the gentle turn', report.turns[1].gentle && report.turns[1].kinds.every(kind => shapes[kind] !== 'disc'), report.turns[1].kinds.join(', '));
-      check('kitchen tour: each turn was in a different kitchen', report.turns[0].kitchen !== report.turns[1].kitchen, `${report.turns[0].kitchen}, then ${report.turns[1].kitchen}`);
+      // The gentle turn the wearer asked for is theirs for the rest of the game: they turn it off again before the last one.
+      const three = await playTurn('turn3', { async before(ready) { check('gentle: the wearer’s choice carries over to their next turn', ready.gentle === true); check('glasses: Gentle turn, off again', await press(headset, 'gentle')); await until('the turn to be standing again', now => !now.gentle, 10); } });
+      check('one wearer: the glasses’ own seat wore all three turns', [one, two, three].every(turn => turn.wearer === 0 && turn.names[0] === 'Glasses') && three.turnOf.join() === '3,3', report.turns.map(turn => turn.wearer).join(', '));
+      check('gentle: nothing that must be ducked was thrown in the gentle turn', report.turns[1].gentle && !report.turns[2].gentle && report.turns[1].kinds.every(kind => shapes[kind] !== 'disc'), report.turns[1].kinds.join(', '));
+      check('kitchen tour: each turn was in a different kitchen', new Set(report.turns.map(turn => turn.kitchen)).size === 3, report.turns.map(turn => turn.kitchen).join(', then '));
       const finale = await show('loop');
-      check('finale: totals are both turns added up', finale.scores.every((score, index) => score === (report.turns[0].scores[finale.names[index]] ?? 0) + (report.turns[1].scores[finale.names[index]] ?? 0)), JSON.stringify(Object.fromEntries(finale.names.map((name, index) => [name, finale.scores[index]]))));
+      check('finale: totals are the three turns added up, the wearer’s among them', finale.scores[0] > 0 && finale.scores.every((score, index) => score === report.turns.reduce((sum, turn) => sum + (turn.scores[finale.names[index]] ?? 0), 0)), JSON.stringify(Object.fromEntries(finale.names.map((name, index) => [name, finale.scores[index]]))));
       for (const phone of phones) check(`finale: ${phone.name}'s phone offers Same again`, /Same again/.test(await said(phone.page)));
       await resultsAndAgain('loop');
     } else if (MODE === 'full') {
       const one = await playTurn('turn1'), wearer = one.wearer, idle = one.names.filter((_, index) => index !== wearer && !one.bots[index] && !(one.rows[index]?.throws + one.rows[index]?.orders + one.rows[index]?.taps));
       const counter = one.rows.filter((row, index) => index !== wearer && row.counter > 0).length, cooks = one.rows.filter((row, index) => index !== wearer && row.orders > 0).length, tappers = one.rows.filter((row, index) => index !== wearer && row.taps > 0).length;
-      check('full room: thirty-one chefs, never more than six at the counter', one.throwers.length === 31 && report.turns[0].counter === 6);
+      check('full room: thirty-two chefs, never more than six at the counter', one.throwers.length === 32 && report.turns[0].counter === 6);
       check('full room: the counter changed hands during the turn', report.turns[0].counters >= 2, `${report.turns[0].counters} different sixes at the counter; ${counter} people stood there`);
       check('full room: nobody had nothing to do', idle.length === 0, `${counter} threw from the counter, ${cooks} sent an order from the kitchen, ${tappers} tapped the big one; idle: ${idle.join(', ') || 'nobody'}`);
       check('full room: the wearer is not buried', report.turns[0].mostInTheAir <= 12, `most in the air at once ${report.turns[0].mostInTheAir}; ${one.tally.taken} splats taken, ${one.tally.backs} sent back, ${one.tally.shaves} close shaves`);
       Object.assign(report.measured, { counter, cooks, tappers, idle: idle.length, mostInTheAir: report.turns[0].mostInTheAir });
-      // The second wearer keeps the room waiting: after twelve seconds somebody else moves things on.
-      const slow = await until('turn 2 named', now => now.turn !== one.turn && (now.phase === 'handoff' || now.phase === 'ready'), 30), slowName = slow.names[slow.wearer], other = phones.find(phone => phone.name !== slowName), order = [];
-      check('skip: nobody else can skip straight away', !new RegExp(`Skip ${slowName}`).test(await said(other.page)));
-      await tick(Math.round(fps * 12.6)); await shoot('skip-after-wait');
-      check(`skip: after the wait ${other.name} can skip ${slowName}`, !!await ctx.rect(other.page, `Skip ${slowName}`)); await ctx.tap(other.page, `Skip ${slowName}`);
-      let now = await until('turn 3 named', value => value.turn !== slow.turn, 20);
-      // Everybody else passes for themselves: a phone page with its button, a socket seat with the same action.
-      for (let guard = 0; guard < 8 && now.phase !== 'finale'; guard++) {
-        const name = now.names[now.wearer], turn = now.turn; order.push(name);
-        if (pageOf(name)) await ctx.tap(pageOf(name), 'Skip my turn'); else puppetOf(name)?.act('skip');
-        now = await until(`${name} to be skipped`, value => value.turn !== turn || value.phase === 'finale', 20);
+      // The wearer puts the glasses down for the turns they have left (the page goes away): after a minute a phone moves things on, to their next turn and then to the scores. Nobody is handed the glasses.
+      const glassesUrl = headset.url(); await headset.goto('about:blank');
+      let now = await until('turn 2 named', value => value.turn !== one.turn && value.phase === 'handoff', 30);
+      for (const [index, phone] of phones.entries()) {
+        const turn = now.turn; check(`skip ${index + 1}: nobody can skip straight away`, !await ctx.rect(phone.page, 'Skip this turn') && !/Skip/.test(await said(phone.page)));
+        await tick(Math.round(fps * 60.6)); if (!index) await shoot('skip-after-wait');
+        check(`skip ${index + 1}: after the wait ${phone.name} can move the room on`, !!await ctx.rect(phone.page, 'Skip this turn')); await ctx.tap(phone.page, 'Skip this turn');
+        now = await until(`turn ${index + 2} to be skipped`, value => value.turn !== turn || value.phase === 'finale', 20);
+        check(`skip ${index + 1}: ${index ? 'after the last turn, the final scores' : 'the wearer’s next turn is named, turn 3 of 3'}`, index ? now.phase === 'finale' : now.wearer === wearer && now.turnOf.join() === '3,3', `${now.phase}, ${now.wearer < 0 ? 'nobody' : now.names[now.wearer]}, turn ${now.turnOf.join(' of ')}`);
       }
-      check('rotation: four people were named, as the host set', new Set([one.names[wearer], slowName, ...order]).size === 4, [one.names[wearer], slowName, ...order].join(', '));
-      const finale = await show('full'), missing = SETUP.extra.concat(SETUP.phones).filter(name => !new RegExp(`\\b${name}\\b`).test(finale.board));
-      check('finale: all thirty-two people are in the final scores', missing.length === 0, missing.length ? `missing ${missing.join(', ')}` : finale.board.replace(/\s+/g, ' ').slice(0, 160));
-      check('finale: the house evens up an evening in which only one wore the glasses', finale.show.house !== 0 && /from the house/.test(finale.board), `${finale.show.house} from the house`);
+      await headset.goto(glassesUrl); await back(headset, 'the glasses'); await headset.evaluate(wearerInPage, 7);
+      const finale = await show('full'), missing = ['Glasses', ...SETUP.extra, ...SETUP.phones].filter(name => !new RegExp(`\\b${name}\\b`).test(finale.board));
+      check('finale: the wearer and all thirty-two people on phones are in the final scores', missing.length === 0, missing.length ? `missing ${missing.join(', ')}` : finale.board.replace(/\s+/g, ' ').slice(0, 160));
+      const table = await tv.evaluate(() => { const card = document.querySelector('.dds-tv-final').getBoundingClientRect(), rows = [...document.querySelectorAll('.dds-tv-final .dds-standings li')].map(row => row.getBoundingClientRect()); return { rows: rows.length, inside: rows.every(row => row.top >= card.top && row.bottom <= card.bottom && row.left >= card.left && row.right <= card.right), card: [card.top, card.bottom].map(Math.round), screen: innerHeight }; });
+      check('finale: thirty-three rows fit the TV', table.rows === 33 && table.inside && table.card[0] >= 0 && table.card[1] <= table.screen, JSON.stringify(table));
       await ctx.tap(phones[0].page, 'Same again');
       const again = await until('Same again', value => (value.phase === 'handoff' || value.phase === 'ready') && value.scores.every(score => score === 0), 20);
-      await tick(fps); await shoot('same-again'); check('Same again restarts the evening inside the round, with somebody who has not worn them first', again.wearer >= 0 && again.names[again.wearer] !== one.names[wearer], `${again.names[again.wearer]} wears first`);
+      await tick(fps); await shoot('same-again'); check('Same again restarts the game inside the round, with the same wearer', again.wearer === wearer && again.turnOf.join() === '1,3', `${again.names[again.wearer]} wears, turn ${again.turnOf.join(' of ')}`);
     } else {
-      const played = [], skipped = [], named = []; let late = null, left = null, stage = 0;
+      const named = []; let late = null, left = null, stage = 0;
       for (let now = first; now.phase !== 'finale' && named.length < 6;) {
         const ready = await until('a wearer to be named', value => value.phase === 'handoff' || value.phase === 'ready' || value.phase === 'finale', 40); if (ready.phase === 'finale') break;
-        const who = ready.names[ready.wearer], turn = ready.turn, phone = pageOf(who); named.push(who);
+        const who = ready.names[ready.wearer], turn = ready.turn; named.push(who);
         if (stage === 0) {
           // The first turn takes everything a party can throw at a room.
-          stage = 1; played.push(who);
+          stage = 1;
           await playTurn('chaos', { async during(live) {
             // The glasses come off mid-turn (the page goes away), and go back on. First, while a quick turn has the time: the clock stops for it.
             if (last.stage === 'frenzy' && last.left > 6000) {
@@ -364,25 +384,22 @@ export default {
             check(`reload: ${victim.name} plays on after the reload`, played(again), `${threwBefore} thrown before the reload; since: ${again.kt[index * 6 + 3]} thrown, ${again.kt[index * 6 + 4]} taps on the big one`);
           } });
         } else if (stage === 1) {
-          // The next person does not fancy it.
-          stage = 2; skipped.push(who); if (phone) await ctx.tap(phone, 'Skip my turn'); else puppetOf(who)?.act('skip');
-          const next = await until(`${who} to pass`, value => value.turn !== turn || value.phase === 'finale', 20); check(`skip: ${who} passes their own turn`, next.turn !== turn || next.phase === 'finale');
-        } else if (stage === 2) {
-          // The next cannot stand: a gentle turn, asked for on their own phone, played sitting down.
-          stage = 3; played.push(who); await steer(headset, { sit: 1.1 });
-          await playTurn('seated', { start: 'phone', async before() {
-            if (phone) await ctx.tap(phone, 'Gentle or seated turn'); else puppetOf(who)?.act('gentle');
-            await until('the turn to be gentle', value => value.gentle, 10); await tick(fps * 2); await shoot('seated-0-ready');
-            if (phone) check('gentle: the wearer’s phone shows it is on', /Gentle turn: on/.test(await said(phone)));
-          } });
+          // The wearer puts the glasses down and goes for a drink: after a minute a phone moves the room on, to the wearer's own next turn.
+          stage = 2; const url = headset.url(); await headset.goto('about:blank'); await until('the glasses to be off', value => value.phase === 'handoff', 10); await tick(Math.round(fps * 60.6)); await ctx.tap(phones[0].page, 'Skip this turn');
+          const next = await until('the turn to be skipped', value => value.turn !== turn || value.phase === 'finale', 20); check('skip: a phone skips a turn the wearer is not starting, and their next turn is named', next.turn !== turn && next.wearer === ready.wearer && next.turnOf.join() === '3,3', `${next.phase}, turn ${next.turnOf.join(' of ')}`);
+          await headset.goto(url); await back(headset, 'the glasses'); await headset.evaluate(wearerInPage, 8);
+        } else {
+          // Back, and sitting down for the last one: a gentle turn, asked for in the glasses.
+          stage = 3; await steer(headset, { sit: 1.1 });
+          await playTurn('seated', { async before() { check('glasses: Gentle turn', await press(headset, 'gentle')); await until('the turn to be gentle', value => value.gentle, 10); await tick(fps * 2); await shoot('seated-0-ready'); } });
           const turnDone = report.turns.at(-1), key = `${round}:${turn}`; await steer(headset, { sit: 0 });
           check('seated: the turn measured a seated eye height and played to the end', turnDone.gentle && turnDone.stand < 1.3, `eye height ${turnDone.stand} m; ${turnDone.tally.taken} splats taken, ${turnDone.tally.backs} sent back`);
           check('seated: nothing had to be ducked', turnDone.kinds.every(kind => shapes[kind] !== 'disc'), turnDone.kinds.join(', '));
           check('seated: sitting is never called leaving the spot', ![...seen].some(id => id.startsWith(`${key}:`)) || !(events.out > 0), `out verdicts all evening: ${events.out ?? 0}`);
-        } else { skipped.push(who); if (phone) await ctx.tap(phone, 'Skip my turn'); else puppetOf(who)?.act('skip'); await until(`${who} to pass`, value => value.turn !== turn || value.phase === 'finale', 20); }
+        }
         now = last;
       }
-      check('rotation: the person who left is never asked to wear the glasses', !named.includes(left?.name) || named.indexOf(left.name) === 0, `named: ${named.join(', ')}; left: ${left?.name}`);
+      check('one wearer: all three turns were named for the glasses’ own seat', named.length === 3 && named.every(name => name === 'Glasses'), named.join(', '));
       const finale = await show('party');
       check('finale: the long name is in the final scores, the late arrival is not', new RegExp(LONG).test(finale.board) && !/Zed/.test(finale.board), finale.board.replace(/\s+/g, ' ').slice(0, 200));
       // Between rounds the host picks another kitchen and house rules; the late arrival plays this time.
@@ -391,7 +408,7 @@ export default {
       check('new round: the late arrival is on the roster', fresh.names.includes('Zed'), fresh.names.join(', '));
       check('rush hour: no warm-up', last.stage === 'frenzy', last.stage);
     }
-    if (phones.length) check('throwing: every phone page threw by touch', phones.every(phone => threw.has(phone.name) || report.turns.every(turn => turn.wearer === phone.name)), [...threw].slice(0, 12).join(', '));
+    if (phones.length) check('throwing: every phone page threw by touch', phones.every(phone => threw.has(phone.name)), [...threw].slice(0, 12).join(', '));
     if (MODE !== 'pinch') check('verdicts seen', Object.keys(events).length > 0, Object.entries(events).map(([verdict, count]) => `${verdict} ${count}`).join(', '));
     // In a full room a filmed phone's own pie may never be the one swatted back: there it is a note, not a failure.
     if (MODE === 'loop') check('a creamed phone was rubbed clean by touch', creamed && rubbed, creamed ?? 'no filmed phone was creamed this run');

@@ -149,8 +149,6 @@ export function buildWorld(scope: ResourceScope, parent: Object3D, role: Role, s
       if (stage === 'advice' && grip && view.rig) look.copy(rigs.grab(grip[0])); else look.copy(head);
       steam += dt; if (steam > (mood === 'idle' ? 1.6 : .7)) { steam = 0; fx.puff(CHIMNEY, CREAM, 1, .34, 1.6, .08, .7); }
       shop.update(mood, look, stage === 'advice' || stage === 'accuse' ? view.left / view.total : null, seconds, dt);
-      // The wearer's own cards hang in front of the sign: it keeps quiet behind them.
-      shop.sign.mesh.visible = !(role === 'wearer' && (view.phase === 'ready' || view.phase === 'finale' || told?.beat === 'sums'));
       const line = headline(view, frame.nowMs); shop.sign.set({ eyebrow: line.eyebrow, title: line.title, footer: line.footer, tone: line.tone, ...(line.progress === undefined ? {} : { progress: line.progress }) }, frame.blend ?? 'opaque');
       fx.update(dt);
 

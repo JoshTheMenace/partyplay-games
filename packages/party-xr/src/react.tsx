@@ -77,7 +77,8 @@ export type XrLobbyProps<Settings> = LobbyViewProps<Settings> & {
 /**
  * Lobby for every screen of an XR game. The TV explains how to bring the glasses in and shows who is what. A device that
  * can open an immersive session and is not phone-shaped offers itself as the glasses with one tap; any device can be a
- * stand-in headset. People on phones just tap Ready.
+ * stand-in headset. Whoever joins as the glasses is the player who wears them, for the whole game; people on phones just
+ * tap Ready and are never offered the glasses.
  */
 export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId, isHost, connected, maxPlayers, cover, xrJoin, error, onChoice, onReady, children, note }: XrLobbyProps<Settings>) {
   const me = players.find(player => player.id === playerId), { headset, people } = splitXrSeats(players.filter(player => !player.standby)), mine = !!me && headset?.id === me.id;
@@ -107,7 +108,7 @@ export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId
   if (!me) return <Panel className="pxr-lobby pxr-lobby-display">
     <div className="pxr-lobby-seats">
       <div data-filled={!!headset?.ready}><Eyebrow>The glasses</Eyebrow><strong>{headset?.name ?? (roomFull ? 'Use a joined device' : 'Join on one device')}</strong><span>{headset ? `${isStandInSeat(headset) ? 'Stand-in' : 'XR glasses'} · ${!headset.connected ? 'disconnected' : headset.ready ? 'ready' : 'waiting for Ready'}` : 'Choose “This device is the glasses”.'}</span></div>
-      <div data-filled={readyPhones > 0}><Eyebrow>On phones</Eyebrow><strong>{people.length > 3 ? `${readyPhones} of ${Math.min(phoneLimit, people.length)} ready` : people.map(player => player.name).join(', ') || 'Friends or bots'}</strong><span>{readyPhones === 1 ? 'One player takes the glasses. Add a second phone for a friend to play too.' : 'Playing together? Everyone joins by phone, including the first wearer.'}</span></div>
+      <div data-filled={readyPhones > 0}><Eyebrow>On phones</Eyebrow><strong>{people.length > 3 ? `${readyPhones} of ${Math.min(phoneLimit, people.length)} ready` : people.map(player => player.name).join(', ') || 'Friends or bots'}</strong><span>{headset ? `${headset.name} wears the glasses for the whole game. Everyone else joins by phone.` : 'Whoever joins as the glasses wears them for the whole game. Everyone else joins by phone.'}</span></div>
     </div>
     {!headset && !roomFull && <div className="pxr-steps">
       {secureUrl ? <p>Open <code>{secureUrl}</code> on the glasses and join with this room’s code.</p>
@@ -124,14 +125,14 @@ export function XrLobbyView<Settings>({ title, prefer, phones, players, playerId
     {mine ? <>
       <Eyebrow>{isStandInSeat(me) ? 'Stand-in headset' : 'This device is the glasses'}</Eyebrow>
       <h1>{me.ready ? 'Glasses ready.' : 'Almost there.'}</h1>
-      <p>{isStandInSeat(me) ? `${standInInvite ? 'Keep both windows visible and start on the TV.' : 'This is the wearer’s screen.'} When ${title} starts, aim with the mouse or a finger and click or tap to pinch.` : `When ${title} starts, put the glasses on and pinch ${immersive ? 'Enter ' + immersive.toUpperCase() : 'Enter AR or Enter VR'}.`}</p>
+      <p>You wear the glasses for the whole game, {me.name}. {isStandInSeat(me) ? `${standInInvite ? 'Keep both windows visible and start on the TV.' : 'This is the wearer’s screen.'} When ${title} starts, aim with the mouse or a finger and click or tap to pinch.` : `When ${title} starts, put the glasses on and pinch ${immersive ? 'Enter ' + immersive.toUpperCase() : 'Enter AR or Enter VR'}.`}</p>
       <div className="kp-row"><ArcadeButton size="lg" tone={me.ready ? 'ghost' : 'lime'} disabled={!connected} onClick={() => onReady(!me.ready)}>{me.ready ? 'Not ready' : 'Ready'}</ArcadeButton>{!me.ready && <ArcadeButton size="lg" tone="ghost" disabled={!connected} onClick={() => onChoice({ xr: 'phone' })}>Use as a phone instead</ArcadeButton>}</div>
     </> : <>
       <Eyebrow>{title}</Eyebrow>
       <h1>{me.ready ? `You’re in, ${me.name}.` : me.standby ? 'This device is watching.' : `Ready, ${me.name}?`}</h1>
       <p>{suggest ? standInInvite ? 'Choose the stand-in here. Keep both windows visible and start on the TV.' : 'This device supports XR. Are you wearing the glasses?' : me.standby && !full ? 'Tap Ready to play on this phone.' : phones}</p>
       {full ? <p role="status">{!headset && roomFull ? 'All seats are taken. Choose the glasses on a joined device, or close this page and ask the host to remove your seat.' : headset ? 'Phone seats are full. You can watch this round.' : 'Phone seats are full. You can watch or join as the glasses.'}</p>
-        : me.ready && <p className="pxr-wait" role="status">{!headset ? roomFull ? 'Waiting for a joined device to choose the glasses seat.' : 'Waiting for someone to join as the glasses.' : !headset.ready ? 'Waiting for the glasses to get ready.' : readyPhones === 1 ? 'You’ll wear the glasses. A second player joins on another phone.' : 'Watch the TV for the start.'}</p>}
+        : me.ready && <p className="pxr-wait" role="status">{!headset ? roomFull ? 'Waiting for a joined device to choose the glasses seat.' : 'Waiting for someone to join as the glasses.' : !headset.ready ? 'Waiting for the glasses to get ready.' : `${headset.name} has the glasses. Watch the TV for the start.`}</p>}
       {suggest && <ArcadeButton size="xl" tone="lime" disabled={!connected} onClick={() => claim(standInInvite)}>{standInInvite ? 'Stand-in headset (no XR)' : 'These are the glasses'}</ArcadeButton>}
       <div className="kp-row"><ArcadeButton size={suggest && !headset ? 'lg' : 'xl'} tone={me.ready ? 'ghost' : suggest && !headset ? 'ghost' : 'lime'} disabled={!connected || full} onClick={() => onReady(!me.ready)}>{me.ready ? 'Not ready' : full ? 'Phone seats full' : 'I’m on a phone · Ready'}</ArcadeButton></div>
       {!me.ready && !headset && !standInInvite && <details className="pxr-more" open={full && roomFull || undefined}><summary>This device is the glasses</summary><div className="kp-row">

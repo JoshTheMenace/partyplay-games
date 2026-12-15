@@ -117,7 +117,6 @@
 .ttt-boost:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 var(--kp-ink); }
 .ttt-boost[data-wriggle='true'] { background: var(--kp-coral); font-size: 1.1em; animation: ttt-pulse .62s ease-in-out infinite; }
 .ttt-sheet { position: absolute; left: 50%; bottom: max(.72rem, var(--safe-bottom)); translate: -50% 0; width: min(94%, 26rem); max-height: calc(100% - max(1.3rem, var(--safe-bottom) + .5rem)); padding: 1.1rem; gap: .7rem; justify-items: center; text-align: center; pointer-events: auto; overflow-y: auto; }
-.ttt-sheet .kp-row { justify-content: center; gap: .45rem; }
 .ttt-sheet .ttt-hint { font-size: .9em; }
 .ttt-sheet .ttt-swatch { width: .73em; height: .73em; border-width: .08em; }
 .ttt-gain { font-size: 2.3em; line-height: 1; color: var(--kp-lime); }

@@ -3,7 +3,7 @@
  *   node --import tsx scripts/qa/room-bots.ts --port 4421 --code ABCDEF --players 8 --hook packages/games/teapot-tiptoe/tools/room-bot.ts
  * or `joinBots({ ..., hook })` from the QA flow. Each one plays its mouse with the game's own computer-mouse brain, but over
  * the wire as a phone does: a held stick worked out from its own private view, and Disguise, Squeak and (once caught) Haunt as
- * actions. It never takes the glasses' seat; when its turn to seek comes, whoever drives the glasses' page does the seeking.
+ * actions. It never takes the glasses' seat: whoever joined as the glasses does the seeking, in every hunt.
  */
 import type { BotHook } from '../../../../../scripts/qa/room-bots';
 import { unpackPose } from '../../../party-xr/src/pose';

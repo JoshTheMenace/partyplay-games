@@ -1,14 +1,16 @@
 /**
  * Browser acceptance for Teapot Tiptoe in a real room. Run from the platform root on an isolated build:
- *   PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules nice -n 10 node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build <run> --phones 2 [--sockets 30] --out output/xr-prototypes/teapot-tiptoe/qa-two [--port 4422] [--tv 1920x1080] [--seconds 45] [--house tour] [--rule classic] [--seekers 3] [--party 1]
+ *   PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules nice -n 10 node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build <run> --phones 2 [--sockets 30] --out output/xr-prototypes/teapot-tiptoe/qa-two [--port 4422] [--tv 1920x1080] [--seconds 45] [--house tour] [--rule classic] [--hunts 2] [--party 1] [--skip 1]
  * One TV page, one stand-in headset page, `--phones` real phone pages (0 plays solo against computer mice) and `--sockets`
- * socket phones (tools/room-bot.ts; 2 pages + 30 sockets is the full house of thirty-two) go through join → mark the headset →
- * start → every turn → final results → play again, through the real UI. It writes screenshots and report.json (events seen,
+ * socket phones (tools/room-bot.ts; 2 pages + 30 sockets is the full house of thirty-two) go through join (the first phone
+ * joins and readies before the glasses do) → mark the headset → start → every hunt → final results → play again, through the
+ * real UI. Whoever joined as the glasses is the giant in every hunt: the run fails if any screen hands the glasses to a phone. It writes screenshots and report.json (events seen,
  * what the wearer's hands did, results, layout checks, console errors). Emulated phones are not physical devices.
  * `--party 1` (with three phone pages) adds what a real party does to a room: the house put down by a steady look instead
  * of a pinch, a tuning value set by the host, the glasses taken off and put back mid-hunt, a phone reloaded mid-hunt, a
- * phone that sleeps through part of a hide, a turn refused from the wearer's phone, somebody who joins late, somebody who
- * leaves, and a different house and house rule chosen before Play again.
+ * phone that sleeps through part of a hide, somebody who joins late, somebody who leaves, and a different house and house
+ * rule chosen before Play again. `--skip 1` leaves the glasses off before the replay's first hunt: a phone is offered
+ * "Skip this hunt" after a minute and not before, and the same giant's next hunt follows.
  * The room runs on the stepped clock of tools/rig.mjs from the moment the game starts, a tenth of a second a step, so game
  * time is exact on a busy machine: the glasses draw every step, a phone every third and the TV every sixth (and each before
  * its picture is taken). Socket phones answer in real time, which is faster than the stepped game.
@@ -28,12 +30,12 @@ const SIZES = [[844, 390], [568, 320], [390, 844], [320, 568]], NAMES = ['Maya',
 if (!arg('build')) throw new Error('Usage: node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build <run> --phones 2 [--sockets 30] --out <folder>');
 mkdirSync(out, { recursive: true });
 const rig = await openRig({ build: arg('build'), port, saveRoot: `${out}/saves` }), base = rig.base;
-const report = { build: arg('build'), clock: 'stepped, 100 ms a step, from Start game on', phones: count, sockets, people: count + sockets, tv: `${tvWidth}x${tvHeight}`, settings: { seconds: Number(seconds), house: arg('house', 'tour'), rule: arg('rule', 'classic'), seekers: Number(arg('seekers', '8')) }, turns: [], hands: { placedBy: null, popped: 0, slid: null, sized: null, turned: null, pokes: 0, rattles: 0, shakes: 0 }, haunts: 0, party: {}, shots: [], layout: [], errors: {}, results: null, replay: null, drops: null };
+const report = { build: arg('build'), clock: 'stepped, 100 ms a step, from Start game on', phones: count, sockets, people: count + sockets, tv: `${tvWidth}x${tvHeight}`, settings: { seconds: Number(seconds), house: arg('house', 'tour'), rule: arg('rule', 'classic'), hunts: Number(arg('hunts', '2')) }, turns: [], words: [], hands: { placedBy: null, popped: 0, slid: null, sized: null, turned: null, pokes: 0, rattles: 0, shakes: 0 }, haunts: 0, party: {}, shots: [], layout: [], errors: {}, results: null, replay: null, drops: null };
 const log = (...parts) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 // A picture of a software-rendered page can take many seconds on a busy machine (the stepped clock stands still meanwhile): time each one, and never let one sink the flow.
 const shot = async (page, name) => { const began = Date.now(); try { await Promise.race([rig.shot(page, `${out}/${name}.png`), sleep(150000).then(() => { throw new Error('slow'); })]); report.shots.push({ name: `${name}.png`, ms: Date.now() - began }); } catch { report.shots.push({ name: `${name}.png`, missed: true }); log('no picture', name); } };
 const has = (page, selector) => page.evaluate(wanted => !!document.querySelector(wanted), selector).catch(() => false);
-/** The game's own form in Settings → Game rules: its selects are House, House rules, Time to hide, The hunt, Computer mice, Turns with the glasses. */
+/** The game's own form in Settings → Game rules: its selects are House, House rules, Time to hide, The hunt, Computer mice, Hunts for the giant. */
 const rule = (tv, index, value) => tv.locator('.tt-settings select').nth(index).selectOption(String(value));
 /** A phone's playing screen: nothing off the screen, and no button over the stick. */
 const fits = page => page.evaluate(() => {
@@ -46,7 +48,7 @@ let crowd = null;
 try {
   // The TV hosts and picks the rules before anyone is ready (a settings change resets readiness).
   const tv = await rig.open(tvWidth, tvHeight), code = await hostGame(tv, base, 'teapot-tiptoe');
-  await click(tv, 'Settings'); await click(tv, 'Game rules'); await rule(tv, 0, report.settings.house); await rule(tv, 1, report.settings.rule); await rule(tv, 3, seconds); await rule(tv, 5, report.settings.seekers);
+  await click(tv, 'Settings'); await click(tv, 'Game rules'); await rule(tv, 0, report.settings.house); await rule(tv, 1, report.settings.rule); await rule(tv, 3, seconds); await rule(tv, 5, report.settings.hunts);
   await shot(tv, '00-tv-game-rules');
   // The host's tuning table: one number changed here must be the number the glasses play with.
   if (party) { await tv.locator('.tt-tunebox summary').click(); await tv.getByRole('slider', { name: 'Light pool' }).evaluate(node => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(node, '40'); node.dispatchEvent(new Event('input', { bubbles: true })); }); await tv.getByRole('slider', { name: 'Light pool' }).scrollIntoViewIfNeeded(); await shot(tv, '00-tv-tuning'); }
@@ -61,9 +63,12 @@ try {
   /** Let steps pass until a test holds. */
   const wait = async (test, limit = 60) => { for (let i = 0; i < limit * 10; i++) { const value = await test(); if (value) return value; await frame(); } throw new Error(`A wait ran out of game time: ${test}`); };
   const seeker = new Seeker(glasses, frame); actors.push(seeker);
+  const phones = [], open = async i => { const [width, height] = SIZES[i % SIZES.length], page = await rig.open(width, height, true), phone = new Phone(page, NAMES[i]); await joinSeat(page, base, code, NAMES[i]); await readyPhone(page); phones.push(phone); };
+  // As the owner reported it: a phone is in the room and Ready before anybody has joined as the glasses.
+  if (count) { await open(0); await sleep(400); await shot(phones[0].page, '02-phone-first-lobby'); await shot(tv, '02-tv-phone-first'); }
   await joinSeat(glasses, base, code, 'Glasses'); await shot(glasses, '02-glasses-lobby'); await claimHeadset(glasses, { standIn: true });
-  const phones = [], open = async i => { const [width, height] = SIZES[i % SIZES.length], page = await rig.open(width, height, true), phone = new Phone(page, NAMES[i]); await joinSeat(page, base, code, NAMES[i]); return phone; };
-  for (let i = 0; i < count; i++) { const phone = await open(i); if (!i) await shot(phone.page, '03-phone-lobby'); await readyPhone(phone.page); phones.push(phone); }
+  for (let i = 1; i < count; i++) await open(i);
+  if (count) { await sleep(400); await shot(phones[0].page, '03-phone-lobby'); }
   if (sockets) crowd = await joinBots({ port, code, players: sockets, host: '127.0.0.1', hook: socketPhone, log: line => log('socket', line) });
   actors.push(...phones);
   await tv.getByText('Start game').waitFor(); await sleep(500); await shot(tv, '04-tv-lobby-ready');
@@ -75,6 +80,8 @@ try {
   /** Let frames pass until the seeker's view satisfies a test; null once the scene has gone (the platform's results are up). */
   const until = async (test, limit = 240) => { for (const end = steps + limit * 10, was = !!seeker.view; ;) { await frame(); const view = track(seeker.view); if (view && test(view)) return view; if ((was || seen.size) && !seeker.seen) { if (seeker.error && seeker.error !== report.driverError) log('driver:', report.driverError = seeker.error); return null; } if (steps > end) throw new Error(`Ran out of game time waiting on the seeker's view (${view?.phase}/${view?.sub}).`); } };
   const name = (view, id) => view.cast.find(person => person.id === id)?.name;
+  /** What the TV and each phone page say at a moment between hunts, kept in the report with who the giant is. Nothing may hand the glasses to anybody. */
+  const say = async at => { const text = page => page.evaluate(() => (document.querySelector('.tt-tv-banner, .tt-wait')?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 260)).catch(() => ''), view = seeker.view, entry = { at, wearer: view?.wearer ? name(view, view.wearer) : null, tv: await text(tv), phones: await Promise.all(phones.filter(phone => !phone.gone).map(phone => text(phone.page))) }; report.words.push(entry); log('words', JSON.stringify(entry)); };
   /** Is a phone back in its seat: its socket open, and the clock on its screen running? */
   const alive = async phone => { const read = () => phone.page.evaluate(() => [window.__partySockets.at(-1)?.readyState, [...document.querySelectorAll('.tt-status strong, .tt-score, .tt-wait h1')].map(node => node.textContent).join('|')]).catch(() => [0, '']), [, was] = await read(); await frame(15); const [state, text] = await read(); return state === 1 && text !== was; };
   /** One evening: every turn to the finale. `acts` are the party's interruptions, each done once. */
@@ -83,21 +90,16 @@ try {
       let view = await until(v => v.phase === 'finale' || v.turn > last && (v.phase === 'handoff' || v.phase === 'ready'));
       if (!view || view.phase === 'finale') break;
       const turn = last = view.turn, h = HOUSES[view.house], centres = h.rooms.map(room => [(room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2]);
-      const wearer = name(view, view.wearer), wearing = phones.find(phone => phone.name === wearer && !phone.gone), hiding = phones.filter(phone => phone !== wearing && !phone.gone && !phone.late), tag = `${label}${turn}`, taken = new Set(), full = played < 2;
+      const wearer = name(view, view.wearer), hiding = phones.filter(phone => !phone.gone && !phone.late), tag = `${label}${turn}`, taken = new Set(), full = played < 2;
       lazy = full ? 1 : 3; const once = async (shotName, page) => { if (!full || taken.has(shotName)) return; taken.add(shotName); await shot(page, `${tag}-${shotName}`); };
       for (const phone of phones) phone.house = h;
       log(`turn ${turn} in ${h.name}: ${wearer} seeks, phone pages hiding: ${hiding.map(phone => phone.name).join(', ') || 'none'}`);
-      // Somebody does not want their turn: they say so on their own phone, and the glasses go to the next person.
-      if (acts.pass && wearing && played) { acts.pass = false; await shot(wearing.page, `${tag}-phone-seeker-handoff`); const passed = await wearing.tap('Not this time'); view = await until(v => v.turn > turn || v.phase === 'finale', 30); report.party.pass = { from: wearer, tapped: passed, to: view && name(view, view.wearer), skip: events.some(event => event.t === 'skip') }; log('passed on', JSON.stringify(report.party.pass)); last = turn; continue; }
-      if (full) { await shot(tv, `${tag}-tv-handoff`); if (wearing) await shot(wearing.page, `${tag}-phone-seeker-handoff`); if (hiding[0]) await shot(hiding[0].page, `${tag}-phone-hider-wait`); }
-      // Put the house down (first turn only: it stays where it is) by a pinch, or by looking steadily at one spot; then start the turn: turn one by pinching Start, later turns from the wearer's own phone when that is a page.
+      if (full) { await shot(tv, `${tag}-tv-handoff`); if (hiding[0]) await shot(hiding[0].page, `${tag}-phone-hider-wait`); await say(`${tag} handoff`); }
+      // Put the house down (first turn only: it stays where it is) by a pinch, or by looking steadily at one spot; then the giant starts the hunt by pinching Start.
       if (!seeker.seen?.placed) { seeker.gaze = [0, 0, -1.25]; await frame(6); await shot(glasses, `${tag}-glasses-placing`); if (acts.dwell) await until(() => seeker.seen?.placed, 30); else { await seeker.pinch(); await until(() => seeker.seen?.placed, 30); } report.hands.placedBy = acts.dwell ? 'a steady look' : 'a pinch'; }
       seeker.gaze = [0, 0, .2]; view = await until(v => v.turn === turn && v.phase !== 'handoff');
-      if (view?.phase === 'ready') {
-        // The wearer's own phone starts the turn. If the flow was too slow, the turn has already started by itself and there is no button.
-        if (wearing && played) report.phoneStart = await wearing.tap('Start the hunt');
-        else { await frame(4); if (full) { await shot(glasses, `${tag}-glasses-ready`); await shot(tv, `${tag}-tv-ready`); } await seeker.press('start'); }
-      }
+      // (If the flow was too slow, the hunt has already started by itself.)
+      if (view?.phase === 'ready') { await frame(4); if (full) { await shot(glasses, `${tag}-glasses-ready`); await shot(tv, `${tag}-tv-ready`); } await seeker.press('start'); }
       view = await until(v => v.turn !== turn || v.sub === 'hide' || v.sub === 'hunt', 90);
       // Mice run in from their holes by the game's own routes; the first phone page disguises in a far room, the second heads for a gadget.
       await until(() => hiding.every(phone => phone.mouse) || seeker.view?.sub !== 'hide', 20);
@@ -175,7 +177,7 @@ try {
         }
         // A phone is reloaded in the middle of the hunt: it must come back to the same mouse.
         if (acts.reload && step === 18 && hiding[0]?.me && !hiding[0].me.caught) { acts.reload = false; const phone = hiding[0], slot = phone.me.slot, from = steps; phone.stop(); await phone.stick(0, 0); await phone.page.reload({ waitUntil: 'commit' }).catch(error => log('reload', String(error).split('\n')[0])); await phone.page.evaluate(() => { window.__partyDemoFrozen = true; }).catch(() => {}); phone.seen = null; const back = await wait(async () => { if (!phone.seen?.me) await tap(phone.page, 'Join the room'); return phone.seen?.me; }, 40).then(() => true, () => false); report.party.reload = { who: phone.name, back, sameMouse: phone.me?.slot === slot, steps: steps - from }; await shot(phone.page, `${tag}-phone-reloaded`); log('reloaded', JSON.stringify(report.party.reload)); }
-        // Somebody goes home in the middle of a hunt: their mouse carries on by itself, and nobody waits for their turn.
+        // Somebody goes home in the middle of a hunt: their mouse carries on by itself, and the game goes on.
         if (acts.leave && played && step === 14 && hiding.at(-1)) { acts.leave = false; const phone = hiding.at(-1); phone.gone = true; await phone.stick(0, 0).catch(() => {}); await phone.page.close(); report.party.leave = { who: phone.name, turn }; log(phone.name, 'left'); }
         const runner = hiding[1], mice = readMice(view.mice).filter(mouse => !mouse.caught), props = readProps(view.props).filter(prop => !tried.has(prop.id)), room = centres[Math.floor(step / 6) % centres.length];
         if (runner?.mouse && !runner.gone && !runner.me?.caught && runner.arrived) { runner.go(...centres[(step + turn) % centres.length]); if (step % 3 === 0) await runner.tap('Squeak'); }
@@ -190,15 +192,15 @@ try {
       }
       for (const phone of hiding) phone.stop();
       await frame(); const after = track(seeker.view), recap = after?.turn === turn && after.sub === 'over'; if (after?.turn === turn) view = after;
-      if (recap && full) { await shot(tv, `${tag}-tv-recap`); await shot(glasses, `${tag}-glasses-recap`); const page = phones.find(phone => !phone.gone)?.page; if (page) await shot(page, `${tag}-phone-recap`); }
+      if (recap && full) { await shot(tv, `${tag}-tv-recap`); await shot(glasses, `${tag}-glasses-recap`); const page = phones.find(phone => !phone.gone)?.page; if (page) await shot(page, `${tag}-phone-recap`); await say(`${tag} recap`); }
       report.turns.push({ game: label, turn, house: h.name, rule: view?.rule, wearer, pauses, steps: step, recapSeen: recap, events: Object.fromEntries(TYPES.map(type => [type, events.filter(event => event.turn === turn && event.t === type).length]).filter(([, n]) => n)), mice: view?.tally.filter((flags, i) => i % 4 === 2 && (flags & 3) === 1).length, shots: [...taken] });
       log(`turn ${turn} over`, JSON.stringify(report.turns.at(-1).events), `dropped sockets so far: ${JSON.stringify(await rig.drops())}`);
       played++; if (acts.turns && played >= acts.turns) return;
     }
   };
-  await evening('t', party ? { dwell: true, off: true, reload: true, sleep: true, pass: true, late: true, leave: true } : {});
+  await evening('t', party ? { dwell: true, off: true, reload: true, sleep: true, late: true, leave: true } : {});
   // Finale in the scene, then the platform's results.
-  if (seeker.view?.phase === 'finale') { await shot(tv, 'f1-tv-finale'); await shot(glasses, 'f1-glasses-finale'); const page = phones.find(phone => !phone.gone)?.page; if (page) { await shot(page, 'f1-phone-finale'); report.layout.push({ page: 'phone finale', ...await page.evaluate(wide => ({ viewport: [innerWidth, innerHeight], overflowX: Math.max(document.documentElement.scrollWidth, innerWidth) > wide, mine: document.querySelector('.tt-mine')?.textContent ?? null }), page.viewportSize().width) }); } }
+  if (seeker.view?.phase === 'finale') { await shot(tv, 'f1-tv-finale'); await shot(glasses, 'f1-glasses-finale'); const page = phones.find(phone => !phone.gone)?.page; if (page) { await shot(page, 'f1-phone-finale'); report.layout.push({ page: 'phone finale', ...await page.evaluate(wide => ({ viewport: [innerWidth, innerHeight], overflowX: Math.max(document.documentElement.scrollWidth, innerWidth) > wide, mine: document.querySelector('.tt-mine')?.textContent ?? null }), page.viewportSize().width) }); } await say('finale'); }
   if (party) report.party.tuneFromHost = { set: 40, played: seeker.seen?.tune?.pool ?? null };
   const here = phones.filter(phone => !phone.gone);
   await wait(() => has(tv, '.tt-results'), 90); await frame(4); await shot(tv, 'f2-tv-results'); for (const [i, phone] of here.entries()) await shot(phone.page, `f2-phone${i}-results`);
@@ -220,8 +222,16 @@ try {
   for (const phone of here) await wait(() => phone.tap('I’m on a phone · Ready'), 20).catch(error => { if (!phone.late) throw error; phone.gone = true; report.party.late.ready = false; });
   await wait(() => tap(glasses, 'Ready'), 20); await frame(6); await shot(tv, 'r1-tv-lobby-ready'); await wait(() => tap(tv, 'Start game'));
   await wait(() => seeker.view?.phase === 'handoff' || seeker.view?.phase === 'ready', 120);
-  await frame(4); const again = seeker.view; report.replay = { phase: again.phase, turn: again.turn, house: HOUSES[again.house].name, rule: again.rule, cast: again.cast.map(person => person.name), scores: again.tally.filter((_, i) => i % 4 === 0) }; await shot(tv, 'r2-tv-replay-handoff'); await shot(glasses, 'r2-glasses-replay');
+  await frame(4); const again = seeker.view; report.replay = { phase: again.phase, turn: again.turn, house: HOUSES[again.house].name, rule: again.rule, wearer: name(again, again.wearer), cast: again.cast.map(person => person.name), scores: again.tally.filter((_, i) => i % 4 === 0) }; await shot(tv, 'r2-tv-replay-handoff'); await shot(glasses, 'r2-glasses-replay'); await say('replay handoff');
   log('replay reached', JSON.stringify(report.replay));
+  // Nobody puts the glasses on for the replay's first hunt: a phone is offered the skip after a minute and not before, and the same giant's second hunt follows.
+  if (arg('skip', '0') === '1' && here[0]) {
+    const phone = here[0].page, offered = () => has(phone, '.tt-pass'), from = steps; await rig.hidden(glasses, true); await frame(560);
+    const early = await offered(), late = await wait(offered, 30).then(() => true, () => false); await shot(phone, 'r3-phone-skip-offered'); await shot(tv, 'r3-tv-glasses-off');
+    await phone.evaluate(() => document.querySelector('.tt-pass summary')?.click()); await frame(2); const waited = (steps - from) / 10, tapped = await tap(phone, 'Skip this hunt');
+    const next = await until(v => v.turn > again.turn, 20).catch(() => null); await rig.hidden(glasses, false); await frame(6); await shot(phone, 'r3-phone-after-skip'); await say('after the skip');
+    report.skip = { offeredEarly: early, offered: late, afterSeconds: waited, tapped, turn: next?.turn, nth: next?.nth, wearer: next && name(next, next.wearer), event: events.some(event => event.t === 'skip') }; log('skip', JSON.stringify(report.skip));
+  }
   // With the party's changes in force, play the new evening's first turn too: the other house, with the lights out.
   if (party) { seen.clear(); events.length = 0; for (const phone of phones) phone.late = false; await evening('r', { turns: 1 }); report.replay.turnPlayed = report.turns.at(-1); }
   for (const [label, page] of [['tv', tv], ['glasses', glasses], ...here.map(phone => [phone.name, phone.page])]) report.errors[label] = page.errors;
@@ -230,7 +240,12 @@ try {
   report.cues = await tv.evaluate(() => { const count = {}; for (const event of window.__partyXrSfxLog ?? []) if (['next', 'giant', 'pause', 'resume', 'finale'].includes(event.name)) count[event.name] = (count[event.name] ?? 0) + 1; return count; }).catch(() => null); log('cues on the TV', JSON.stringify(report.cues));
   // What fails a run that played through: a control off a phone's screen, a page wider than its screen, or a console error (but for a sleeping phone's own, whose socket is pointed nowhere on purpose).
   report.problems = [...report.layout.filter(entry => entry.overflowX || entry.wrong?.length).map(entry => `${entry.page}: ${entry.overflowX ? 'wider than the screen' : entry.wrong.join(', ')}`), ...Object.entries(report.errors).flatMap(([label, errors]) => [...new Set(errors)].filter(text => !text.includes('127.0.0.1:9/')).map(text => `${label}: ${text}`))];
-  if (count > 1 && (report.practice?.quiet !== 5000 || report.practice?.score !== 0)) report.problems.push('Did not earn private quiet steps before the hunt');
+  if (count && (report.practice?.quiet !== 5000 || report.practice?.score !== 0)) report.problems.push('Did not earn private quiet steps before the hunt');
+  // One wearer: the giant is the glasses seat in every hunt and after Play again, and no screen hands the glasses on or offers a phone a turn in them.
+  const handsOver = /glasses next|you’re the seeker|pass the glasses|start the hunt|not this time|your turn|you’re up/i;
+  if ([...report.turns.map(turn => turn.wearer), report.replay?.wearer, ...report.words.map(entry => entry.wearer).filter(Boolean)].some(who => who !== 'Glasses')) report.problems.push('Somebody other than the glasses seat was the giant');
+  for (const entry of report.words) if ([entry.tv.replace('Glasses, you’re up', ''), ...entry.phones].some(text => handsOver.test(text))) report.problems.push(`${entry.at}: a screen hands the glasses on`);
+  if (report.skip && (report.skip.offeredEarly || !report.skip.offered || !report.skip.tapped || report.skip.turn !== 2 || report.skip.nth !== 2 || report.skip.wearer !== 'Glasses' || !report.skip.event)) report.problems.push('Skipping a hunt with the glasses off did not go to the same giant’s next hunt');
   const off = report.party.glassesOff;
   if (party && (!off?.paused || !off.resumed || !off.disabled || !off.still || !off.clockStill || off.clockLostMs > 500)) report.problems.push('Glasses off did not freeze the hunt and the phone controls cleanly');
   if (report.hideMs?.some(ms => ms < 45000)) report.problems.push('The hide ended early');

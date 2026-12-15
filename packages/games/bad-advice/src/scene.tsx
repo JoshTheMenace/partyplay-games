@@ -93,7 +93,7 @@ export default function Workshop(props: Props) {
     } catch (error) { fail(error); }
     return () => { setHeadset(null); scope.dispose(); };
   }, [props.roundId, props.signal]);
-  const who = view ? wearerName(view) : '', color = view ? seatOf(view, view.wearer)?.color : undefined;
+  const who = view ? wearerName(view) : '', color = view ? seatOf(view, view.headsetId)?.color : undefined;
   return <><canvas ref={canvas} aria-label={role === 'wearer' ? 'The workshop bench in front of you' : 'The workshop, with whoever wears the glasses at the bench'}/>{role === 'wearer'
     ? <XrHeadsetPanel headset={headset} title="Bad Advice"/>
     : <XrMirrorFrame label={view && playing(view) ? `Live: ${who} has the glasses` : 'Bad Advice'} inset={false} live={!!view?.pose}>{view && showInset(view, props.serverNowMs()) && <div className="pxr-inset" style={{ right: `${INSET.right * 100}%`, bottom: `${INSET.bottom * 100}%`, width: `${INSET.width * 100}%`, aspectRatio: String(INSET.aspect) }}><span>{who}’s eyes</span></div>}{view && <TvHud view={view} color={color} serverNowMs={props.serverNowMs}/>}</XrMirrorFrame>}</>;

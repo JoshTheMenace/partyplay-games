@@ -56,10 +56,10 @@ test('the word list: twenty-two packs, four difficulties, every word unique, typ
     for (const near of item.near ?? []) assert.equal(judge(near, item, KNOWN), 'close', `${near} for ${item.word}`);
   }
 });
-test('no listed word is accepted for a different word, except by containing it', () => {
+test('a listed word can solve another card only if it is an explicit alias', () => {
   for (const answer of WORDS) for (const other of WORDS) {
     if (other === answer || judge(other.word, answer, KNOWN) !== 'correct') continue;
-    const contains = [answer.word, ...(answer.alts ?? [])].some(text => ` ${fold(other.word).key} `.includes(` ${fold(text).key} `) || fold(other.word).compact === fold(text).compact);
+    const contains = answer.alts?.some(text => fold(other.word).compact === fold(text).compact);
     assert(contains, `${other.word} was accepted for ${answer.word}`);
   }
 });
@@ -69,6 +69,19 @@ test('matching is generous with case, articles, plurals, spacing and safe typos'
   correct('icecream', 'ice cream'); correct('Ice-Cream', 'ice cream'); correct('hot dogs', 'hot dog'); correct('yoyo', 'yo-yo'); correct('TV', 'television');
   correct('aeroplane', 'airplane'); correct('plane', 'airplane'); correct('doughnut', 'donut'); correct('a big red balloon', 'balloon'); correct('feet', 'foot');
   correct('baloon', 'balloon'); correct('ballon', 'balloon'); correct('girafe', 'giraffe'); correct('elephnat', 'elephant'); correct('pengiun', 'penguin'); correct('helicoptor', 'helicopter'); correct('rollarcoster', 'roller coaster');
+});
+test('a longer card still wins inside a question, and named alternatives still count', () => {
+  for (const [other, word] of [['jet ski', 'airplane'], ['pine cone', 'traffic cone'], ['lunar eclipse', 'solar eclipse'], ['hot air balloon', 'balloon'], ['sound wave', 'wave']]) {
+    const ask = `is it a ${other}?`;
+    assert.notEqual(judge(ask, entry(word), KNOWN), 'correct', ask);
+    assert.equal(judge(ask, entry(other), KNOWN), 'correct', ask);
+  }
+  assert.equal(judge('milky way galaxy', entry('milky way'), KNOWN), 'correct');
+  assert.equal(judge('batteries', entry('no batteries'), KNOWN), 'close');
+  for (const card of WORDS) for (const word of [card.word, ...(card.alts ?? [])]) {
+    const ask = `is it a ${word}?`;
+    if (ask.length <= GUESS_MAX) assert.equal(judge(ask, card, KNOWN), 'correct', ask);
+  }
 });
 test('a typo is never forgiven into a different real word, and short words get no slack', () => {
   const not = (guess: string, word: string) => assert.notEqual(judge(guess, entry(word), KNOWN), 'correct', `${guess} → ${word}`);

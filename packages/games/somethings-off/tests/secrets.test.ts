@@ -1,10 +1,10 @@
 /**
- * The information rule. Until a change is found or the turn ends, the wearer's devices (the glasses, and the phone of
- * whoever wears them) are sent the cabinet as it now is and never which things changed or who changed them; a TV the wearer
- * can see is sent no more than that. These tests fail if a secret reaches any of them.
+ * The information rule. Until a change is found or the turn ends, the glasses are sent the cabinet as it now is and never
+ * which things changed or who changed them; a TV the wearer can see is sent no more than that. These tests fail if a secret
+ * reaches either of them.
  *
  * The strongest are the two "same to the wearer" tests: two evenings that differ only in a secret (who made a change, or
- * which thing was changed) must send the wearer's devices byte-for-byte the same views, tick after tick.
+ * which thing was changed) must send the glasses and the TV byte-for-byte the same views, tick after tick.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,13 +13,13 @@ import { KINDS, THINGS, type Look } from '../src/model';
 import { SPECS, game, type Game } from './harness';
 
 const people = { bots: 'off' };
-/** Everything the wearer's own devices are sent this tick, as text. */
-const sent = (g: Game) => JSON.stringify([g.view(), g.secret(SPECS), g.secret(g.wearer), g.tv()]);
+/** Everything the glasses and the TV are sent this tick, as text. */
+const sent = (g: Game) => JSON.stringify([g.view(), g.secret(SPECS), g.tv()]);
 /** Run two games in step and insist the wearer's devices cannot tell them apart. */
 function together(a: Game, b: Game, ms: number, what: string) { for (let elapsed = 0; elapsed < ms; elapsed += 100) { a.advance(100); b.advance(100); assert.equal(sent(a), sent(b), `${what} (${elapsed} ms in)`); } }
 
 test('who did it never reaches the wearer: two meddlers trading their changes send the glasses the same thing', () => {
-  const a = game({ settings: people, phones: 4 }), b = game({ settings: people, phones: 4 }), [m1, m2, m3] = a.meddlers; a.start(); b.start();
+  const a = game({ settings: people, phones: 3 }), b = game({ settings: people, phones: 3 }), [m1, m2, m3] = a.meddlers; a.start(); b.start();
   const x = a.free('flip'), y = a.free('paint', 9), z = a.free('grow', 18);
   // The same changes are chosen in the same order; only their authors differ.
   a.pick(m1, x, 'flip'); a.pick(m2, y, 'paint'); a.pick(m3, z, 'grow'); b.pick(m2, x, 'flip'); b.pick(m1, y, 'paint'); b.pick(m3, z, 'grow');
@@ -48,12 +48,12 @@ test('which thing changed never reaches the wearer: two cabinets that end up loo
   a.accuse(x); b.accuse(x); assert.equal(a.view().found.length, 1); assert.equal(b.view().found.length, 0); assert.notEqual(sent(a), sent(b));
 });
 
-test('the meddlers’ phones know everything; the glasses and their wearer’s phone know nothing more than everyone', () => {
-  const g = game({ settings: people, phones: 4 }), [a, b, c] = g.meddlers, wearer = g.wearer;
-  for (const id of [a, b, c, wearer, SPECS]) assert.equal(g.secret(id), null, 'nobody sees the cabinet before the study');
+test('the meddlers’ phones know everything; the glasses know nothing more than everyone', () => {
+  const g = game({ settings: people, phones: 3 }), [a, b, c] = g.meddlers;
+  for (const id of [a, b, c, SPECS]) assert.equal(g.secret(id), null, 'nobody sees the cabinet before the study');
   g.start(); const flip = g.free('flip'); g.pick(a, flip, 'flip');
   for (const id of [a, b, c]) { const secret = g.secret(id)!; assert.deepEqual(secret.base, g.state.base); assert.deepEqual(secret.changes, [{ by: a, kind: KINDS.indexOf('flip'), a: flip, applied: false, found: false, crew: 0, votes: 1 }]); }
-  assert.equal(g.secret(wearer), null); assert.equal(g.secret(SPECS), null); assert.equal(g.secret('stranger'), null);
+  assert.equal(g.secret(SPECS), null); assert.equal(g.secret('stranger'), null);
   g.pick(b, g.free('paint', 9), 'paint'); g.pick(c, g.free('grow', 18), 'grow'); g.toDark(); g.advance(2000);
   assert.equal(g.view().scene, null, 'the glasses are not even sent the cabinet while it changes'); assert.equal(g.secret(a)!.changes.filter(change => change.applied).length, 1); assert.notDeepEqual(g.secret(a)!.now, g.state.base);
   g.toHunt(); const text = JSON.stringify(g.view());

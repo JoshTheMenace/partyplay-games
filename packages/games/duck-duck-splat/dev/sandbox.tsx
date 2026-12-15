@@ -1,10 +1,10 @@
 /* Duck Duck Splat sandbox: one page that runs the real rules with computer throwers and shows any screen of the game.
  *
  *   ?role=tv         tv | headset | phone | results
- *   ?people=3        phone seats, 0–32 (the glasses' seat is extra)         ?seat=1   whose phone (role=phone)
+ *   ?people=3        phone seats, 0–32 (the wearer's seat is extra)         ?seat=1   whose phone (role=phone)
  *   ?head=sway       sway | still | duck | pro: the scripted wearer for tv and phone (role=headset is played live on this page)
  *   ?length=full     full | quick                                           ?bots=auto|none      ?world=ar|vr      ?seed=7
- *   ?kitchen=bakery  tour | bakery | noodle | parlour                       ?rule=classic|rush|golden   ?gentle=1   ?lesson=1   ?wearers=0|4|8
+ *   ?kitchen=bakery  tour | bakery | noodle | parlour                       ?rule=classic|rush|golden   ?gentle=1   ?lesson=1   ?turns=1|3|5
  *   ?phase=live      handoff | ready | live | recap | finale: play forward to that phase before the first frame
  *   ?stage=frenzy    warm | frenzy | charge | cake: then play the live turn forward to that part of it
  *   ?t=20            then play this many more seconds
@@ -25,7 +25,7 @@ const query = new URLSearchParams(location.search), number = (key: string, fallb
 const role = query.get('role') ?? 'tv', people = Math.max(0, Math.min(32, number('people', 3))), seat = Math.max(0, Math.min(people - 1, number('seat', 0)));
 const NAMES = query.get('names')?.split(',') ?? ['Marguerite', 'Bartholomew V', 'Jo', 'Wilhelmina Stoat', 'Kit', 'Evangeline Marsh', 'Sam', 'Humphrey'], COLORS = ['#ff5748', '#78d955', '#b58aff', '#ffd24a', '#ff8ac0', '#4fe0c5', '#ff9a5c', '#9fb4ff'];
 const players = [{ id: 'hs', name: 'Glasses', color: '#28c6e7', lobbyChoice: { xr: 'headset', standIn: true } as unknown }, ...Array.from({ length: people }, (_, i) => ({ id: `p${i}`, name: NAMES[i] ?? `Player ${i + 1}`, color: COLORS[i % COLORS.length], lobbyChoice: undefined as unknown }))];
-const settings = rules.validateSettings({ length: query.get('length') ?? 'full', bots: query.get('bots') ?? 'auto', world: query.get('world') ?? 'vr', kitchen: query.get('kitchen') ?? 'bakery', rule: query.get('rule') ?? 'classic', gentle: query.has('gentle'), lesson: query.has('lesson'), wearers: number('wearers', 8), music: !query.has('quiet') });
+const settings = rules.validateSettings({ length: query.get('length') ?? 'full', bots: query.get('bots') ?? 'auto', world: query.get('world') ?? 'vr', kitchen: query.get('kitchen') ?? 'bakery', rule: query.get('rule') ?? 'classic', gentle: query.has('gentle'), lesson: query.has('lesson'), turns: number('turns', 3), music: !query.has('quiet') });
 if (query.has('fps')) { const gap = 1000 / number('fps', 4), real = requestAnimationFrame.bind(window); window.requestAnimationFrame = callback => setTimeout(() => real(callback), gap) as unknown as number; window.cancelAnimationFrame = id => clearTimeout(id); }
 
 const began = Date.now(), state = rules.create({ roomId: 'sandbox', roundId: 'round', seed: number('seed', 7), nowMs: began, players }, settings), inputs = new Map<string, Input>();

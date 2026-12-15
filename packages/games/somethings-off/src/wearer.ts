@@ -112,7 +112,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
     get looks() { return looks; }, marks,
     place({ local, resumed }: XrView) {
       const view = props().publicView;
-      // The previous wearer can still be looking at the cabinet during handoff.
+      // The detective can still be looking at the last cabinet during handoff.
       if (view && local.worn && (resumed || placed !== view.turn || view.phase === 'ready' && phase !== 'ready' || view.phase === 'live' && phase === 'paused')) {
         placed = view.turn;
         stage.placeAt([local.head.p[0], Math.max(-.72, Math.min(.38, local.head.p[1] - CABINET.eye)), local.head.p[2]], yawOf(local.head.q));
@@ -133,7 +133,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
       }
       const now = serverNowMs(), live = view.phase === 'live', current = playing(view) ? view.stage : null;
       const study = current === 'study' && live, hunt = current === 'hunt' && live, ready = view.phase === 'ready';
-      const solo = view.roster.some(seat => seat.id === view.headsetId), me = view.roster.findIndex(seat => seat.id === view.wearer);
+      const me = view.roster.findIndex(seat => seat.id === view.headsetId);
       const reveal = revealNow(view, now), item = reveal ? view.reveal!.items[reveal.index] : null;
       if (view.turn !== turn) {
         turn = view.turn; seen = 0; low = false; told = -2; openMs = rattleUntil = 0; banner.hide();
@@ -192,7 +192,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
       let cardText: XrPanelContent | null = null;
       if (ready || view.phase === 'handoff') {
         cardText = {
-          eyebrow: solo ? COLLECTIONS[view.collection].title : nameOf(view, view.wearer),
+          eyebrow: `${COLLECTIONS[view.collection].title} · Turn ${view.index + 1} of ${view.turns}`,
           title: 'Find the changes',
           lines: ['Look around for 20 seconds.', 'Pinch two shelves to mark them.', 'Lights back on? Pinch what changed.'],
           tone: 'sun',
@@ -209,16 +209,16 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
           eyebrow: view.reveal!.abandoned ? 'Turn cancelled' : view.reveal!.sweep ? 'Clean sweep' : `${view.tally.found} of ${view.saboteurs} caught`,
           title: `+${view.reveal!.gains[me] ?? 0} points`,
           lines: [`${view.tally.wrong} missed · ${view.scores[me] ?? 0} total`],
-          footer: lastTurn ? 'Final scores coming up' : solo ? 'Next case coming up' : view.next ? `Pass to ${nameOf(view, view.next)}` : 'Pass the glasses on', tone: 'sun',
+          footer: lastTurn ? 'Final scores coming up' : `Turn ${view.index + 2} of ${view.turns} coming up`, tone: 'sun',
         };
       } else if (view.phase === 'finale') {
         const scores = view.roster.map((seat, index) => ({ seat, score: view.scores[index] })).filter(row => !row.seat.bot).sort((a, b) => b.score - a.score);
-        cardText = { eyebrow: 'Final scores', title: scores.length > 1 ? 'Top detectives' : 'Case closed',
+        cardText = { eyebrow: 'Final scores', title: scores.length > 1 ? 'Top scores' : 'Case closed',
           lines: scores.slice(0, 3).map(row => `${row.seat.name}   ${row.score}`),
-          footer: solo ? 'Thanks for playing' : 'Full scores on the TV', tone: 'sun' };
+          footer: scores.length > 1 ? 'Full scores on the TV' : 'Thanks for playing', tone: 'sun' };
       }
       show(card, cardText);
-      show(start, ready ? { title: 'Pinch to start', lines: [view.left ? `Turn passes in ${clockText(view.left)}` : `Starts in ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}`], tone: 'lime' } : null);
+      show(start, ready ? { title: 'Pinch to start', lines: [`Starts in ${clockText(XR_TURN_DEFAULTS.readyMs - now + view.phaseAt)}`], tone: 'lime' } : null);
       if (hunt && !low && left <= 10 && view.tally.found < view.saboteurs) {
         low = true;
         banner.show({ title: `${left} seconds!`, tone: 'coral' }, nowMs, 1100);

@@ -1,11 +1,11 @@
 /** The driver’s thumb controls and dashboard sit over their chase camera. */
-import { BatteryCharging, ChevronsRight, Crown, Navigation, Route, Shield, Star, Zap } from 'lucide-react';
+import { BatteryCharging, ChevronsRight, Navigation, Route, Shield, Star, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArcadeButton, HoldButton, SteerPad, StatusNotice, type GameViewProps } from '../../../party-ui/src/index';
 import { useSlowed } from '../../../party-xr/src/react';
 import { unpackPose } from '../../../party-xr/src/pose';
 import { Meter, Name, Scores, standings } from './hud';
-import { CAR, CHUTE, DISTRICTS, DIZZY, DRIVE, FLAT, FLY, HELD, PLANS, PROTECTED, SHOPS, clockText, threatened, waypoint, type Action, type CarWire, type Held, type View } from './model';
+import { CAR, CHUTE, DISTRICTS, DIZZY, DRIVE, FLAT, FLY, HELD, PLANS, PROTECTED, SHOPS, SKIP_MS, clockText, nextLine, threatened, waypoint, type Action, type CarWire, type Held, type View } from './model';
 import { bearing, chase } from './chase';
 
 type Props = GameViewProps<Held, Action, View, null>;
@@ -37,7 +37,7 @@ function NavigationCue({ view, car, color }: { view: View; car: CarWire; color: 
 export function Phone(props: Props) {
   const { playerId, publicView, connected = true } = props, view = useSlowed(publicView, 80);
   const me = view.drivers.indexOf(playerId ?? ''), car = view.cars[me], state = car?.[4] ?? DRIVE, flags = car?.[5] ?? 0;
-  const live = view.phase === 'live' && connected, driving = !!car && live, giant = view.wearer === playerId;
+  const live = view.phase === 'live' && connected, driving = !!car && live;
   const controls = useRef({ x: 0, y: 0, b: 0, route: false, sent: '' }), latest = useRef(props);
   const [error, setError] = useState(''), [pending, setPending] = useState<Action['kind'] | null>(null);
   const protectedNow = !!(flags & PROTECTED), canShield = driving && state === DRIVE && !protectedNow && !car[7] && !pending;
@@ -94,26 +94,23 @@ export function Phone(props: Props) {
   });
   if (playerId === view.headsetId) return null;
   const district = DISTRICTS[view.district], name = (id: string | null) => view.roster.find(seat => seat.id === id)?.name ?? 'Someone';
-  const mine = view.roster.findIndex(seat => seat.id === playerId), color = view.roster[mine]?.color, waited = props.serverNowMs() - view.phaseAt >= 12000;
+  // Glasses left off for a minute must not hold the room: a phone may skip that turn. The same giant plays the next one.
+  const mine = view.roster.findIndex(seat => seat.id === playerId), color = view.roster[mine]?.color, waited = view.phase === 'handoff' && props.serverNowMs() - view.phaseAt >= SKIP_MS;
   const feedback = error && <StatusNotice tone="error">{error}</StatusNotice>;
   if (view.phase === 'handoff' || view.phase === 'ready') return <div className="ttt-phone" data-phase={view.phase}><div className="ttt-sheet">
     <p className="kp-eyebrow">{district.name} · Turn {view.index + 1} of {view.turns}</p>
-    {giant ? <><h1>You’re the giant!</h1>
-      <p>Clear your reach. Put on the glasses and stay still. Pat or pinch in open air. Stop three zaps to win.</p>
-      <div className="kp-row"><ArcadeButton tone="lime" disabled={!connected || !!pending || view.phase !== 'ready'} onClick={() => void act('start')}>{view.phase === 'ready' ? 'Start my turn' : 'Glasses off'}</ArcadeButton>
-        <ArcadeButton tone="ghost" disabled={!connected || !!pending} onClick={() => void act('skip')}>Skip my turn</ArcadeButton></div></>
-    : <><h1><b className="ttt-swatch" style={{ background: color }}/> You drive!</h1>
-      <p>Get a battery at a yellow shop and bring it to the center ray. A star counts twice.</p>
-      <p className="ttt-tip"><Route aria-hidden/>Steer or hold Route. Shield when a shadow falls.</p>
-      <p className="ttt-tip"><Star aria-hidden/>{district.rule}.</p>
-      <p className="ttt-hint">Giant <Name name={name(view.wearer)}/></p>
-      {waited && <ArcadeButton tone="ghost" disabled={!connected || !!pending} onClick={() => void act('skip')}>Skip this giant</ArcadeButton>}</>}
+    <h1><b className="ttt-swatch" style={{ background: color }}/> You drive!</h1>
+    <p>Get a battery at a yellow shop and bring it to the center ray. A star counts twice.</p>
+    <p className="ttt-tip"><Route aria-hidden/>Steer or hold Route. Shield when a shadow falls.</p>
+    <p className="ttt-tip"><Star aria-hidden/>{district.rule}.</p>
+    <p className="ttt-hint">Giant <Name name={name(view.wearer)}/></p>
+    {waited && <ArcadeButton tone="ghost" disabled={!connected || !!pending} onClick={() => void act('skip')}>Skip this turn</ArcadeButton>}
     {feedback}</div></div>;
   if (view.phase === 'recap') return <div className="ttt-phone" data-phase="recap"><div className="ttt-sheet" data-won={view.won}>
     <p className="kp-eyebrow">{view.won === 'town' ? 'The town wins' : 'The giant wins'}</p>
-    <h1>{giant === (view.won === 'giant') ? 'You won the turn!' : view.won === 'town' ? 'Tickled!' : 'Time’s up!'}</h1>
+    <h1>{view.won === 'town' ? 'You won the turn!' : 'Time’s up!'}</h1>
     <p className="ttt-gain kp-numeral">+{view.gains?.[mine] ?? 0}</p><p>{view.scores[mine]} points total</p>
-    <p className="ttt-next">{!view.next ? 'Final scores coming up' : view.next === playerId ? 'You’re the next giant!' : <>Next giant <Name name={name(view.next)}/></>}</p>
+    <p className="ttt-next">{nextLine(view)}</p>
   </div></div>;
   if (view.phase === 'finale' || view.phase === 'done') {
     const rows = standings(view), self = rows.find(row => row.id === playerId);
@@ -124,7 +121,7 @@ export function Phone(props: Props) {
     </div></div>;
   }
   if (!car || !live) return <div className="ttt-phone" data-phase={view.phase}>
-    <div className="ttt-toast">{giant && <Crown aria-hidden/>}{!connected ? 'Reconnecting…' : view.phase === 'paused' ? 'Paused · Put the glasses back on' : 'You’re the giant. Keep the glasses on!'}</div>
+    <div className="ttt-toast">{!connected ? 'Reconnecting…' : view.phase === 'paused' ? 'Paused · Waiting for the giant' : 'Watching this turn'}</div>
   </div>;
   const carrying = !!(flags & 1), starred = !!(flags & 32), stared = !!(flags & 8);
   const danger = threatened(view, car, view.pose ? unpackPose(view.pose).palms : undefined);

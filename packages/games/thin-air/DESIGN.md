@@ -1,37 +1,39 @@
 # Thin Air: design
 
-One person wears XR glasses and draws a secret word in mid-air with their fingers. Everyone else races to type what it is on their phone while the TV shows the drawing grow. Draw-and-guess is a genre; the name, the word list, the rules, the art, the sound and the UI here are original. How to run it, what was tested and the first-run checklist for real glasses are in the [README](README.md).
+Whoever joins as the XR glasses wears them for the whole game and draws every secret word in mid-air with their fingers. Everyone else races to type what it is on their phone while the TV shows the drawing grow. Draw-and-guess is a genre; the name, the word list, the rules, the art, the sound and the UI here are original. How to run it, what was tested and the first-run checklist for real glasses are in the [README](README.md).
 
 ## The loop
+
+2026-12-14: one wearer. The glasses no longer go round the room; measurements and test records from earlier builds predate that change.
 
 A whole evening is one platform round, so the wearer never leaves XR between turns. The turn director is `packages/party-xr/src/turns.ts`; this game adds the cards, the ink, the guesses, the score and the show at the end.
 
 | Phase | Glasses | TV | Phones |
 | --- | --- | --- | --- |
-| `handoff` | "Mira wears the glasses next" | "Mira, you're up!", the last crowd favourite, the hat | Wearer: "You're up", pass, sit out. Others: write a word for the hat |
-| `ready` | One big card to pinch: "I am Mira". First time: a lesson by doing. Then the cards, one at a time | "Mira is learning the pen" with the lesson's four steps ticked off as she does them / "is choosing a card…" | Wearer: pass, or start with a surprise word. Others wait; after 40 s anybody may pass the glasses on |
+| `handoff` | "Get ready to draw" | "Mira, glasses on!", the last crowd favourite, the hat | "Mira is putting the glasses on"; write a word for the hat. After a minute with the glasses off: skip this drawing |
+| `ready` | First time: a lesson by doing. Then the cards, one at a time, with **Tune the glasses** under them | "Mira is learning the pen" with the lesson's four steps ticked off as she does them / "is choosing a card…" | Wait; write a word for the hat |
 | `live` (45, 70 or 90 s) | The word, the clock and a time bar in one strip; the newest guess above it; the palette at the waist | The drawing, letter blanks, hints, clock, who has it, the last five guesses | Type guesses, as many as they like |
 | `paused` | "Paused: put the glasses back on" | "Paused", clock frozen | Guessing stays open |
-| `recap` (11 s) | The word, how many got it, points for the drawing, who is next | The word turned over tile by tile, a full turn around the drawing, the wrong guesses | The word, their points, a vote for the funniest wrong guess |
+| `recap` (11 s) | The word, how many got it, points for the drawing, which drawing is next | The word turned over tile by tile, a full turn around the drawing, the wrong guesses | The word, their points, a vote for the funniest wrong guess |
 | `finale` (48 s) | Final scores, **Play again** | The gallery, the awards, the final scores | Their place, their awards, **Play again** |
 
-The glasses cannot tell whose head they are on, and the last wearer may still be looking when the next turn begins. So the cards stay hidden until the new wearer pinches "I am Mira", and nothing starts on a timer: only the wearer's choice (or the button on their own phone) starts the clock.
+The glasses belong to one player for the whole game: whoever joined as them (`xrWearerOrder`). Nobody on a phone is named, offered or asked anything about wearing, so there is no unlock step and the cards are the artist's own. Nothing starts on a timer: only the artist's choice of a card starts the clock. If the glasses stay off or disconnected for a minute before a drawing starts, any phone may skip that drawing; the same artist has the next one, or the evening ends. A phone can never end a drawing that has started.
 
 A turn ends when the clock runs out, when every guesser has it, or ten seconds after the wearer pinches **Done** ("last call"), so a slip of the hand cannot end a turn on the spot.
 
 ## Seats and roster
 
-The glasses are a device seat, not a person (`party-xr/src/seats.ts`). People are the phone seats; the director names who wears. Scores belong to people. With no phones at all the glasses' seat is the only "person" (solo). Computer guessers top a small room up to three guessers (`bots: 'auto'`); they are not room seats, they are left out of the results, and they take an award only when no person earned it.
+The seat that joined as the glasses is a player (`party-xr/src/seats.ts`): the artist, first on the roster, with a name, a colour and a score. People on phones are the guessers. With no phones at all the artist plays with computer guessers alone (solo). Computer guessers top a small room up to three guessers, counting phones only (`bots: 'auto'`); they are not room seats, they are left out of the results, and they take an award only when no person earned it.
 
-**Roster: 64 seats, the platform's ceiling: the glasses and up to 63 phones.** Nothing in the rules grows with the room except the roster itself. Everybody but the artist guesses at once, so a big room is not a long wait; only the wearing is limited, by the evening's length rather than by the room: quick is up to 6 drawings, standard is one each up to 12, long is two each up to 24. Play again and lobby replay both keep the queue. Everyone who wants a turn gets an offer before a repeat. Passing moves you to the back. Sitting out lasts until you volunteer or leave the room. Teams are there for the same reason: in a big room your side has a wearer every other turn. What a full room costs on the wire and on the screens is measured in the README.
+**Roster: 64 seats, the platform's ceiling: the glasses and up to 63 phones.** Nothing in the rules grows with the room except the roster itself. Everybody on a phone guesses at once, and the one artist makes 3, 4 or 8 drawings by the Length setting (`TURNS`), so a full room plays no longer than a small one. Play again and a new round keep the same artist; nothing about a wearing order is remembered. What a full room costs on the wire and on the screens is measured in the README.
 
 ## What keeps it fresh
 
-- **Words** (`src/content.ts`, server only): 1,763 entries written for this game, in four tiers (249 easy, 439 medium, 467 tricky, 608 fiendish) and 22 packs; 860 are phrases or sayings. Each entry carries the alternatives that count as right and the near words that earn "close". A turn offers one card of each of three tiers, from different packs: medium, tricky, fiendish by default (the owner's note: harder than "house"); the Cards setting swaps in easy, medium, tricky. The Pack setting keeps a whole evening to one theme. A room does not see a word twice until it has used most of the list (kept per room, across rounds).
-- **The hat**: between turns any phone may write something for somebody else to draw (2–28 characters, up to three per phone, 189 in a full room). It is offered to a wearer as a fourth card, "written by the room", never to its own writer. The writer scores with the artist and sits out the guessing. The hat needs two people on phones and at least one other guesser, who can be a computer player. A card waits in the hat if everyone who could guess it is away. The hat survives Play again and a new round in the same room. Rude entries are refused.
-- **Twists** (`twists: some | all | off`): one turn played by a different rule. One line (a new line wipes the last), vanishing ink (seven seconds a line), invisible ink (the artist cannot see their own drawing; the room can), rush job (half the clock). Under "some" a twist comes up on about a third of turns, never on the first, never twice running and never for somebody's first time in the glasses. The artist's points are multiplied by 1.5 on a twist turn.
-- **Teams** (four or more phones): sides alternate down the wearing order. The TV shows each side's average, so uneven sides are fair, and the better side wins together.
-- **The laugh vote**: at the reveal every phone may vote once for a wrong guess that is not its own; the favourite earns 150 and is shown while the glasses change heads.
+- **Words** (`src/content.ts`, server only): 1,763 entries written for this game, in four tiers (249 easy, 439 medium, 467 tricky, 608 fiendish) and 22 packs; 999 contain more than one word. Each entry carries the alternatives that count as right and the near words that earn "close". A turn offers one card of each of three tiers, from different packs: medium, tricky, fiendish by default (the owner's note: harder than "house"); the Cards setting swaps in easy, medium, tricky. The Pack setting keeps a whole evening to one theme. A room does not see a word twice until it has used most of the list (kept per room, across rounds).
+- **The hat**: between turns any phone may write something for the artist to draw (2–28 characters, up to three per phone, 189 in a full room). It is offered as a fourth card, "written by the room". The writer scores with the artist and sits out the guessing. The hat needs one person on a phone and at least one other guesser, who can be a computer player. A card waits in the hat if everyone who could guess it is away. The hat survives Play again and a new round in the same room. Rude entries are refused.
+- **Twists** (`twists: some | all | off`): one turn played by a different rule. One line (a new line wipes the last), vanishing ink (seven seconds a line), invisible ink (the artist cannot see their own drawing; the room can), rush job (half the clock). Under "some" a twist comes up on about a third of turns, never on the first, never twice running and never before the wearer has had the lesson. The artist's points are multiplied by 1.5 on a twist turn.
+- **Teams** (four or more phones): the phones split into two sides at random; the artist draws for both and is on neither. The TV shows each side's average, so uneven sides are fair, and the better side wins together.
+- **The laugh vote**: each phone can back another player’s wrong guess, or change its vote, for 11 seconds. The favourite earns 150 and is shown before the next drawing.
 - **The gallery and the awards**: the evening ends with its best-guessed drawings (three at most) and the one nobody got, each drawn again line by line, in the order it was made, with its artist and its funniest wrong guess; then awards (Sharpest eyes, Lightning thumbs, Clearest hand, Abstract genius, Class clown, Ghostwriter, So close), then the final scores. Play again deals a new evening without anyone leaving XR; the platform's results follow when nobody does.
 
 ## Looking at the ink
@@ -40,7 +42,7 @@ The phone and TV decode the same closed strokes and relayed open tail. A phone u
 
 ## Secrecy
 
-The cards and the chosen word live only in server state. They appear in exactly one projection: the private view of the headset seat. The wearer's own phone does not get the word, because it is lying on a table. In AR the wearer can see the real TV, so the TV never shows the cards or the word either: the data for them never reaches it. The public view carries letter blanks and, from `recap` on, the word. Hints are public and timed: the pack after 30% of the turn, a letter at 50%, more at 75%.
+The cards and the chosen word live only in server state. They appear in exactly one projection: the private view of the headset seat. In AR the wearer can see the real TV, so the TV never shows the cards or the word either: the data for them never reaches it. The public view carries letter blanks and, from `recap` on, the word. Hints are public and timed: the pack after 30% of the turn, a letter at 50%, more at 75%.
 
 The guess feed is public, so it is filtered on the server: a wrong guess shows its text, a near miss shows only "Mira is close!", a right guess shows only "Mira got it!". The guesser alone is told which of their guesses was close. A word out of the hat is hidden from everybody but its writer until it is drawn.
 
@@ -89,8 +91,7 @@ Fourteen numbers depend on real hands and real optics: those five, the gaze canv
 
 One thing at a time, in the middle of the view; everything is bright outlines and never depends on a dark fill.
 
-- **Unlock**: one card, 72 × 30 cm at 1.5 m.
-- **The lesson** (first time only, about ten seconds for a scripted hand): draw a line, look down and pinch a colour, pinch Undo, pinch Done. Each step waits for the wearer to do it; the tool to pinch next is lit; "Skip the lesson" is always there. Each step done is sent to the room (the `step` action), and the TV ticks the four steps off as they happen, so everybody waiting learns the controls before their own turn.
+- **The lesson** (once per wearer in a room, about ten seconds for a scripted hand): draw a line, look down and pinch a colour, pinch Undo, pinch Done. Each step waits for the wearer to do it; the tool to pinch next is lit; "Skip the lesson" is always there. Each step done is sent to the room (the `step` action), and the TV ticks the four steps off as they happen, so the room can follow along.
 - **The cards**: one card in the centre with its tier and pack, "Show me another card" beneath it. Three cards side by side would not fit a narrow display.
 - **While drawing**: one strip above the drawing space (clock, how many have it, the word, a time bar) which fades to a fifth while a line is being drawn; the newest guess appears above it for two seconds; a right guess is never pushed off by a wrong one.
 - **The palette**: six colours, Undo, Clear, Done, at waist height, tilted up at the eyes. It answers only while the wearer looks down at it, so a stroke drawn low never lands on a button, and the strip rises out of its way.
@@ -107,19 +108,18 @@ At 63 phones the TV shows the top eight and "and 55 more on their phones", a "go
 
 ## Phones (`src/phone.tsx`)
 
-One column that fits 320 px in both orientations with the keyboard open: the input and its button stay together at the top. A phone speaks up only for its own person (your turn, you got it, you are close). The draft of a guess is kept across a reload. Between turns: the hat, "leave me out of wearing the glasses", and the tuning fold.
+One column that fits 320 px in both orientations with the keyboard open: the input and its button stay together at the top. A phone never wears the glasses and is never asked to. It speaks up only for its own person (you got it, you are close). The draft of a guess is kept across a reload. Between turns: the hat and the tuning fold.
 
 ## Sound (`src/audio.ts`)
 
-Thirty cues synthesised at runtime through party-xr's `XrSfx`, one for every event: the pen's hum (pitch follows pen speed) and the pluck of a line landing, the tools, a wrong guess, a near miss, a right guess, the first right guess, a hint, the clock's last ticks, last call, pause and resume, the reveal and each letter tile, the laugh vote, the hand-over, a twist, a word in the hat, the nudge, the finale, each gallery drawing and each award, and "you're up" on a phone. `tools/sound-check.mjs` renders every cue offline and measures level, clipping and how unlike the others it is (numbers in the README). The music bed is a track already in the collection (`public/games/thin-air/music/lantern-lounge.mp3`), looped on its musical loop, on the TV only, at 0.26 between turns and 0.09 while a drawing is on.
+Twenty-nine cues synthesised at runtime through party-xr's `XrSfx`, one for every event: the pen's hum (pitch follows pen speed) and the pluck of a line landing, the tools, a wrong guess, a near miss, a right guess, the first right guess, a hint, the clock's last ticks, last call, pause and resume, the reveal and each letter tile, the laugh vote, the hand-over, a twist, a word in the hat, the nudge, the finale, each gallery drawing and each award. `tools/sound-check.mjs` renders every cue offline and measures level, clipping and how unlike the others it is (numbers in the README). The music bed is a track already in the collection (`public/games/thin-air/music/lantern-lounge.mp3`), looped on its musical loop, on the TV only, at 0.26 between turns and 0.09 while a drawing is on.
 
 ## Surviving a party
 
 - **Taking off the glasses** pauses the clock. Guessing stays open. The drawing stays fixed while the wearer moves. After tracking restarts it appears in front of them again and the next pinch starts a fresh line.
-- **A phone that locks, sleeps or reloads** keeps its seat, guesses and draft. A disconnected phone shows as away at once and keeps its place for 20 seconds. After that it stops holding up the reveal and gets another chance to wear at the end. Correct guesses always count. The reveal fixes the guesser count and the artist’s score.
-- **Somebody who refuses their turn** passes from their own phone, or sets "leave me out". After 40 seconds without a start anybody may pass the glasses on.
-- **A pinch that will not register**: the wearer's own phone can start the turn with a surprise card.
-- **Late joiners** watch the evening and are dealt in at the next round (the roster of a platform round is fixed); a phone that stays disconnected for 20 seconds loses its place in the wearing order. Before the next round the host removes that seat in the lobby, because the platform starts a round only with every seat connected.
+- **A phone that locks, sleeps or reloads** keeps its seat, guesses and draft. A disconnected phone shows as away at once and keeps its place for 20 seconds. After that it stops holding up the reveal. Correct guesses always count. The reveal fixes the guesser count and the artist’s score.
+- **Glasses that stay off**: after a minute off or disconnected before a drawing starts, any phone may skip that drawing. A headset lost mid-drawing pauses the clock, and forfeits that drawing by itself after a minute.
+- **Late joiners** watch the evening and are dealt in at the next round (the roster of a platform round is fixed). Before the next round the host removes that seat in the lobby, because the platform starts a round only with every seat connected.
 - **Settings** change between rounds; Play again in the round keeps them.
 
 ## Computer guessers (`src/bot.ts`)

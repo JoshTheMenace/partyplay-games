@@ -24,11 +24,13 @@ export class Table {
   frozen = false;
   private nextSend = 0;
   private phones = new Map<string, PhoneInput>();
+  /** The phone seats' ids. */
   readonly ids: string[];
+  /** `people` is everybody playing: the wearer (seat `hs`, joined as the glasses) and `people - 1` phones (`p0`, `p1`, …). */
   constructor(people = 2, settings: Partial<Settings> = PLAIN, seed = 7, readonly headset = true) {
-    const seats = Array.from({ length: people }, (_, i) => ({ id: `p${i}`, name: `Person ${i}`, color: '#ff5748' }));
+    const seats = Array.from({ length: headset ? people - 1 : people }, (_, i) => ({ id: `p${i}`, name: `Person ${i}`, color: '#ff5748' }));
     this.ids = seats.map(seat => seat.id);
-    this.state = rules.create({ roomId: 'room', roundId: 'round', seed, nowMs: this.now, players: [...(headset ? [{ id: 'hs', name: 'Glasses', color: '#28c6e7', lobbyChoice: { xr: 'headset', standIn: true } }] : []), ...seats] }, rules.validateSettings(settings));
+    this.state = rules.create({ roomId: 'room', roundId: 'round', seed, nowMs: this.now, players: [...(headset ? [{ id: 'hs', name: 'Wearer', color: '#28c6e7', lobbyChoice: { xr: 'headset', standIn: true } }] : []), ...seats] }, rules.validateSettings(settings));
   }
   step(ms: number, each?: () => void) {
     for (const end = this.now + ms; this.now < end - 1e-6;) {

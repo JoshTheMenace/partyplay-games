@@ -1,18 +1,17 @@
-/** One shared XR round holds the whole visit. A change lives on the server and the meddlers' phones
- * until the detective catches it or the reveal starts. Even an opaque headset can switch back to AR. */
+/** One shared XR round holds the whole visit. Whoever joined as the glasses is the detective every turn. A change lives on
+ * the server and the meddlers' phones until the detective catches it or the reveal starts. Even an opaque headset can switch back to AR. */
 import type { GameRules } from '../../../party-contract/src/index';
-import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrNextWearer, xrTurnOrder, xrWearer, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
-import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
+import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrWearer, xrWearerOrder, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
 import { bait, choose, newMind, type BotMind } from './bot';
 import { MAX_PHONES } from './manifest';
-import { COLLECTIONS, COLS, CREWS, KINDS, PAY, PLAIN, PLACES, RATTLES, SEALS, SLOTS, STARE_DEG, THINGS, TIME, darkMs, detectivePay, gazeOff, kindValue, meddled, revealMs, saltOf, sameLook, slotOnRay, whyNot, type Action, type Found, type Happening, type Look, type Pick, type Receipt, type Reveal, type Seat, type Secret, type SecretChange, type Settings, type Stage, type View } from './model';
+import { COLLECTIONS, COLS, CREWS, KINDS, PAY, PLAIN, PLACES, RATTLES, SEALS, SKIP_MS, SLOTS, STARE_DEG, THINGS, TIME, TURNS, darkMs, detectivePay, gazeOff, kindValue, meddled, revealMs, saltOf, sameLook, slotOnRay, whyNot, type Action, type Found, type Happening, type Look, type Pick, type Receipt, type Reveal, type Seat, type Secret, type SecretChange, type Settings, type Stage, type View } from './model';
 
 type Person = Seat & { connected: boolean; score: number };
 type Change = SecretChange & { stared: number };
 type Ballot = { crew: number; pick: Pick | null; forecast: number | null; left: number; nextAt: number; dared: boolean; bait: number };
 type Match = {
-  headsetId: string; roster: Person[]; rotation: XrRotation; collections: number[];
-  settings: Settings; config: XrTurnConfig; turns: XrTurns; pose: XrPose | null; carried: boolean; headsetAwayAt: number | null;
+  headsetId: string; roster: Person[]; collections: number[];
+  settings: Settings; config: XrTurnConfig; turns: XrTurns; pose: XrPose | null; headsetAwayAt: number | null;
   tickAt: number; random: number; seq: number; rev: number; complete: boolean;
 };
 type Turn = {
@@ -31,14 +30,8 @@ function shuffle<T>(state: Match, values: T[]) {
   }
   return values;
 }
-const rotations = createXrRotationStore();
-const present = (state: Match, id: string) => id === state.headsetId || !!state.roster.find(person => person.id === id)?.connected;
-/** Small rooms all get a go. A rematch starts at the front of the remaining queue. */
-function order(rotation: string[], length: Settings['length']) {
-  if (length === 'single') return rotation.slice(0, 1);
-  if (rotation.length === 1) return Array<string>(length === 'tour' ? 2 : 3).fill(rotation[0]);
-  return rotation.slice(0, length === 'tour' ? 4 : 6);
-}
+/** The glasses' seat wears them every turn. Nobody on a phone is offered them. */
+const order = (headsetId: string, settings: Settings) => xrWearerOrder(headsetId, TURNS[settings.length]);
 const happen = (state: State, nowMs: number, event: Omit<Happening, 'n' | 't'>) => {
   state.events.push({ n: ++state.seq, t: Math.round(nowMs), ...event });
   // Keep a full cabinet's worth of simultaneous rattles plus a few accusation/scan cues.
@@ -50,22 +43,12 @@ const find = (state: State, slot: number) => state.changes.find(change => change
 const samePick = (a: Pick, b: Pick) => a.a === b.a && a.b === b.b && a.kind === b.kind;
 const copy = (looks: readonly Look[]) => looks.map(look => [...look] as Look);
 
-// A phone can sleep while its owner reads the instructions in the glasses. A headset
-// still worn from the previous turn alone is no sign the next person picked it up.
-function passAt(state: Match) {
-  const { turns, headsetAwayAt } = state;
-  if (turns.phase !== 'handoff' && turns.phase !== 'ready') return 0;
-  if (state.rotation.order.length === 1) return headsetAwayAt === null ? 0 : Math.max(turns.phaseAt, headsetAwayAt) + 90000;
-  const waiting = turns.phase === 'handoff' && !state.pose?.worn;
-  if (!waiting && !state.carried) return 0;
-  if (!present(state, xrWearer(turns)!)) return turns.phaseAt + 12000;
-  return waiting ? turns.phaseAt + 90000 : 0;
+// Glasses that drop out of the room before a turn starts get 90 seconds to come back. Then that turn is skipped.
+function passAt({ turns, headsetAwayAt }: Match) {
+  return (turns.phase === 'handoff' || turns.phase === 'ready') && headsetAwayAt !== null ? Math.max(turns.phaseAt, headsetAwayAt) + 90000 : 0;
 }
 
 function deal(state: Match): Turn {
-  const wearer = xrWearer(state.turns)!;
-  state.carried = !!state.pose?.worn;
-  if (present(state, wearer)) offerXrTurn(state.rotation, wearer);
   state.rev++;
   const collection = state.collections[(state.turns.turn - 1) % state.collections.length], stock = COLLECTIONS[collection].stock.split(' ');
   const themed = PLAIN.filter(item => stock.includes(THINGS[item].id)), rest = shuffle(state, PLAIN.filter(item => !themed.includes(item)));
@@ -74,7 +57,7 @@ function deal(state: Match): Turn {
     return [item, thing.colors[Math.floor(rand(state) * thing.colors.length)], size < .14 ? 0 : size > .86 ? 2 : 1,
       Number(thing.flip && rand(state) < .1), trim < .06 ? 2 : trim < .12 ? 3 : thing.face && trim < .2 ? 1 : 0];
   });
-  const saboteurs = state.roster.filter(person => person.id !== wearer).map(person => person.id);
+  const saboteurs = state.roster.filter(person => person.id !== state.headsetId).map(person => person.id);
   // Large parties get five independent, interleaved hands. Nobody races another crew for a slot.
   const grouped = saboteurs.length > CREWS.length;
   const crewSlots = Array.from({ length: Math.min(saboteurs.length, CREWS.length) }, (): number[] => []);
@@ -269,20 +252,20 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     if (!whole(turn, 1, 1e6)) throw new Error('Invalid action.');
     if (kind === 'forecast' && whole(found, 0, CREWS.length) && slot === undefined && change === undefined && other === undefined) return { kind, turn, found };
     if (found !== undefined) throw new Error('Invalid action.');
-    if ((kind === 'start' || kind === 'skip' || kind === 'again' || kind === 'scan') && slot === undefined && change === undefined && other === undefined) return { kind, turn };
+    if ((kind === 'start' || kind === 'again' || kind === 'scan' || kind === 'skip') && slot === undefined && change === undefined && other === undefined) return { kind, turn };
     if ((kind === 'accuse' || kind === 'rattle' || kind === 'seal') && whole(slot, 0, SLOTS - 1) && change === undefined && other === undefined) return { kind, turn, slot };
     if (kind === 'pick' && whole(slot, 0, SLOTS - 1) && whole(change, 0, KINDS.length - 1) && (other === undefined || whole(other, 0, SLOTS - 1))) return { kind, turn, slot, change, ...(other === undefined ? {} : { other }) };
     throw new Error('Invalid action.');
   },
   create(ctx, settings) {
-    const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' || people.length < 2 ? computerPlayers(computerFill(Math.max(0, people.length - 1), 3)) : [];
+    // The glasses' seat is the detective and comes first. Everyone on a phone meddles, with computers making up three.
+    const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' || !people.length ? computerPlayers(computerFill(people.length, 3)) : [];
     const seat = (person: { id: string; name: string; color: string }, bot: boolean): Person => ({ id: person.id, name: person.name, color: person.color, bot, connected: true, score: 0 });
-    const participants = people.length ? people : [headset], rotation = rotations.start(ctx, xrTurnOrder(participants.map(player => player.id), ctx.seed));
     const match: Match = {
-      headsetId: headset.id, roster: [...participants.map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))], settings,
+      headsetId: headset.id, roster: [...[headset, ...people].map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))], settings,
       config: { ...XR_TURN_DEFAULTS, turnMs: 180000, recapMs: revealMs(3), finaleMs: 12000, abandonMs: 45000 },
-      turns: createXrTurns(order(rotation.order, settings.length), ctx.nowMs), rotation, collections: [],
-      pose: null, carried: false, headsetAwayAt: null, tickAt: ctx.nowMs, random: ctx.seed >>> 0 || 1, rev: 0, seq: 0, complete: false,
+      turns: createXrTurns(order(headset.id, settings), ctx.nowMs), collections: [],
+      pose: null, headsetAwayAt: null, tickAt: ctx.nowMs, random: ctx.seed >>> 0 || 1, rev: 0, seq: 0, complete: false,
     };
     match.collections = settings.collection < 0 ? shuffle(match, COLLECTIONS.map((_, i) => i)) : [settings.collection];
     return Object.assign(match, deal(match));
@@ -294,26 +277,21 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     const ballot = state.ballots.get(playerId);
     switch (action.kind) {
       case 'start':
-        if (!headset && playerId !== xrWearer(turns)) throw new Error('Only whoever wears the glasses can start the turn.');
+        if (!headset) throw new Error('Only whoever wears the glasses can start the turn.');
         if (!state.pose?.worn || !startXrTurn(turns, nowMs, config)) throw new Error(turns.phase === 'handoff' || !state.pose?.worn ? 'Put the glasses on first.' : 'The turn has already started.');
         study(state); return;
-      case 'skip': {
-        if (playerId !== xrWearer(turns) && nowMs - turns.phaseAt < 12000) throw new Error('Give them a moment. Anyone can skip after 12 seconds.');
-        const next = skipXrTurn(turns, nowMs, id => present(state, id));
-        if (!next) throw new Error('Too late to skip. The turn has started.');
-        if (next === 'next') Object.assign(state, deal(state));
-        else state.rev++;
+      case 'skip':
+        // Glasses left off a head must not hold the room: a phone moves on to the detective's next turn, or to the scores. Nobody else gets them.
+        if (headset || turns.phase !== 'handoff' || nowMs - turns.phaseAt < SKIP_MS) throw new Error('A turn can be skipped once the glasses have been off for a minute.');
+        if (skipXrTurn(turns, nowMs) === 'next') Object.assign(state, deal(state));
         return;
-      }
-      case 'again': {
+      case 'again':
         if (turns.phase !== 'finale') throw new Error('The visit is not over yet.');
         for (const item of state.roster) item.score = 0;
-        const here = state.rotation.order.filter(id => present(state, id));
-        restartXrTurns(turns, order(here.length ? here : state.rotation.order, state.settings.length), nowMs);
+        restartXrTurns(turns, order(state.headsetId, state.settings), nowMs);
         Object.assign(state, deal(state)); return;
-      }
       case 'pick':
-        if (!ballot) throw new Error('You are wearing the glasses this turn.');
+        if (!ballot) throw new Error('The detective cannot meddle.');
         if (turns.phase !== 'live' || state.stage !== 'study') throw new Error(state.stage === 'hunt' || state.stage === 'dark' ? 'Too late. Votes are locked.' : 'Wait for the turn to start or resume.');
         pick(state, playerId, action.slot, action.change, action.other); return;
       case 'forecast':
@@ -322,7 +300,7 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
         if (ballot.forecast !== null) throw new Error('Your prediction is locked.');
         ballot.forecast = action.found; return;
       case 'rattle':
-        if (!ballot) throw new Error('You are wearing the glasses this turn.');
+        if (!ballot) throw new Error('The detective cannot meddle.');
         if (turns.phase !== 'live' || state.stage !== 'hunt' || state.tally.found === state.changes.length) throw new Error('Rattles are for the hunt.');
         rattle(state, playerId, action.slot, nowMs); return;
       case 'seal': {
@@ -365,14 +343,12 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     const ms = Math.max(0, nowMs - state.tickAt);
     state.tickAt = nowMs;
     const { turns, config } = state, pose = state.pose = inputs.get(state.headsetId) ?? null;
-    const here = (id: string) => present(state, id);
-    if (!pose?.worn) state.carried = false;
     const pass = passAt(state);
     if (pass && nowMs >= pass) {
-      if (skipXrTurn(turns, nowMs, here) === 'next') Object.assign(state, deal(state));
+      if (skipXrTurn(turns, nowMs) === 'next') Object.assign(state, deal(state));
       return;
     }
-    for (const event of stepXrTurns(turns, nowMs, pose && { worn: pose.worn, selects: pose.selects }, config, here)) {
+    for (const event of stepXrTurns(turns, nowMs, pose && { worn: pose.worn, selects: pose.selects }, config)) {
       if (event === 'start') study(state);
       else if (event === 'timeout' || event === 'abandon') settle(state, true);
       else if (event === 'next') Object.assign(state, deal(state));
@@ -386,16 +362,15 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     const person = state.roster.find(item => item.id === playerId); if (person) person.connected = connected;
   },
   publicView(state, { nowMs }) {
-    // Before play, a positive clock means the turn will pass to the next player.
+    // Before play, a positive clock means the glasses have left the room and the turn is about to be skipped.
     const pass = passAt(state);
     const { turns, pose, stage, collection } = state, playing = live(state), over = turns.phase === 'recap';
     const shown = over || playing && stage === 'hunt' ? state.now : playing && stage === 'study' ? state.base : null;
     const hidden = stage === 'hunt' ? state.changes.flatMap(c => c.found ? [] : c.b === undefined ? [c.a] : [c.a, c.b]) : [];
     const scan = state.scanned && stage === 'hunt' ? [0, 1, 2].map(n => hidden.filter(slot => PLACES[slot][COLLECTIONS[collection].scan] === n).length) : null;
-    const next = turns.phase === 'recap' && turns.order.length > 1 ? xrNextWearer(turns, id => present(state, id)) : null;
     return {
       rev: state.rev, roster: state.roster.map(({ id, name, color, bot }) => ({ id, name, color, bot })), headsetId: state.headsetId,
-      turn: turns.turn, index: turns.index, turns: turns.order.length, phase: turns.phase, phaseAt: turns.phaseAt, wearer: xrWearer(turns), next: next === state.headsetId ? null : next, collection,
+      turn: turns.turn, index: turns.index, turns: turns.order.length, phase: turns.phase, phaseAt: turns.phaseAt, wearer: xrWearer(turns), collection,
       stage: playing ? stage : null, left: pass ? Math.max(1, Math.ceil(pass - nowMs)) : Math.max(0, Math.round(state.left)), total: stage === 'study' ? TIME.study : stage === 'dark' ? darkMs(state.changes.length) : state.settings.hunt * 1000,
       scene: shown && copy(shown), pose: pose && packPose(pose), grouped: !!state.crewSlots[0]?.length,
       saboteurs: state.crewSlots.length, locked: state.changes.length, heard: state.changes.filter(c => c.applied).map(c => c.kind),

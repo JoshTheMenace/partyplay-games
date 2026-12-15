@@ -1,5 +1,7 @@
-/** Run against an owned isolated server. At most two browser phones, the glasses and a TV.
- * full adds 30 socket players on Route. --mode solo / phones / pass / full, Optional --port, --out and --extra-charge. */
+/** Run against an owned isolated server. At most two browser phones, the glasses and a TV. The phones join and ready
+ * before the glasses do; whoever joined as the glasses is the giant for every turn. full adds 30 socket players on Route.
+ * --mode solo / phones / skip / full, Optional --port, --out, --extra-charge and --rejoin (two page reloads mid-turn: allow a
+ * minute each under software WebGL, so only with a long turn). */
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -9,16 +11,22 @@ import { unpackPose } from '../../../party-xr/src/pose.ts';
 import { aimSpot, zapNeed } from '../src/model.ts';
 import { joinDriver, longName } from './seat.ts';
 
-const { values: args } = parseArgs({ options: { port: { type: 'string', default: '4441' }, mode: { type: 'string', default: 'solo' }, out: { type: 'string' }, build: { type: 'string' }, 'extra-charge': { type: 'boolean', default: false } } });
-const mode = args.mode, count = { solo: 0, pass: 1, phones: 2, full: 32 }[mode];
-assert(Number.isInteger(count), 'Choose solo, phones, full or pass');
+const { values: args } = parseArgs({ options: { port: { type: 'string', default: '4441' }, mode: { type: 'string', default: 'solo' }, out: { type: 'string' }, build: { type: 'string' }, 'extra-charge': { type: 'boolean', default: false }, rejoin: { type: 'boolean', default: false } } });
+const mode = args.mode, count = { solo: 0, skip: 1, phones: 2, full: 32 }[mode];
+assert(Number.isInteger(count), 'Choose solo, phones, full or skip');
+// At the full roster the giant has a 16-glyph name too.
+const giantName = mode === 'full' ? longName(32) : 'Glasses', turns = mode === 'phones' ? 3 : 1;
 const base = `http://127.0.0.1:${args.port}`, out = args.out ?? `${process.env.XR_OUT || 'output/astra-xr/tiny-town-tantrum'}/qa-${mode}`;
-const report = { mode, base, build: args.build ?? null, count, extraCharge: args['extra-charge'], steps: [], errors: [], warnings: [] };
+const report = { mode, base, build: args.build ?? null, count, giant: giantName, turns, extraCharge: args['extra-charge'], steps: [], errors: [], warnings: [] };
 const startedAt = Date.now();
 const note = (step, detail = {}) => { const data = { elapsedMs: Date.now() - startedAt, ...detail }; report.steps.push({ step, ...data }); console.log(step, JSON.stringify(data)); };
 mkdirSync(out, { recursive: true });
 const browser = await launch(), pages = [], phones = [], sockets = [];
-const view = page => page.evaluate(() => window.__tttView);
+const view = async page => {
+  const state = await page.evaluate(() => window.__tttView);
+  assert(!state || state.wearer === (state.phase === 'finale' || state.phase === 'done' ? null : state.headsetId), `Someone on a phone is the giant in ${state?.phase}`);
+  return state;
+};
 const shot = (page, label) => captureStill(page, `${out}/${label}.png`);
 const until = async (check, label, ms = 100000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(130)) { const value = await check(); if (value) return value; }
@@ -51,11 +59,14 @@ async function inspect(page, label, expected) {
       if (Math.abs(camera.x - .5) > .08 || camera.y < .36 || camera.y > .63) outside.push('vehicle off center');
       if (controls.some(c => x > c.x - margin && x < c.x + c.w + margin && y > c.y - margin && y < c.y + c.h + margin)) outside.push('vehicle under control');
     }
-    return { width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth, clipped, outside, controls,
+    // Nobody on a phone is handed the glasses, and no screen says so.
+    const told = document.body.innerText.match(/start my turn|skip my turn|skip this giant|next giant|hand the glasses|pass the glasses|your turn to wear/i)?.[0] ?? null;
+    return { width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth, clipped, outside, controls, told,
       camera, stage: stage?.toJSON(), metrics: window.__tttMetrics, phase: window.__tttView?.phase, remainingMs: window.__tttView?.remainingMs };
   });
   note(label, size);
   if (expected && size.phase !== expected) report.errors.push(`${label} expected ${expected}, saw ${size.phase}`);
+  if (size.told || phones.some(phone => phone.page === page) && await page.getByText(/You’re the giant/).count()) report.errors.push(`A phone is offered the glasses · ${label} · ${size.told}`);
   if (expected === 'live' && phones.some(phone => phone.page === page) && (!size.stage || !size.camera || size.controls.length < 4)) report.errors.push(`Missing driver controls or camera · ${label}`);
   if (size.scrollWidth > size.width + 1 || size.clipped.length || size.outside.length || size.controls.some(c => !c.visible || c.w < 43.9 || c.h < 43.9)) report.errors.push(`Layout failed · ${label}`);
   await shot(page, label);
@@ -122,45 +133,47 @@ try {
   const code = await hostGame(tv, base, 'tiny-town-tantrum'); note('room created', { code });
   await click(tv, 'Settings'); await click(tv, 'Game rules');
   await tv.getByLabel('Time per turn').selectOption(mode === 'phones' ? '90' : mode === 'full' ? '120' : '45');
-  await tv.getByLabel('Pass the glasses').selectOption(mode === 'solo' ? 'sprint' : 'tour');
+  await tv.getByLabel('Turns for the giant').selectOption(String(turns));
   const expert = tv.getByRole('switch', { name: 'Expert drivers' });
   assert.equal(await expert.getAttribute('aria-checked'), 'false');
   if (report.extraCharge) await expert.click();
   await shot(tv, '00-settings'); await click(tv, 'Apply settings'); await tv.locator('.pxr-lobby').waitFor();
   if (report.extraCharge) await tv.locator('.pxr-lobby').getByText(/Expert drivers/).first().waitFor();
-  await joinSeat(glasses, base, code, 'Glasses'); await claimHeadset(glasses, { standIn: true });
+  // The owner's report: people are in the room on their phones, and Ready, before the glasses join.
   for (let i = 0; i < Math.min(count, 2); i++) {
     const name = mode === 'full' ? longName(i) : ['Sam', 'Bo'][i], page = await openPage(browser, { viewport: i ? landscape[0] : portrait[0], mobile: true });
     await joinSeat(page, base, code, name); await readyPhone(page);
     phones.push({ page, name, driver: new PhoneDriver(page, 11 + i * 7) }); pages.push([name, page]);
   }
+  if (phones.length) await shot(tv, '01-lobby-tv-phones-first');
+  await joinSeat(glasses, base, code, giantName); await claimHeadset(glasses, { standIn: true });
   for (let i = 2; i < count; i++) sockets.push(await joinDriver(base, code, longName(i), message => report.errors.push(message)));
   const enabled = () => tv.getByRole('button', { name: 'Start game', exact: true }).isEnabled();
   const phase = (...names) => until(async () => { const state = await view(tv); return state && names.includes(state.phase) ? state : null; }, names.join('/'));
   const ready = async () => { await until(enabled, 'Start enabled'); await click(tv, 'Start game'); return phase('ready'); };
-  const person = state => state.roster.find(row => row.id === state.wearer)?.name;
-  const byName = name => phones.find(phone => phone.name === name);
   await until(enabled, 'Start enabled'); await Promise.all([shot(tv, '01-lobby-tv'), phones.length && shot(phones[0].page, '01-lobby-phone')]);
   const opening = await ready();
-  assert.equal(opening.roster.filter(row => !row.bot).length, count || 1);
+  assert.equal(opening.roster.filter(row => !row.bot).length, count + 1);
+  assert.equal(opening.roster[0].name, giantName); assert.equal(opening.roster[0].id, opening.headsetId); assert.equal(opening.turns, turns);
+  assert.equal(opening.drivers.length, Math.max(4, count)); assert(!opening.drivers.includes(opening.headsetId));
   assert.equal(opening.need, zapNeed(opening.drivers.length, opening.turnMs / 1000, report.extraCharge));
   note('charge per zap', { need: opening.need, expert: report.extraCharge, turnMs: opening.turnMs });
-  if (mode === 'full') { assert.equal(opening.drivers.length, 31); assert(opening.roster.every(row => row.name.length === 16)); }
-  const pass = async state => {
-    const name = person(state), real = byName(name);
-    if (real) await click(real.page, 'Skip my turn');
-    else sockets.find(seat => seat.id === state.wearer).skip(state.turn);
-    await until(async () => { const after = await view(tv); return after.turn !== state.turn || after.phase === 'finale'; }, 'accepted skip', 15000);
-    note('skip accepted', { name, turn: state.turn });
-  };
-  const passAll = async () => {
-    for (let i = 0; i <= opening.turns; i++) {
-      const state = await phase('ready', 'handoff', 'finale');
-      if (state.phase === 'finale') return state;
-      await pass(state);
-    }
-    throw Error('Tour never reached finale');
-  };
+  if (mode === 'full') assert(opening.roster.every(row => row.name.length === 16));
+  /** Take the stand-in glasses off (its page reports hidden) or put them back on. */
+  const wear = on => glasses.evaluate(worn => { if (worn) delete document.visibilityState; else Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); }, on);
+  /** Glasses left off before a turn: after a minute, and no sooner, a phone may skip it. The same giant has the next turn, or the scores follow. */
+  async function skipTurn(label) {
+    const before = await phase('ready'), { page } = phones[0], button = page.getByRole('button', { name: 'Skip this turn', exact: true });
+    assert.equal(await button.count(), 0, 'A phone can skip while the glasses are on a head');
+    await wear(false); await phase('handoff'); const from = Date.now();
+    await sleep(20000); assert.equal(await button.count(), 0, 'A phone can skip after only 20 seconds');
+    await Promise.all([inspect(page, `${label}-a-phone-glasses-off`, 'handoff'), inspect(tv, `${label}-a-tv-glasses-off`, 'handoff')]);
+    await button.waitFor({ timeout: 80000 }); const waitedMs = Date.now() - from; assert(waitedMs > 50000, `Skip offered after ${waitedMs} ms`);
+    await inspect(page, `${label}-b-phone-skip`, 'handoff'); await button.click();
+    const after = await until(async () => { const now = await view(tv); return now.turn !== before.turn || now.phase === 'finale' ? now : null; }, 'accepted skip', 15000);
+    assert(after.phase === 'finale' || after.index === before.index + 1); await wear(true);
+    note('skipped a turn the glasses left waiting', { turn: before.turn, waitedMs, phase: after.phase, index: after.index });
+  }
   const size = async (page, viewport, label, expected) => {
     if (viewport) await page.setViewportSize(viewport);
     await page.evaluate(async () => {
@@ -172,21 +185,14 @@ try {
     });
     await inspect(page, label, expected);
   };
-  async function turn(label, startOnPhone = false) {
-    // The shuffled tour may put one or both browser players first. Reserve this test's live turn for two drivers.
-    let before = await phase('ready');
-    while (mode === 'full' && byName(person(before))) {
-      assert(before.index < opening.turns - 1, 'No socket wearer in the tour');
-      await pass(before); before = await phase('ready');
-    }
-    const giantName = person(before), drivers = phones.filter(phone => phone.name !== giantName);
-    assert.equal(drivers.length, mode === 'full' ? 2 : mode === 'phones' ? 1 : 0);
-    note('ready', { label, giantName, district: before.district, turn: before.turn });
+  /** One turn played to its recap. Everyone on a phone drives; only the glasses start it. `thorough` adds a pause and a resume, and with --rejoin two rejoins. */
+  async function turn(label, thorough = false) {
+    const before = await phase('ready'), drivers = phones;
+    note('ready', { label, giantName, district: before.district, turn: before.turn, index: before.index });
     await Promise.all([inspect(tv, `${label}-a-tv-ready`), shot(glasses, `${label}-a-glasses-ready`),
       ...phones.map((phone, i) => inspect(phone.page, `${label}-a-phone${i + 1}-ready`))]);
     await giant(glasses, 'auto', false);
-    if (startOnPhone) await click(byName(giantName).page, 'Start my turn');
-    else await pinch(glasses, 'start');
+    await pinch(glasses, 'start');
     await phase('live');
     // No tracking data. Activate a remote pat using the head ray and a single select.
     // The TV can be live while the glasses are still holding Start. Get a fresh, open-hand
@@ -229,14 +235,16 @@ try {
     await Promise.all([liveTV(), shot(glasses, `${label}-b-glasses-live`), ...drivers.map(livePhone)]);
     const after = await view(tv);
     note('live captures complete', { label, phase: after.phase, remainingMs: after.remainingMs });
-    if (startOnPhone) {
+    if (thorough) {
       const phone = drivers[0], id = await phone.page.evaluate(() => window.__tttPhone.id);
-      await glasses.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+      await wear(false);
       const paused = await phase('paused'); await Promise.all([shot(tv, 't1-b-tv-pause'), inspect(phone.page, 't1-b-phone-pause')]);
-      await glasses.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
+      await wear(true);
       const resumed = await phase('live'); assert(paused.remainingMs - resumed.remainingMs < 3500); note('glasses resumed');
-      await phone.page.reload(); await phone.page.locator('.ttt-controls').waitFor(); assert.equal(await phone.page.evaluate(() => window.__tttPhone.id), id);
-      await tv.reload(); await tv.locator('.ttt-hud').waitFor(); assert.equal((await view(tv)).turn, before.turn); note('rejoined driver and TV', await tvState(tv));
+      if (args.rejoin) {
+        await phone.page.reload(); await phone.page.locator('.ttt-controls').waitFor(); assert.equal(await (await phone.page.waitForFunction(() => window.__tttPhone?.id)).jsonValue(), id);
+        await tv.reload(); await tv.locator('.ttt-hud').waitFor(); assert.equal((await view(tv)).turn, before.turn); note('rejoined driver and TV', await tvState(tv));
+      }
     }
     const recap = await until(async () => {
       const now = await view(tv);
@@ -246,29 +254,32 @@ try {
       return null;
     }, 'turn recap', 145000);
     await Promise.all(drivers.map(phone => phone.driver.release()));
+    // Between turns: the same giant goes again. Nobody is named as next. Read it before the slow captures use up the recap.
+    const next = before.index + 1 < turns ? `Turn ${before.index + 2} of ${turns} coming up` : 'Final scores coming up';
+    const lines = await Promise.all([tv, ...drivers.slice(0, 1).map(phone => phone.page)].map(page => page.locator('.ttt-next').textContent({ timeout: 6000 })));
+    assert.deepEqual(lines, lines.map(() => next));
     await sleep(400); await Promise.all([inspect(tv, `${label}-d-tv-recap`), shot(glasses, `${label}-d-glasses-recap`),
       drivers.length && inspect(drivers[0].page, `${label}-d-phone-recap`)]);
     const logs = drivers.map(phone => ({ name: phone.name, ...phone.driver.stats() }));
     note('recap', { won: recap.won, tally: recap.tally, scores: recap.scores, drivers: logs, glasses: await glasses.evaluate(() => window.__tttMetrics) });
     assert(recap.gains.some(gain => gain > 0));
     for (const log of logs) assert(log.seen >= 2 && log.moved > 0 && log.stickSamples > 0 && log.stickMm > 36, `No verified steering for ${log.name}`);
-    return giantName;
+    return before;
   }
-  if (mode === 'pass') {
-    await inspect(phones[0].page, 'pass-ready'); await passAll();
-    await click(phones[0].page, 'Play again'); const replay = await phase('ready');
-    assert(replay.turn > opening.turns); note('in-room replay', { turn: replay.turn }); await passAll();
+  if (mode === 'skip') {
+    // The only turn is skipped, the phone asks for another game inside the round, and the same giant plays it.
+    await skipTurn('s1'); await phase('finale'); await click(phones[0].page, 'Play again');
+    const replay = await turn('t2'); assert.equal(replay.index, 0); assert(replay.turn > opening.turn); note('in-room replay', { turn: replay.turn });
   } else {
-    const first = await turn('t1', mode === 'phones');
-    if (mode === 'phones') assert.notEqual(await turn('t2'), first);
-    else if (mode === 'full') await passAll();
+    await turn('t1', mode === 'phones');
+    if (mode === 'phones') { assert.equal((await turn('t2')).index, 1); await skipTurn('t3'); }
   }
   const finale = await phase('finale');
   await Promise.all([[tv, '.ttt-finale'], ...phones.map(({ page }) => [page, '.ttt-phone[data-phase="finale"]'])].map(async ([page, selector]) => {
     const standings = page.locator(selector), cue = standings.getByText('Final standings', { exact: true });
     await cue.waitFor({ state: 'visible', timeout: 10000 });
     assert(await cue.isVisible(), 'Final standings must be visible before inspection');
-    assert.equal(await standings.locator('li').count(), count || 1);
+    assert.equal(await standings.locator('li').count(), count + 1);
   }));
   // The standings use DOM layout. Capture both widths while the other screens finish copying their frames.
   async function checkFinaleTv() {
@@ -288,7 +299,8 @@ try {
   await click(tv, 'Play again'); await tv.locator('.pxr-lobby').waitFor();
   for (const phone of phones) await readyPhone(phone.page);
   await click(glasses, 'Ready'); const second = await ready();
-  assert(second.scores.every(n => n === 0)); assert.equal(second.turn, 1); note('platform replay', await tvState(tv)); await shot(tv, 'z-replay-tv');
+  assert(second.scores.every(n => n === 0)); assert.equal(second.turn, 1); assert.equal(second.roster[0].name, giantName); assert.equal(second.wearer, second.headsetId);
+  note('platform replay', { giant: second.roster[0].name, ...await tvState(tv) }); await Promise.all([shot(tv, 'z-replay-tv'), phones.length && shot(phones[0].page, 'z-replay-phone')]);
 } catch (error) {
   report.errors.push(String(error.stack ?? error));
   await Promise.all(pages.map(([name, page]) => shot(page, `fail-${name}`).catch(() => {})));

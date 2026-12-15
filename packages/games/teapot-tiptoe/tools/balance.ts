@@ -19,7 +19,7 @@ const TEMPERS = [['timid', 0], ['steady', 2], ['greedy', 99]] as const;
 function evening(phones: number, seed: number) {
   const ids = Array.from({ length: phones }, (_, i) => `p${i}`), seats = [{ id: 'specs', name: 'Glasses', color: '#fff', lobbyChoice: { xr: 'headset', standIn: true } }, ...ids.map(id => ({ id, name: id, color: '#fff' }))];
   let now = 1000, rand = seed * 7919 + 1; const random = () => (rand = (Math.imul(rand, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const state: State = rules.create({ roomId: 'r', roundId: 'r', players: seats, seed, nowMs: now }, rules.validateSettings({ house, rule, seekers: 3 })), inputs = new Map<string, Input>(seats.map(seat => [seat.id, rules.neutralInput()]));
+  const state: State = rules.create({ roomId: 'r', roundId: 'r', players: seats, seed, nowMs: now }, rules.validateSettings({ house, rule, hunts: 3 })), inputs = new Map<string, Input>(seats.map(seat => [seat.id, rules.neutralInput()]));
   const minds = new Map<string, Mind>(ids.map((id, i) => [id, { ...newMind(random), appetite: TEMPERS[i % 3][1] }])), act = (id: string, action: object) => { try { rules.applyAction(state, id, rules.parseAction({ ...action, turn: state.turns.turn }), now); return true; } catch { return false; } };
   // The seeker: where the gaze is, the room it is working through, what it has seen standing where, and what it is waiting to poke.
   const gaze = { x: 0, z: 0 }, known = new Map<number, { x: number; z: number; at: number }>(), ghostly = new Set<number>(); let room = 0, roomAt = 0, north = false, suspect = null as { id: number; at: number; mouse: boolean } | null, heard = 0, shakeAt = 0, popAt = 0;
@@ -77,7 +77,7 @@ function evening(phones: number, seed: number) {
 }
 
 const mean = (list: readonly number[]) => list.length ? list.reduce((sum, n) => sum + n, 0) / list.length : 0, fixed = (n: number) => n.toFixed(1).padStart(6);
-console.log(`house ${house}, rules ${rule}, about ${turns} turns a row (three turns an evening)\nphones hiders |   seek |  timid steady greedy   hide | caught  sweep  spots misses fooled  left`);
+console.log(`house ${house}, rules ${rule}, about ${turns} hunts a row (three hunts a game, the same giant in each)\nphones hiders |   seek |  timid steady greedy   hide | caught  sweep  spots misses fooled  left`);
 for (const phones of [0, 2, 3, 5, 9, 17, 32]) {
   const all = { seek: [] as number[], hide: new Map<string, number[]>(TEMPERS.map(([name]) => [name, []])), caught: 0, hiders: 0, misses: 0, fooled: 0, sweeps: 0, spots: 0, turns: 0, left: 0 };
   for (let seed = 1; all.turns < Number(turns); seed++) { const one = evening(phones, seed); all.seek.push(...one.seek); for (const [name, list] of one.hide) all.hide.get(name)!.push(...list); for (const key of ['caught', 'hiders', 'misses', 'fooled', 'sweeps', 'spots', 'turns', 'left'] as const) all[key] += one[key]; }

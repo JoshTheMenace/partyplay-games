@@ -2,7 +2,8 @@
  * Balance run: scripted guessers play whole evenings on the real rules, across room sizes, turn lengths and card tiers,
  * and the numbers that matter for fairness are printed. Run: node --import tsx packages/games/thin-air/tools/balance.ts
  *
- * The guessers are a model, not people. Each has a fixed skill; each artist has a fixed hand. The time a guesser needs
+ * The guessers are a model, not people. Each has a fixed skill; the one artist (whoever joined as the glasses) has a fixed
+ * hand for the evening. `people` is the number of phones. The time a guesser needs
  * for a word is log-normal around a median set by the card's tier (MEDIAN_S below), shortened by the artist's hand, the
  * guesser's skill and each hint. Nobody can know those medians before real people have played: the point of this run is
  * that the rules treat the tiers and the room sizes evenly *if* the medians are roughly right, and to show how far the
@@ -23,36 +24,37 @@ const squiggle: P3[] = Array.from({ length: 30 }, (_, i) => [Math.sin(i / 3) * .
 type Tally = { turns: number; solved: number; of: number; artist: number[]; guesser: number[]; early: number; seconds: number[] };
 const tally = (): Tally => ({ turns: 0, solved: 0, of: 0, artist: [], guesser: [], early: 0, seconds: [] });
 
-/** One evening. `card` fixes which card every artist picks (0–2), or -1 for a random one. Returns per-tier tallies and each person's skill and score. */
+/** One evening. `card` fixes which card the artist picks (0–2), or -1 for a random one. Returns each guesser's skill and score, and the artist's total. */
 function evening(people: number, settings: Record<string, unknown>, card: number, harsh: number, tiers: Tally[]) {
   const players = [{ id: 'hs', name: 'Glasses', color: '#fff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: people }, (_, i) => ({ id: `p${i + 1}`, name: `P${i + 1}`, color: '#28c6e7' }))];
   const valid = rules.validateSettings({ tutorial: false, twists: 'off', hat: false, bots: 'off', ...settings });
   const state: State = rules.create({ roomId: `balance-${random()}`, roundId: 'r', players, seed: Math.floor(random() * 2 ** 31), nowMs: 0 }, valid);
-  const inputs = new Map<string, Input>(), skill = new Map(players.slice(1).map(p => [p.id, normal() * .45])), hand = new Map(players.slice(1).map(p => [p.id, normal() * .3]));
+  const inputs = new Map<string, Input>(), skill = new Map(players.slice(1).map(p => [p.id, normal() * .45])), hand = normal() * .3;
   let now = 0; const view = (): PublicView => rules.publicView(state, { nowMs: now, phase: 'playing' });
   const hold = (pen: Input extends infer T ? T extends { pen: infer P } ? P : never : never = null) => inputs.set('hs', rules.parseInput({ pose: packPose({ ...restPose('standin'), worn: true }), tip: '', pen }));
   const run = (ms: number) => { for (let t = 0; t < ms; t += 250) { now += 250; rules.tick(state, inputs, .25, now); } };
   hold();
   for (let guard = 0; guard < 200 && view().phase !== 'finale'; guard++) {
-    run(1500); rules.applyAction(state, 'hs', rules.parseAction({ kind: 'here', turn: view().turn }), now);
+    run(1500);
     const cards = (rules.playerView(state, 'hs', { nowMs: now, phase: 'playing' }) as HeadsetView).choices!, index = card < 0 ? Math.floor(random() * 3) : card, chosen = cards[index];
     rules.applyAction(state, 'hs', rules.parseAction({ kind: 'pick', turn: view().turn, index }), now);
-    const start = now, turn = view(), wearer = turn.wearer!, turnS = turn.turnMs / 1000, median = MEDIAN_S[chosen.level] * (chosen.level >= 2 ? harsh : 1);
+    const start = now, turn = view(), turnS = turn.turnMs / 1000, median = MEDIAN_S[chosen.level] * (chosen.level >= 2 ? harsh : 1);
     // The artist needs a few seconds to get something recognisable up; each hint shortens what is left of a guesser's wait.
-    const plan = players.slice(1).filter(p => p.id !== wearer).map(p => {
-      let need = 4 + median * Math.exp(SPREAD * normal() - skill.get(p.id)! - hand.get(wearer)!);
+    const plan = players.slice(1).map(p => {
+      let need = 4 + median * Math.exp(SPREAD * normal() - skill.get(p.id)! - hand);
       for (const at of HINT_AT) if (need > at * turnS) need = at * turnS + (need - at * turnS) * HINT_GAIN;
       return { id: p.id, at: need * 1000 };
     }).sort((a, b) => a.at - b.at);
     hold({ t: turn.turn, k: 1, c: 1, ...tailOf(packPoints(squiggle)), on: false }); run(500);
     while (view().phase === 'live') { while (plan.length && plan[0].at <= now - start) { const next = plan.shift()!; try { rules.applyAction(state, next.id, rules.parseAction({ kind: 'guess', turn: turn.turn, text: chosen.word }), now); } catch { /* the turn ended this tick */ } } run(250); }
-    const done = view(), bucket = tiers[chosen.level], by = done.roster.findIndex(seat => seat.id === wearer);
-    bucket.turns++; bucket.solved += done.got.length; bucket.of += people - 1; bucket.artist.push(done.gains![by]); bucket.early += done.got.length === people - 1 ? 1 : 0; bucket.seconds.push((now - start) / 1000);
-    done.roster.forEach((seat, i) => { if (seat.id !== wearer) bucket.guesser.push(done.gains![i]); });
+    // The artist is first on the roster.
+    const done = view(), bucket = tiers[chosen.level];
+    bucket.turns++; bucket.solved += done.got.length; bucket.of += people; bucket.artist.push(done.gains![0]); bucket.early += done.got.length === people ? 1 : 0; bucket.seconds.push((now - start) / 1000);
+    bucket.guesser.push(...done.gains!.slice(1));
     run(11250);
   }
   const final = view();
-  return final.roster.map((seat, i) => ({ skill: skill.get(seat.id)!, score: final.scores[i] }));
+  return { rows: final.roster.slice(1).map((seat, i) => ({ skill: skill.get(seat.id)!, score: final.scores[i + 1] })), artist: final.scores[0] };
 }
 /** Rank correlation between skill and final score: 1 means the evening ranks people exactly by how well they guess. */
 function rankCorrelation(rows: { skill: number; score: number }[]) {
@@ -69,18 +71,20 @@ const row = (label: string, tiers: Tally[], extra = '') => {
 
 console.log(`Model: median seconds to solve by tier ${MEDIAN_S.join(' / ')}, log-normal spread ${SPREAD}, each hint leaves ${HINT_GAIN * 100}% of the wait.\n`);
 console.log('1. Room size, 70-second turns, a random card each turn (default hard cards: medium, tricky, fiendish)');
-for (const people of [2, 4, 8, 16, 32, 63]) {
-  const tiers = [tally(), tally(), tally(), tally()], correlations: number[] = [], shares: number[] = [];
-  for (let i = 0; i < (people > 16 ? 12 : 40); i++) { const rows = evening(people, { length: 'standard' }, -1, 1, tiers); correlations.push(rankCorrelation(rows)); }
-  const artist = tiers.flatMap(bucket => bucket.artist), guesser = tiers.flatMap(bucket => bucket.guesser);
-  shares.push(mean(artist) / mean(guesser));
-  row(`  ${people} people`, tiers, `an artist's turn is worth ${shares[0].toFixed(2)}× a guesser's turn; skill-to-rank correlation ${people < 3 ? 'n/a' : mean(correlations).toFixed(2)}`);
+for (const people of [1, 2, 4, 8, 16, 32, 63]) {
+  const tiers = [tally(), tally(), tally(), tally()], correlations: number[] = [], totals: number[] = [], phones: number[] = [], best: number[] = []; let first = 0, games = 0;
+  for (let i = 0; i < (people > 16 ? 12 : 40); i++) {
+    const { rows, artist } = evening(people, { length: 'standard' }, -1, 1, tiers), top = Math.max(...rows.map(item => item.score));
+    correlations.push(rankCorrelation(rows)); totals.push(artist); phones.push(mean(rows.map(item => item.score))); best.push(top); games++; if (artist >= top) first++;
+  }
+  // The artist draws every word and every phone guesses every word, so an evening's totals compare like for like.
+  row(`  ${people} ${people === 1 ? 'phone' : 'phones'}`, tiers, `evening totals: artist ${Math.round(mean(totals))}, average phone ${Math.round(mean(phones))}, best phone ${Math.round(mean(best))}; the artist tops the board in ${Math.round(100 * first / games)}% of evenings; skill-to-rank correlation among phones ${people < 3 ? 'n/a' : mean(correlations).toFixed(2)}`);
 }
-console.log('\n2. Which card should an artist pick? Eight people, 70 seconds, every artist always takes the same card');
+console.log('\n2. Which card should the artist pick? Eight phones, 70 seconds, the artist always takes the same card');
 for (const card of [0, 1, 2]) { const tiers = [tally(), tally(), tally(), tally()]; for (let i = 0; i < 40; i++) evening(8, {}, card, 1, tiers); row(`  always card ${card + 1}`, tiers); }
 console.log('\n3. The same, if tricky and fiendish words turn out twice as slow to solve as assumed');
 for (const card of [0, 1, 2]) { const tiers = [tally(), tally(), tally(), tally()]; for (let i = 0; i < 40; i++) evening(8, {}, card, 2, tiers); row(`  always card ${card + 1}`, tiers); }
-console.log('\n4. Turn length, eight people, a random card');
+console.log('\n4. Turn length, eight phones, a random card');
 for (const seconds of [45, 70, 90]) { const tiers = [tally(), tally(), tally(), tally()]; for (let i = 0; i < 40; i++) evening(8, { seconds }, -1, 1, tiers); row(`  ${seconds} seconds`, tiers); }
-console.log('\n5. Easy cards (easy, medium, tricky), eight people');
+console.log('\n5. Easy cards (easy, medium, tricky), eight phones');
 { const tiers = [tally(), tally(), tally(), tally()]; for (let i = 0; i < 40; i++) evening(8, { words: 'easy' }, -1, 1, tiers); row('  70 seconds', tiers); }

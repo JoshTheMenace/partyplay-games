@@ -13,8 +13,9 @@
  *       Play again from inside the glasses, a second evening, the platform's results, Play again from the TV.
  * room  five people in two teams (phone pages at 390 and 320 px, three socket phones with 16-character names): typed
  *       guesses, a near miss, a phone reloaded with a half-typed guess, the TV reloaded, the glasses taken off and put back,
- *       a pinch that drops out mid-line, a socket that drops, a turn refused, a phone gone for twenty seconds, somebody
- *       joining late, somebody leaving, the laugh vote, the finale, results, new rules, Play again and a turn of the rematch.
+ *       a pinch that drops out mid-line, a socket that drops, a drawing skipped from a phone after a minute with the glasses
+ *       off, a phone gone for twenty seconds, somebody joining late, somebody leaving, the laugh vote, the finale, results,
+ *       new rules, Play again and a drawing of the rematch. Whoever joined as the glasses draws every word.
  * max   the advertised 63 phones (two pages, 61 sockets) on a 1080p TV: a whole quick evening, results, Play again.
  *
  * Screenshots and report.json go to output/xr-prototypes/thin-air/qa-<mode>/. A failed check fails the run.
@@ -42,7 +43,8 @@ export default {
     if (MODE === 'max') await tv.setViewportSize({ width: 1920, height: 1080 });
     if (phones[1]) await phones[1].page.setViewportSize({ width: 320, height: 568 });
     await click(tv, 'Settings'); await click(tv, 'Game rules');
-    await tv.getByLabel('Drawing time').selectOption(MODE === 'solo' ? '45' : MODE === 'room' ? '90' : '70'); await tv.getByLabel('Length').selectOption('quick');
+    await tv.getByLabel('Drawing time').selectOption(MODE === 'solo' ? '45' : MODE === 'room' ? '90' : '70'); await tv.getByLabel('Length').selectOption(MODE === 'room' ? 'standard' : 'quick');
+    if (MODE === 'room') await tv.getByLabel('Twists').selectOption('off'); // a rush job halves the clock, shorter than the third drawing's away-and-back checks; the rematch turns every twist on
     if (MODE !== 'solo') await tv.getByRole('switch', { name: 'Two teams (four or more phones)' }).click();
     await click(tv, 'Apply settings'); await tv.locator('.pxr-lobby').waitFor();
     await headset.getByRole('button', { name: 'Ready', exact: true }).click(); for (const phone of phones) await readyPhone(phone.page);
@@ -87,10 +89,10 @@ export default {
       check(`${label}: dragging turns actual ink on the phone`, front.pixels > 0 && side.pixels > 0 && front.hash !== side.hash && side.angle > 60, { front, side });
       await shot(page, `${label}-phone-side`);
     };
-    const canvases = async (label, phase, wearer) => {
+    const canvases = async (label, phase) => {
       if (!phones.length) return;
       const seen = await Promise.all(phones.map(async ({ name, page }) => {
-        const wanted = phase === 'gallery' ? ['true'] : phase === 'live' && name !== wearer ? ['false'] : [];
+        const wanted = phase === 'gallery' ? ['true'] : phase === 'live' ? ['false'] : [];
         const actual = await page.locator('.ta-sketch').evaluateAll(nodes => nodes.map(node => node.dataset.gallery));
         return { name, wanted, actual };
       }));
@@ -130,7 +132,6 @@ export default {
       let v = await until(now => now.phase === 'ready' || now.phase === 'finale', 90); if (v.phase === 'finale') return null;
       const info = { label, wearer: v.roster.find(seat => seat.id === v.wearer)?.name ?? 'the wearer', index: v.index, twist: v.twist ?? null }; report.turns.push(info);
       let t = await glasses(() => true);
-      if (t.locked) { if (o.shots) await shot(headset, `${label}-glasses-unlock`); await pinch(headset, 'unlock', undefined, wait); t = await glasses(state => !state.locked); }
       if (t.lesson !== null) {
         if (o.lesson) { const from = await now(); await shot(headset, `${label}-glasses-lesson`); await shot(tv, `${label}-tv-lesson`); const ticks = new Set(), watched = async ms => { await wait(ms); ticks.add(await tv.evaluate(() => document.querySelectorAll('.ta-lesson li[data-state=done]').length)); }; await lesson(headset, watched); check(`${label}: the TV ticks the lesson off step by step`, [0, 1, 2, 3].every(n => ticks.has(n)), [...ticks].sort()); info.lessonSeconds = +((await now() - from) / 1000).toFixed(1); }
         else await pinch(headset, 'skip', undefined, wait);
@@ -141,7 +142,7 @@ export default {
       log(label, `${info.wearer} draws “${info.word}”`, info.twist ?? '');
       const strokes = shape(info.word), half = Math.ceil(strokes.length / 2), pen = async list => { try { for (const stroke of list) { if (!await live()) return; await draw(headset, [stroke], { wait, step: stepMs, speed: 1.6, color: !(await view()).twist }); } } catch (error) { if (await live()) throw error; } };
       await nod(headset, -.14, wait); await pen(strokes.slice(0, half));
-      if (await live()) await canvases(label, 'live', info.wearer);
+      if (await live()) await canvases(label, 'live');
       if (phones.length && label === 't1' && await live()) {
         const reader = await guessing(phones[1]) ? phones[1] : phones[0];
         await rotate(reader.page, 'live');
@@ -162,8 +163,28 @@ export default {
         const clipped = [...panel.querySelectorAll('li, .ta-next')].filter(row => row.getBoundingClientRect().bottom > bounds.bottom + 1);
         return { items: panel.querySelectorAll('li').length, clipped: clipped.length, next: !!panel.querySelector('.ta-next') };
       });
-      check(`${label}: all TV vote rows and the next player fit above the inset`, !fit.clipped, fit);
+      check(`${label}: all TV vote rows and the next-drawing line fit above the inset`, !fit.clipped && fit.next, fit);
       if (o.shots) { await shot(tv, `${label}-tv-reveal`); await shot(headset, `${label}-glasses-reveal`); if (phones[0]) await shot(phones[0].page, `${label}-phone-reveal`); }
+      if (o.shots && MODE !== 'solo') {
+        const board = await tv.evaluate(() => {
+          const side = document.querySelector('.ta-side');
+          return { clipped: [...side.querySelectorAll('li span')].filter(el => el.scrollWidth > el.clientWidth + 1).length,
+            fits: side.getBoundingClientRect().bottom <= side.parentElement.getBoundingClientRect().bottom };
+        });
+        check(`${label}: player names and totals fit the TV standings`, !board.clipped && board.fits, board);
+        if (v.wrong?.length) for (const { page, name } of phones) {
+          const ballot = await page.evaluate(() => {
+            const heading = document.querySelector('.ta-laughs p'), top = window.scrollY;
+            window.scrollTo(0, document.body.scrollHeight);
+            const { y, bottom } = heading.getBoundingClientRect(), last = document.querySelector('.ta-laughs li:last-child').getBoundingClientRect();
+            const result = { choices: document.querySelectorAll('.ta-laughs li').length,
+              seconds: parseInt(heading.querySelector('[role=timer]').textContent), scrolled: window.scrollY, visible: y >= 0 && last.top >= bottom && last.bottom <= innerHeight + 1 };
+            window.scrollTo(0, top);
+            return result;
+          });
+          check(`${label}: ${name} can see the clock and the last choice together`, ballot.visible && ballot.choices === v.wrong.length && ballot.seconds > 0 && ballot.seconds <= 11, ballot);
+        }
+      }
       await o.recap?.(v, info); await until(state => state.phase !== 'recap' || state.turn !== v.turn, 30);
       return info;
     }
@@ -236,7 +257,7 @@ export default {
     // A few seconds of video, so the recorder has something to encode: the room starting.
     ctx.record(true); await ctx.tap(tv, 'Start game'); await until(state => state.phase === 'handoff' || state.phase === 'ready', 120); await seconds(2); ctx.record(false);
     const first = await view(); report.numbers.roster = { people: first.roster.filter(seat => !seat.bot).length, computer: first.roster.filter(seat => seat.bot).length, turns: first.turns, teams: !!first.teams };
-    check('the round starts with the whole room', first.roster.filter(seat => !seat.bot).length === Math.max(1, phones.length + SIZE), report.numbers.roster);
+    check('the round starts with the whole room: the artist in the glasses and everyone on a phone', first.roster.filter(seat => !seat.bot).length === 1 + phones.length + SIZE && first.wearer === first.headsetId && first.roster[0].id === first.headsetId, report.numbers.roster);
 
     for (const { page, name } of phones) {
       const team = first.roster.find(seat => seat.name === name).team;
@@ -267,10 +288,12 @@ export default {
         const voter = phones.find(phone => phone.name !== v.roster[v.wrong?.[0]?.by]?.name) ?? mira;
         if (v.wrong?.length && await has(voter.page, '.ta-laughs button:not(:disabled)')) { await ctx.tap(voter.page, { selector: '.ta-laughs button:not(:disabled)' }); await seconds(.6); check('the laugh vote lands', ((await view()).wrong ?? []).some(item => item.laughs > 0)); await shot(voter.page, 't1-phone-voted'); await layout(voter.page, `${voter.name} reveal`); }
       } });
-      // Somebody refuses their turn from their own phone (a socket phone refuses over its socket).
-      { const v = await until(state => state.phase === 'handoff' || state.phase === 'ready', 60), name = v.roster.find(seat => seat.id === v.wearer).name, phone = phones.find(item => item.name === name), bot = bots.find(item => item.playerId === v.wearer);
-        if (phone) { await shot(phone.page, 't2-phone-your-turn'); await layout(phone.page, `${name} is up`); await ctx.tap(phone.page, 'Not this time'); } else await bot.act({ kind: 'skip', turn: v.turn });
-        const next = await until(state => state.turn !== v.turn, 20); check('a refused turn passes the glasses on', next.wearer !== v.wearer && next.phase !== 'finale', { refused: name, next: next.roster.find(seat => seat.id === next.wearer)?.name, by: phone ? 'phone page' : 'socket' }); }
+      // The glasses come off between drawings and stay off: after a minute a phone may skip that drawing, and the same artist has the next.
+      { const v = await until(state => state.phase === 'handoff' || state.phase === 'ready', 60); await hidden(headset, true); await until(state => state.phase === 'handoff', 20); await seconds(5);
+        check('glasses off for a few seconds: no phone can skip', !(await view()).nudge && !await ctx.rect(mira.page, 'Glasses still off'));
+        await until(state => state.nudge, 90); await seconds(.6); await shot(mira.page, 't2-phone-skip'); await shot(tv, 't2-tv-glasses-off'); await layout(mira.page, 'Mira may skip'); await layout(tv, 'TV glasses off'); await ctx.tap(mira.page, 'Glasses still off');
+        const next = await until(state => state.turn !== v.turn, 20); await hidden(headset, false);
+        check('a drawing skipped after a minute with the glasses off goes to the same artist’s next one', next.wearer === v.wearer && next.wearer === next.headsetId && next.index === v.index + 1 && next.phase !== 'finale', { skipped: v.index + 1, next: next.index + 1, of: next.turns }); }
       await turn('t2', { shots: true, linger: 4, mid: async () => {
         // The glasses come off mid-drawing: the clock stops for everyone and starts again when they are back on.
         await hidden(headset, true); const paused = await until(state => state.phase === 'paused', 20).catch(() => null), left = paused?.remainingMs; await seconds(4); const still = await view(); await shot(tv, 't2-tv-paused'); await shot(mira.page, 't2-phone-paused');
@@ -280,13 +303,13 @@ export default {
         await line([-.6, .2], [-.3, .5], stepMs); const joined = (await view()).ink.length - before; await line([.3, .5], [.6, .2], 500); const split = (await view()).ink.length - before - joined;
         check('a pinch dropped for one frame keeps the line; a real lift ends it', joined === 1 && split === 2, { oneFrameGap: joined, halfSecondGap: split });
         // A phone's connection drops and comes straight back.
-        const drawing = await view(), bot = bots.find(item => item.connected && item.playerId !== drawing.wearer), seen = bot.snapshots; bot.drop(); await seconds(4); await ctx.until(() => bot.connected && bot.snapshots > seen, 30).catch(() => {}); const result = await bot.act({ kind: 'guess', turn: (await view()).turn, text: 'back again' });
-        check('a dropped socket rejoins its seat and can still guess', bot.connected && result.accepted, { accepted: result.accepted, reason: result.reason });
+        const bot = bots.find(item => item.connected && item.snapshot?.privateView?.points == null) ?? bots.find(item => item.connected), seen = bot.snapshots; bot.drop(); await seconds(4); await ctx.until(() => bot.connected && bot.snapshots > seen, 30).catch(() => {}); const result = await bot.act({ kind: 'guess', turn: (await view()).turn, text: 'back again' });
+        check('a dropped socket rejoins its seat and can still guess', bot.connected && (result.accepted || /already got it/i.test(result.reason ?? '')), { accepted: result.accepted, reason: result.reason });
       } });
-      await turn('t3', { shots: false, linger: 3, mid: async info => {
+      await turn('t3', { shots: false, linger: 3, mid: async () => {
         // A phone goes dark for twenty seconds (locked, asleep, out of range) and comes back.
         const url = oskar.page.url(), me = index(await view(), 'Oskar'); await oskar.page.goto('about:blank', { waitUntil: 'commit' }); await seconds(20); const gone = await view(); await shot(tv, 't3-tv-phone-away');
-        await reload(oskar.page, '.ta-phone', url); await seconds(1); const back = await view(); check('a phone gone for 20 s is marked away and comes back to its seat', gone.away.includes(me) && !back.away.includes(me), { away: gone.away.length, back: back.away.length, wearer: info.wearer === 'Oskar' }); await shot(oskar.page, 't3-phone-back');
+        await reload(oskar.page, '.ta-phone', url); await seconds(1); const back = await view(); check('a phone gone for 20 s is marked away and comes back to its seat', gone.away.includes(me) && !back.away.includes(me), { away: gone.away.length, back: back.away.length }); await shot(oskar.page, 't3-phone-back');
         // Somebody arrives mid-evening, and somebody leaves for good.
         lateRun.run = await joinBots({ port, code, players: 1, offset: 40, host: '127.0.0.1', hook, log: line => report.notes.push(line) }).catch(error => ({ error: String(error.message ?? error) })); await seconds(2);
         const late = lateRun.run.bots?.[0], inside = late && (await view()).roster.some(seat => seat.name === late.name); report.numbers.lateJoiner = lateRun.run.error ? { refused: lateRun.run.error } : { seated: !!late, inThisEvening: !!inside, roomPhase: late?.room?.phase };
@@ -295,7 +318,6 @@ export default {
         const leaving = goer.bots[0], at = index(await view(), leaving.name); goer.close(); bots = bots.filter(bot => bot !== leaving); await seconds(22); const after = await view();
         report.numbers.leaver = { name: leaving.name, away: after.away.includes(at), stillListed: after.roster.some(seat => seat.name === leaving.name), phase: after.phase }; check('somebody who leaves for good is marked away and the evening goes on', after.away.includes(at) && ['live', 'recap', 'handoff', 'ready'].includes(after.phase), report.numbers.leaver);
       } });
-      for (let n = 4; n <= 6; n++) if (!await turn(`t${n}`, { shots: n === 4, linger: 2 })) break;
       await finale('e1');
       // The host changes the rules between rounds (every turn a twist, the spooky pack), then Play again.
       const v = await again('r', [[3, 'spooky'], [4, 'all']]); check('Play again starts a new evening on the new rules (a twist on the first turn)', !!v.twist && v.scores.every(score => score === 0), { twist: v.twist, people: v.roster.filter(seat => !seat.bot).length });
@@ -311,7 +333,7 @@ export default {
       report.numbers.actions = { sent: acts.sent, refused: acts.refused, ackMs: { median: percentile(acts.ms, .5), p95: percentile(acts.ms, .95), max: Math.max(0, ...acts.ms) } }; report.numbers.tv = lit;
       check('the TV shows a short scoreboard and feed with 63 phones', lit && lit.scores <= 9 && lit.feed <= 5 && /more/.test(lit.more ?? ''), lit);
       check('every phone guess was answered', acts.sent > 100 && !Object.keys(acts.refused).some(reason => !/already|got it|Slow down|One guess at a time|turn/i.test(reason)), report.numbers.actions);
-      await finale('e1'); const v = await again('r'); check('Play again with 63 phones starts a new round', v.roster.filter(seat => !seat.bot).length === 63 && v.scores.every(score => score === 0), { people: v.roster.filter(seat => !seat.bot).length });
+      await finale('e1'); const v = await again('r'); check('Play again with 63 phones starts a new round', v.roster.filter(seat => !seat.bot).length === 64 && v.wearer === v.headsetId && v.scores.every(score => score === 0), { people: v.roster.filter(seat => !seat.bot).length });
       await shot(tv, 'r-tv-handoff');
     }
     report.numbers.turns = report.turns.map(info => `${info.label}: ${info.wearer} drew “${info.word}” (level ${info.level}${info.twist ? `, ${info.twist}` : ''}), ${info.got} of ${info.of} got it`);

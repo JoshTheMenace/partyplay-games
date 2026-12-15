@@ -14,7 +14,7 @@ import { flinchWord } from './flinch';
 import { COGS, headingTo, type House } from './house';
 import { houseOf } from './houses/index';
 import { TvHud } from './hud';
-import { CHARMS, CHARM_KINDS, clock, finaleTitle, passLine, startHint, type Action, type GameEvent, type Settings, type View } from './model';
+import { CHARMS, CHARM_KINDS, clock, finaleTitle, nextLine, startHint, type Action, type GameEvent, type Settings, type View } from './model';
 import { DEFAULT_TUNING, TUNABLES, formatTuning, storeTuning, storedTuning } from './tuning';
 import { createWorld, type Who } from './world';
 import { heldToys } from './hands';
@@ -164,7 +164,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
           skip.mesh.visible = learning; stop.mesh.visible = !!cal; keys[4].mesh.visible = !game.turn.gentle;
           coach.mesh.position.set(learning ? -.17 : 0, learning ? .44 : .27, 0);
           const standIn = input.mode === 'standin', start = prep && !cal ? startHint(game.turn, now) : '';
-          const state = `${phase}${seconds}${self.cogs}${game.awake}${tied}${gooey}${game.turn.id}${game.recap?.score}${lesson?.step}${game.turn.gentle}${game.turn.charm}${cal?.step}${cal?.n}${tuning}${item}${numbers}${standIn}${start}${game.recap?.next}`;
+          const state = `${phase}${seconds}${self.cogs}${game.awake}${tied}${gooey}${game.turn.id}${game.recap?.score}${lesson?.step}${game.turn.gentle}${game.turn.charm}${cal?.step}${cal?.n}${tuning}${item}${numbers}${standIn}${start}`;
           if (state !== shown) {
             shown = state;
             if (timer.mesh.visible) timer.set({ eyebrow: tied ? 'Laces tied!' : gooey ? 'Gooey: short hops' : game.awake ? 'To the Great Door!' : `Cogs ${self.cogs} of ${COGS}`, title: clock(remaining), progress: remaining / game.turn.totalMs, tone: seconds <= 10 ? 'coral' : game.awake ? 'lime' : 'sun' });
@@ -174,18 +174,18 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
                 ? { eyebrow: `1 of 3 · Keep feet still · ${start}`, title: standIn ? 'Click or tap a wisp to blink' : 'Point at a glowing wisp', lines: [standIn ? look : 'Pinch thumb to index finger to blink there.'], tone: 'sky' }
                 : lesson!.step === 1 ? { eyebrow: `2 of 3 · Your glove · ${start}`, title: standIn ? 'Click or tap the gremlin' : 'Aim at the gremlin', lines: [standIn ? look : 'Pinch to bonk it with your glove.'], tone: 'sun' }
                 : { eyebrow: `3 of 3 · Your lantern · ${start}`, title: standIn ? 'Click or tap the bitten cog' : 'Point at the fake cog', lines: [standIn ? look : 'A bite in the rim! Pinch to pop it.'], tone: 'lime' }
-                : { eyebrow: `${name === 'You' ? 'Your turn' : name} · ${start}`, title: standIn ? 'Click or tap a charm to start' : 'Pinch a charm to start', lines: [`Find ${COGS} cogs to wake the Great Door, then get out.`], tone: 'lime' });
+                : { eyebrow: `${name} · ${start}`, title: standIn ? 'Click or tap a charm to start' : 'Pinch a charm to start', lines: [`Find ${COGS} cogs to wake the Great Door, then get out.`], tone: 'lime' });
             }
             if (cal) stop.set({ title: cal.step === 'done' ? 'Done' : 'Stop calibration', tone: 'cream' });
             if (card.mesh.visible) card.set(cal ? cal.step === 'look' ? { eyebrow: 'Flinch meter · 3 scare cues', title: 'Look around calmly', lines: ['Keep your feet still. Flinch in place on each cue.', standIn ? 'Click or tap Stop to end early.' : 'Point at Stop and pinch to end early.'], tone: 'sky' } : cal.step === 'wait' ? { eyebrow: `Cue ${cal.n + 1} of 3`, title: 'Wait for it…', lines: ['Keep your feet still.'], tone: 'sky' } : cal.step === 'boo' ? { eyebrow: `Cue ${cal.n + 1} of 3`, title: 'Boo! Flinch in place', lines: ['Keep your feet still.'], tone: 'coral' } : { eyebrow: 'Meter set', title: cal.result ? `Flinches score ${cal.result.jumps.join(', ')}` : 'Done', lines: cal.result ? [`Looking about scores ${cal.result.look}.`] : [], tone: 'lime' }
-              : phase === 'handoff' ? { eyebrow: `Turn ${game.turn.index + 1} of ${game.turn.count} · ${house.name}`, title: name === 'You' ? 'Get ready' : `${name}, you’re up`, lines: ['Glasses on. The house is waiting.'], tone: 'sky' }
-              : phase === 'recap' && game.recap ? { eyebrow: game.recap.wearerName === 'You' ? 'Your turn' : `${game.recap.wearerName}’s turn`, title: game.recap.escaped ? `Out in ${clock(game.recap.ms)}!` : 'Time’s up', lines: [`${game.recap.cogs} of ${COGS} cogs · ${game.recap.score} points`], footer: passLine(game), tone: game.recap.escaped ? 'lime' : 'coral' }
+              : phase === 'handoff' ? { eyebrow: `Turn ${game.turn.index + 1} of ${game.turn.count} · ${house.name}`, title: game.turn.index ? `${name}, go again` : `${name}, you’re up`, lines: ['Glasses on. The house is waiting.'], tone: 'sky' }
+              : phase === 'recap' && game.recap ? { eyebrow: `Turn ${game.turn.index + 1} of ${game.turn.count}`, title: game.recap.escaped ? `Out in ${clock(game.recap.ms)}!` : 'Time’s up', lines: [`${game.recap.cogs} of ${COGS} cogs · ${game.recap.score} points`], footer: nextLine(game), tone: game.recap.escaped ? 'lime' : 'coral' }
               : { eyebrow: 'That’s the evening', title: finaleTitle(game), lines: game.standings.slice(0, 4).map(row => `${row.rank}. ${row.name}  ${row.total}`), tone: 'sun' });
             gentle.enabled = game.settings.scares;
             gentle.set({ title: game.turn.gentle ? 'Gentle turn on' : 'Gentle turn off', lines: [game.turn.gentle ? 'No jump scares for you.' : 'Jump scares are on.'], tone: game.turn.gentle ? 'lime' : 'grape' });
             const entry = TUNABLES[item]; dial.set({ eyebrow: `Tuning ${item + 1} of ${TUNABLES.length} · ${start}`, title: `${entry.label}: ${formatTuning(entry, tune[entry.key])}`, lines: [`Raise if ${entry.raise}.`, `Lower if ${entry.lower}.`], tone: 'sky' });
           }
-          if (phase !== phaseSeen) { phaseSeen = phase; if (phase === 'paused') banner.hold({ title: 'Paused', lines: ['Waiting for the glasses.'], tone: 'sky' }); else banner.hide(); if (phase === 'live') { sfx.play('go'); banner.show({ eyebrow: game.turn.charm ? CHARMS[game.turn.charm].name : undefined, title: 'Go! Find the cogs', lines: game.turn.rookie && name !== 'You' ? ['First turn: 30 seconds extra.'] : [], tone: 'sun' }, frame.nowMs, 3000); } }
+          if (phase !== phaseSeen) { phaseSeen = phase; if (phase === 'paused') banner.hold({ title: 'Paused', lines: ['Waiting for the glasses.'], tone: 'sky' }); else banner.hide(); if (phase === 'live') { sfx.play('go'); banner.show({ eyebrow: game.turn.charm ? CHARMS[game.turn.charm].name : undefined, title: 'Go! Find the cogs', lines: game.turn.rookie ? ['First turn: 30 seconds extra.'] : [], tone: 'sun' }, frame.nowMs, 3000); } }
           // One reminder in play, the first time a gremlin shows itself in sight.
           if (live && !hinted && self.hopAt && now - self.hopAt > 1500 && game.gremlins.some(gremlin => now < gremlin.peekUntil && sight[house.vents[gremlin.vent]?.node ?? -1])) { hinted = true; banner.show({ title: 'A gremlin!', lines: [standIn ? 'Click or tap it to bonk it.' : 'Point at it and pinch.'], tone: 'sun' }, frame.nowMs, 3000); }
           // A paw in the pocket stays on the banner, with the way to look, until it is seen off or gets away.
@@ -274,7 +274,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View>) {
   const shown = useSlowed(view, 100);
   if (wearer) return <><canvas ref={canvas} aria-label="The house, through the glasses"/><XrHeadsetPanel headset={headset} title="Wall Gremlins" controls="Click a glowing wisp to hop. Click traps or peeking gremlins to bonk them. Turn with a right drag, two fingers or arrow keys. Look at a thieving paw to stop it."/></>;
   const watching = !!shown && (shown.turn.phase === 'live' || shown.turn.phase === 'paused' || shown.turn.phase === 'ready' && !!shown.pose);
-  return <><canvas ref={canvas} aria-label="The house, through the wearer’s eyes"/><XrMirrorFrame label={shown && watching ? shown.turn.wearerName === 'You' ? 'Through the glasses' : `Through ${shown.turn.wearerName}’s eyes` : 'Wall Gremlins'} live={!!shown?.pose && watching} inset={false}>
+  return <><canvas ref={canvas} aria-label="The house, through the wearer’s eyes"/><XrMirrorFrame label={shown && watching ? `Through ${shown.turn.wearerName}’s eyes` : 'Wall Gremlins'} live={!!shown?.pose && watching} inset={false}>
     {shown && !(shown.hush && watching) && <div ref={cut} className="wg-cut" data-full={!watching}><span>{watching ? 'Inside the walls' : ''}</span></div>}
     {shown && <TvHud view={shown} house={houseOf(shown.turn.house)} watching={watching} serverNowMs={props.serverNowMs}/>}
   </XrMirrorFrame></>;

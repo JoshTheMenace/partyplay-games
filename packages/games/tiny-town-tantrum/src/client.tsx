@@ -13,7 +13,7 @@ export const client: GameClientModule<Held, Action, Settings, View, null> = {
   LobbyView: props => <XrLobbyView {...props} title="Tiny Town Tantrum" prefer="ar"
     phones={props.settings.extraCharge ? 'Expert drivers · Drive batteries to the center. Each zap needs 20% more charge, rounded up.' :
       'Drive a battery from a yellow shop to the center ray. Three zaps beat the giant!'}
-    note={<p className="pxr-lobby-note">The giant needs clear space for small hand motions. Put your phone down when it’s your turn to wear the glasses.</p>}/>,
+    note={<p className="pxr-lobby-note">The giant needs clear space for small hand motions.</p>}/>,
   SceneView: props => <Suspense fallback={null}><Town {...props}/></Suspense>,
   // The TV overlay lives inside the mirror frame, so it lines up with the inset.
   DisplayView: () => null,
@@ -21,8 +21,8 @@ export const client: GameClientModule<Held, Action, Settings, View, null> = {
   SettingsView: ({ settings, onChange, disabled }) => <div className="ttt-settings">
     <label>Time per turn<select value={settings.seconds ?? 60} disabled={disabled} onChange={event => onChange({ ...settings, seconds: Number(event.target.value) as Settings['seconds'] })}>
       {[45, 60, 90, 120].map(n => <option value={n} key={n}>{n} seconds</option>)}</select></label>
-    <label>Pass the glasses<select value={settings.format ?? 'tour'} disabled={disabled} onChange={event => onChange({ ...settings, format: event.target.value as Settings['format'] })}>
-      <option value="sprint">Sprint · 1 turn</option><option value="tour">Tour · 3 turns (2 for a pair)</option><option value="relay">Relay · 6 turns</option></select></label>
+    <label>Turns for the giant<select value={settings.turns ?? 3} disabled={disabled} onChange={event => onChange({ ...settings, turns: Number(event.target.value) as Settings['turns'] })}>
+      {[1, 3, 6].map(n => <option value={n} key={n}>{n === 1 ? '1 turn' : `${n} turns`}</option>)}</select></label>
     <label>District<select value={settings.district ?? 'mix'} disabled={disabled} onChange={event => onChange({ ...settings, district: event.target.value === 'mix' ? 'mix' : Number(event.target.value) as Settings['district'] })}>
       <option value="mix">Rotate each turn</option>{DISTRICTS.map((d, index) => <option key={d.name} value={index}>{d.name} · {d.icon}</option>)}</select></label>
     <ToggleRow label="Fill up to four cars with bots" checked={(settings.bots ?? 'auto') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>

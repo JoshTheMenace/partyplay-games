@@ -44,7 +44,6 @@
 /* Phone */
 .wg-phone-card { display: grid; gap: .8rem; justify-items: center; text-align: center; }
 .wg-phone-card h1, .wg-phone-card p { margin: 0; }
-.wg-big-clock { font-size: 3.4rem; color: var(--kp-sun); }
 .wg-plays-help { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; text-align: left; width: 100%; }
 .wg-plays-help li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .6rem; padding: .4rem .7rem; border-radius: .7rem; background: rgba(255, 246, 229, .07); font-size: .86rem; color: var(--muted-foreground); }
 .wg-plays-help i { grid-row: span 2; align-self: center; display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--kp-sky); color: var(--kp-ink); font: 900 1.1rem/1 Nunito, system-ui, sans-serif; }

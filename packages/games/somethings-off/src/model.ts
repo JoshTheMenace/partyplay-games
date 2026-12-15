@@ -150,6 +150,8 @@ export const TIME = {
 /** Each phone gets this many rattles a hunt: bait on an innocent thing, or a dare on its own. */
 export const RATTLES = 2, SEALS = 2;
 export const CREWS = ['Foxes', 'Owls', 'Hares', 'Whales', 'Bees'];
+/** Turns in one visit. Whoever joined as the glasses is the detective for every one of them. */
+export const TURNS = { single: 1, tour: 3, long: 5 } as const;
 export const PAY = { catches: 8, sweep: 2, wrong: 1, decoy: 3, notice: 1, forecast: 2, dare: 1, cap: 10 } as const;
 export const detectivePay = (found: number, total: number, wrong: number) =>
   Math.max(0, Math.round(found * PAY.catches / total) + (found === total ? PAY.sweep : 0) - wrong * PAY.wrong);
@@ -199,21 +201,23 @@ export type Reveal = { base: Look[]; items: RevealItem[]; wrongs: number; sweep:
 export type Seal = [shelf: number, spots: number];
 export type View = {
   rev: number; roster: Seat[]; scores: number[]; scene: Look[] | null; reveal: Reveal | null;
-  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null; next: string | null;
+  headsetId: string; turn: number; index: number; turns: number; phase: XrTurnPhase; phaseAt: number; wearer: string | null;
   stage: Stage | null; left: number; total: number; collection: number; pose: number[] | null;
   saboteurs: number; locked: number; heard: number[]; grouped: boolean; seals: Seal[]; scan: number[] | null;
   found: Found[]; accused: number[]; events: Happening[];
   frozen: number; tally: { found: number; wrong: number; gain: number }; away: string[];
 };
 export type SecretChange = Found & { crew: number; applied: boolean; found: boolean; votes: number };
-/** A meddler receives the case file, personal vote and forecast. TV, glasses and the detective's phone receive null. */
+/** A meddler receives the case file, personal vote and forecast. The TV and the glasses receive null. */
 export type Secret = {
   base: Look[]; now: Look[]; changes: SecretChange[]; crew: number; members: number; slots: number[];
   pick: Pick | null; forecast: number | null; dared: boolean; left: number; cool: number; bait: number;
   decoys: { slot: number; noticed: boolean; left: number }[];
 };
-export type Settings = { hunt: 30 | 45 | 60; length: 'single' | 'tour' | 'long'; collection: number; bots: 'auto' | 'off'; xr: 'vr' | 'ar' };
-export type Action = { kind: 'start' | 'skip' | 'again' | 'scan'; turn: number }
+export type Settings = { hunt: 30 | 45 | 60; length: keyof typeof TURNS; collection: number; bots: 'auto' | 'off'; xr: 'vr' | 'ar' };
+/** Glasses that stay off a head this long before a turn starts let a phone skip that turn. Never while they are on. */
+export const SKIP_MS = 60000;
+export type Action = { kind: 'start' | 'again' | 'scan' | 'skip'; turn: number }
   | { kind: 'pick'; turn: number; slot: number; change: number; other?: number }
   | { kind: 'forecast'; turn: number; found: number }
   | { kind: 'accuse' | 'rattle' | 'seal'; turn: number; slot: number };

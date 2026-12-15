@@ -1,11 +1,10 @@
 /**
- * Tiny Town Tantrum rules. One platform round holds a match: the party-xr turn director says who wears the glasses
- * and runs the clock; `sim.server.ts` plays the turn. Nothing is secret, so there are no private views.
+ * Tiny Town Tantrum rules. One platform round holds a match. Whoever joined as the glasses is the giant for every turn;
+ * the party-xr turn director runs the clock and `sim.server.ts` plays the turn. Nothing is secret, so there are no private views.
  */
-import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
 import type { GameRules } from '../../../party-contract/src/index';
-import { PoseHistory, XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrRemainingMs, xrNextWearer, xrTurnOrder, xrWearer, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
-import { DISTRICTS, type Action, type District, type Seat, type Settings, type View } from './model';
+import { PoseHistory, XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrRemainingMs, xrWearer, xrWearerOrder, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
+import { DISTRICTS, SKIP_MS, type Action, type District, type Seat, type Settings, type View } from './model';
 import { carWire, createSim, endTurn, shield, stepSim, type Sim, type Steer } from './sim.server';
 import { manifest } from './manifest';
 
@@ -13,7 +12,7 @@ export type Input = { k: 'h'; t: number; pose: XrPose } | ({ k: 'd' } & Steer) |
 type Person = Seat & { connected: boolean; score: number };
 export type State = {
   headsetId: string;
-  /** The people who score (in a solo room, the headset seat), then the computer drivers. */
+  /** The giant (the seat that joined as the glasses), the people on phones, then the computer drivers. */
   roster: Person[];
   settings: Settings; config: XrTurnConfig; turns: XrTurns; sim: Sim;
   /** Stamped poses: the stamp is trusted only within the last quarter second. */
@@ -25,25 +24,17 @@ export type State = {
    */
   skew: number;
   random: number; rev: number; complete: boolean;
-  rotation: XrRotation; firstDistrict: number; pausedMs: number;
+  firstDistrict: number; pausedMs: number;
 };
 
 const rand = (state: State) => { state.random = (Math.imul(state.random, 1664525) + 1013904223) >>> 0; return state.random / 4294967296; };
-const rotations = createXrRotationStore();
-const present = (state: State, id: string) => id === state.headsetId || state.roster.some(person => person.id === id && person.connected);
-/** One fair queue spans rematches so a large party needn't play 32 turns in a row. */
-function order(state: State) {
-  const { rotation: { order: queue }, settings } = state, turns = settings.format === 'sprint' ? 1 : settings.format === 'relay' ? 6 : queue.length === 2 ? 2 : 3;
-  const ids = queue.filter(id => present(state, id)), active = ids.length ? ids : queue;
-  return Array.from({ length: turns }, (_, i) => active[i % active.length]);
-}
-/** A fresh town for the next giant: everyone else drives, and computer drivers make it at least four vehicles. */
+const order = (state: State) => xrWearerOrder(state.headsetId, state.settings.turns);
+/** A fresh town for the giant's next turn: every phone drives, and computer drivers make it at least four vehicles. */
 function deal(state: State): Sim {
-  const wearer = xrWearer(state.turns), people = state.roster.flatMap((person, seat) => person.id === wearer ? [] : [{ id: person.id, seat, bot: person.bot, away: !person.connected }]);
-  if (wearer) offerXrTurn(state.rotation, wearer);
+  const drivers = state.roster.slice(1).map((person, index) => ({ id: person.id, seat: index + 1, bot: person.bot, away: !person.connected }));
   state.rev++; state.pausedMs = 0;
   const district = state.settings.district === 'mix' ? (state.firstDistrict + state.turns.turn - 1) % DISTRICTS.length as District : state.settings.district;
-  return createSim(people, state.roster.findIndex(person => person.id === wearer), state.roster.length, () => rand(state), state.settings.seconds, district, state.settings.extraCharge);
+  return createSim(drivers, 0, state.roster.length, () => rand(state), state.settings.seconds, district, state.settings.extraCharge);
 }
 /** The turn is over: bank its points. */
 function settle(state: State, abandoned = false) { endTurn(state.sim, abandoned); state.sim.gains.forEach((points, seat) => { state.roster[seat].score += points; }); }
@@ -52,13 +43,13 @@ const whole = (value: unknown, min: number, max: number): value is number => Num
 
 export const rules: GameRules<State, Input, Action, Settings, View, null> = {
   validateSettings(raw) {
-    const value = record(raw ?? {}, ['seconds', 'format', 'district', 'bots', 'extraCharge']), seconds = value.seconds ?? 60, format = value.format ?? 'tour', district = value.district ?? 'mix', bots = value.bots ?? 'auto';
+    const value = record(raw ?? {}, ['seconds', 'turns', 'district', 'bots', 'extraCharge']), seconds = value.seconds ?? 60, turns = value.turns ?? 3, district = value.district ?? 'mix', bots = value.bots ?? 'auto';
     if (seconds !== 45 && seconds !== 60 && seconds !== 90 && seconds !== 120) throw new Error('Choose 45, 60, 90 or 120 seconds a turn.');
-    if (format !== 'sprint' && format !== 'tour' && format !== 'relay') throw new Error('Choose a sprint, tour or relay.');
+    if (turns !== 1 && turns !== 3 && turns !== 6) throw new Error('Choose 1, 3 or 6 turns.');
     if (district !== 'mix' && district !== 0 && district !== 1 && district !== 2) throw new Error('Choose a district or mix them up.');
     if (bots !== 'auto' && bots !== 'off') throw new Error('Computer drivers are auto or off.');
     if (value.extraCharge !== undefined && typeof value.extraCharge !== 'boolean') throw new Error('Extra charge must be on or off.');
-    return { seconds, format, district, bots, extraCharge: value.extraCharge ?? false };
+    return { seconds, turns, district, bots, extraCharge: value.extraCharge ?? false };
   },
   parseLobbyChoice: raw => parseXrSeat(raw),
   validateStart: players => validateXrStart(players, { minPeople: 0, maxPeople: manifest.players.max - 1 }),
@@ -79,40 +70,39 @@ export const rules: GameRules<State, Input, Action, Settings, View, null> = {
     return { kind: value.kind, turn: value.turn };
   },
   create(ctx, settings) {
-    const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' || people.length < 2 ? computerPlayers(computerFill(Math.max(0, people.length - 1), 4)) : [];
+    const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' || !people.length ? computerPlayers(computerFill(people.length, 4)) : [];
     const seat = (person: { id: string; name: string; color: string }, bot: boolean): Person => ({ id: person.id, name: person.name, color: person.color, bot, connected: true, score: 0 });
     const state: State = {
-      headsetId: headset.id, roster: [...(people.length ? people : [headset]).map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))], settings,
+      headsetId: headset.id, roster: [...[headset, ...people].map(person => seat(person, false)), ...bots.map(bot => seat(bot, true))], settings,
       // Even solo, wait for an explicit clear-space confirmation before anyone moves.
       config: { ...XR_TURN_DEFAULTS, turnMs: settings.seconds * 1000, recapMs: 7000, finaleMs: 16000, readyMs: 0, abandonMs: 60000 },
-      rotation: rotations.start(ctx, xrTurnOrder(people.length ? people.map(person => person.id) : [headset.id], ctx.seed)), firstDistrict: ctx.seed >>> 0, pausedMs: 0,
+      firstDistrict: ctx.seed >>> 0, pausedMs: 0,
       turns: null!, sim: null!, history: new PoseHistory(1000, 250), pose: null, skew: 0, random: ctx.seed >>> 0 || 1, rev: 0, complete: false,
     };
     state.turns = createXrTurns(order(state), ctx.nowMs); state.sim = deal(state);
     return state;
   },
   applyAction(state, playerId, action, nowMs) {
-    const { turns, config } = state, headset = playerId === state.headsetId, person = state.roster.find(item => item.id === playerId && !item.bot);
+    const { turns, config } = state, headset = playerId === state.headsetId;
     if (action.turn !== turns.turn) throw new Error('That turn is over.');
-    if (!headset && !person) throw new Error('Only players can do that.');
+    if (!state.roster.some(item => item.id === playerId && !item.bot)) throw new Error('Only players can do that.');
     switch (action.kind) {
       case 'shield':
         if (turns.phase !== 'live' || turns.endsAt <= nowMs) throw new Error('Shields work while driving.');
         return shield(state.sim, playerId, nowMs - state.pausedMs);
       case 'start':
-        if (!headset && playerId !== xrWearer(turns)) throw new Error('Only the giant can start the turn.');
+        if (!headset) throw new Error('Only the giant can start the turn.');
         if (!state.pose?.worn) throw new Error('Put the glasses on first.');
         if (!startXrTurn(turns, nowMs, config)) throw new Error(turns.phase === 'handoff' ? 'Put the glasses on first.' : 'The turn has already started.');
         state.sim.selects = state.pose.selects;
         return;
-      case 'skip': {
-        // The named giant may pass; so may anyone once the room has waited a while for them.
-        if (playerId !== xrWearer(turns) && nowMs - turns.phaseAt < 12000) throw new Error('Give them a moment: anyone can skip after 12 seconds.');
-        const next = skipXrTurn(turns, nowMs, id => present(state, id));
-        if (!next) throw new Error('Too late to skip: the turn has started.');
-        if (next === 'next') state.sim = deal(state);
+      case 'skip':
+        // Never while the glasses are on a head: only a turn they have left waiting for a minute. The same giant plays the next one.
+        if (turns.phase !== 'handoff' && turns.phase !== 'ready') throw new Error('Too late to skip: the turn has started.');
+        if (turns.phase === 'ready' || state.pose?.worn) throw new Error('The giant has the glasses on.');
+        if (nowMs - turns.phaseAt < SKIP_MS) throw new Error('Give the giant a minute to put the glasses on.');
+        if (skipXrTurn(turns, nowMs) === 'next') state.sim = deal(state);
         return;
-      }
       case 'again':
         if (turns.phase !== 'finale') throw new Error('The match is not over yet.');
         for (const item of state.roster) item.score = 0;
@@ -125,7 +115,7 @@ export const rules: GameRules<State, Input, Action, Settings, View, null> = {
     if (input?.k === 'h') { state.skew = Math.min(nowMs - input.t, Math.max(nowMs - 250 - input.t, state.skew)); state.history.push(input.t + state.skew, input.pose, nowMs); } else state.history.push(0, null, nowMs);
     const before = turns.phaseAt;
     // `selects: 0`: the in-world buttons that move the town are pinches too, so only the Start button starts a turn.
-    for (const event of stepXrTurns(turns, nowMs, pose && { worn: pose.worn, selects: 0 }, config, id => present(state, id))) {
+    for (const event of stepXrTurns(turns, nowMs, pose && { worn: pose.worn, selects: 0 }, config)) {
       if (event === 'timeout' || event === 'abandon') settle(state, event === 'abandon');
       else if (event === 'resume') { state.pausedMs += nowMs - before; sim.selects = pose!.selects; sim.hands = [null, null]; }
       else if (event === 'next') state.sim = deal(state);
@@ -150,7 +140,7 @@ export const rules: GameRules<State, Input, Action, Settings, View, null> = {
       rev: state.rev, roster: state.roster.map(({ id, name, color, bot }) => ({ id, name, color, bot })), drivers: sim.cars.map(car => car.id), headsetId: state.headsetId,
       turn: turns.turn, index: turns.index, turns: turns.order.length, phase: turns.phase, phaseAt: turns.phaseAt, wearer: xrWearer(turns),
       remainingMs: xrRemainingMs(turns, ctx.nowMs, config), turnMs: config.turnMs,
-      district: sim.district, next: xrNextWearer(turns, id => present(state, id)), star: sim.star, chain: sim.chain,
+      district: sim.district, star: sim.star, chain: sim.chain,
       mark: sim.mark && [Math.round(sim.mark.x * 1000), Math.round(sim.mark.z * 1000), Math.ceil(sim.mark.at - now)], pinchWait: Math.max(0, Math.ceil(sim.pinchAt - now)),
       pose: pose && packPose(pose), limp: (now < sim.limp[0] ? 1 : 0) | (now < sim.limp[1] ? 2 : 0),
       cars: sim.cars.map(car => carWire(car, now)), flat: sim.flat.map(Math.ceil), stock: sim.stock.map(left => left ? 0 : 1),

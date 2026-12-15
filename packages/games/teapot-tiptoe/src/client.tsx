@@ -12,7 +12,7 @@ import './style.css';
 
 // Load the seeker scene only on the TV and glasses. Hiders load a smaller third-person view.
 const House = lazy(() => import('./scene'));
-const DEFAULTS: Settings = { seconds: 90, hide: 45, hiders: 4, house: 'tour', rule: 'classic', seekers: 8, music: true, tune: {} };
+const DEFAULTS: Settings = { seconds: 90, hide: 45, hiders: 4, house: 'tour', rule: 'classic', hunts: 2, music: true, tune: {} };
 const houseName = (id: Settings['house']) => id === 'tour' ? 'a tour of four houses' : HOUSES.find(house => house.id === id)!.name;
 
 function Settings({ settings, onChange, disabled }: SettingsViewProps<Settings>) {
@@ -21,7 +21,7 @@ function Settings({ settings, onChange, disabled }: SettingsViewProps<Settings>)
   const retune = (key: TuneKey, value: number) => { const tune = { ...now.tune, [key]: snapTune(key, value) }; if (tune[key] === TUNE_SPEC[key].def) delete tune[key]; set({ tune }); };
   return <div className="tt-settings">
     <div className="kp-row">
-      <label>House <select value={now.house} disabled={disabled} onChange={event => set({ house: event.target.value as Settings['house'] })}><option value="tour">House tour · a different house each turn</option>{HOUSES.map(house => <option key={house.id} value={house.id}>{house.name} · {house.blurb}</option>)}</select></label>
+      <label>House <select value={now.house} disabled={disabled} onChange={event => set({ house: event.target.value as Settings['house'] })}><option value="tour">House tour · a different house each hunt</option>{HOUSES.map(house => <option key={house.id} value={house.id}>{house.name} · {house.blurb}</option>)}</select></label>
       <label>House rules <select value={now.rule} disabled={disabled} onChange={event => set({ rule: event.target.value as Settings['rule'] })}>{RULE_IDS.map((id, i) => <option key={id} value={id}>{RULE_NAMES[i]} · {RULE_BLURBS[i]}</option>)}</select></label>
     </div>
     <div className="kp-row">
@@ -30,7 +30,7 @@ function Settings({ settings, onChange, disabled }: SettingsViewProps<Settings>)
     </div>
     <div className="kp-row">
       <label>Computer mice fill the house to <select value={now.hiders} disabled={disabled} onChange={event => set({ hiders: Number(event.target.value) })}>{[0, 1, 2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count ? `${count} ${count === 1 ? 'hider' : 'hiders'}` : 'people only'}</option>)}</select></label>
-      <label>Turns with the glasses <select value={now.seekers} disabled={disabled} onChange={event => set({ seekers: Number(event.target.value) as Settings['seekers'] })}><option value={0}>Everyone gets one</option><option value={3}>3 at most · a short game</option><option value={5}>5 at most</option><option value={8}>8 at most · about 25 minutes</option></select></label>
+      <label>Hunts for the giant <select value={now.hunts} disabled={disabled} onChange={event => set({ hunts: Number(event.target.value) as Settings['hunts'] })}>{([1, 2, 3, 4] as const).map(count => <option key={count} value={count}>{count} {count === 1 ? 'hunt' : 'hunts'} · about {Math.round(count * (now.hide + now.seconds) / 60)} min</option>)}</select></label>
     </div>
     <label className="tt-check"><input type="checkbox" checked={now.music} disabled={disabled} onChange={event => set({ music: event.target.checked })}/> Music on the TV</label>
     <details className="tt-tunebox"><summary>First-run tuning for real glasses{changed > 0 && ` · ${changed} changed`}</summary>
@@ -42,7 +42,7 @@ function Settings({ settings, onChange, disabled }: SettingsViewProps<Settings>)
 const Instructions = ({ role }: InstructionsViewProps) => <>
   <h2>One seeker in the glasses. Everyone else is a mouse.</h2>
   <ul>
-    <li><b>Seekers</b> sit down and place the house on the floor. Pinch dust bunnies for extra Shakes while the mice hide. Pull the floor to slide the house. Use both hands to turn and stretch it. When the sheet lifts, pinch anything that looks wrong. A real prop costs {RULES.missMs / 1000} seconds. Pinch a table or a bed to rattle out whoever is under it, and <b>Shake</b> the house to show up everything still moving.</li>
+    <li><b>The seeker</b> is whoever joined as the glasses, for every hunt. Sit down and place the house on the floor. Pinch dust bunnies for extra Shakes while the mice hide. Pull the floor to slide the house. Use both hands to turn and stretch it. When the sheet lifts, pinch anything that looks wrong. A real prop costs {RULES.missMs / 1000} seconds. Pinch a table or a bed to rattle out whoever is under it, and <b>Shake</b> the house to show up everything still moving.</li>
     <li><b>Mice</b> can follow the dots to two purple pads and try a disguise while hiding. That earns Velvet paws, five seconds of quiet running during the hunt.</li>
     <li>Carry crumbs home (gold earns {RULES.points.gold}) and set off the gadget in every room. Disguise as a nearby prop. The dark floor on your screen is where the giant cannot see.</li>
     <li><b>Tiptoe.</b> Push the stick gently and you leave no trace. Run flat out and you kick up dust and bang doors.</li>
@@ -50,7 +50,7 @@ const Instructions = ({ role }: InstructionsViewProps) => <>
     <li><b>Squeak</b> for points. The closer the light, the more it pays. The seeker hears where it came from.</li>
     <li><b>Caught?</b> You come back as a ghost. Haunt a real prop. Tricking the seeker into poking it earns {RULES.points.fool} points to you.</li>
   </ul>
-  <p className="kp-muted">{role === 'display' ? 'This screen shows what the seeker sees, and nothing they may not know. Pass the glasses after each turn.' : 'Stick to scurry, drag the picture to turn the camera, Disguise and Squeak under your other thumb.'}</p>
+  <p className="kp-muted">{role === 'display' ? 'This screen shows what the seeker sees, and nothing they may not know.' : 'Stick to scurry, drag the picture to turn the camera, Disguise and Squeak under your other thumb.'}</p>
 </>;
 function Results({ outcome, publicView: view, playerId }: ResultsViewProps<View>) {
   const people = view ? players(view) : [], who = (id: string) => people.find(person => person.id === id), mice = people.filter(person => person.role === 'hide'), mine = outcome.rows.find(row => row.playerId === playerId);
@@ -68,8 +68,8 @@ function Lobby(props: LobbyViewProps<Settings>) {
   return <XrLobbyView {...props} title="Teapot Tiptoe" prefer="ar" phones="People on phones are the mice." note={null}>
     <div className="tt-lobby">
       <h2>One giant in the glasses. A house full of mice.</h2>
-      <ul><li>The <b>giant</b> pinches anything suspicious.</li><li>The <b>mice</b> use their phones to tiptoe, disguise and freeze when watched.</li><li>The glasses go round. Caught mice come back as ghosts. Alone? Computer mice fill the house.</li></ul>
-      <p className="tt-tonight"><b>{houseName(now.house)}</b> · {RULE_NAMES[rule]} · {now.hide} seconds to hide, {now.seconds} to hunt. Change it in Settings → Game rules.</p>
+      <ul><li>The <b>giant</b> pinches anything suspicious.</li><li>The <b>mice</b> use their phones to tiptoe, disguise and freeze when watched.</li><li>Whoever joins as the glasses is the giant in every hunt. Caught mice come back as ghosts. Alone? Computer mice fill the house.</li></ul>
+      <p className="tt-tonight"><b>{houseName(now.house)}</b> · {RULE_NAMES[rule]} · {now.hunts} {now.hunts === 1 ? 'hunt' : 'hunts'} · {now.hide} seconds to hide, {now.seconds} to hunt. Change it in Settings → Game rules.</p>
     </div>
   </XrLobbyView>;
 }

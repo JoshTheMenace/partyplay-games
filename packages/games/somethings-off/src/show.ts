@@ -5,7 +5,8 @@ export type Mark = { slot: number; color: string; size?: number; pulse?: boolean
 export const sealText = (count: number) => count < 0 ? 'Marked' : count ? `${count} left` : 'Clear';
 export const seatOf = (view: View, id: string | null | undefined) => view.roster.find(seat => seat.id === id);
 export const nameOf = (view: View, id: string | null | undefined) => seatOf(view, id)?.name ?? 'The house';
-export const wearerName = (view: View) => view.wearer === view.headsetId ? 'The detective' : nameOf(view, view.wearer);
+/** The detective: whoever joined as the glasses. */
+export const wearerName = (view: View) => nameOf(view, view.headsetId);
 export const playing = (view: View) => view.phase === 'live' || view.phase === 'paused';
 export const revealNow = (view: View, nowMs: number) => view.phase === 'recap' && view.reveal ? revealAt(view.reveal.items.length, nowMs - view.phaseAt) : null;
 

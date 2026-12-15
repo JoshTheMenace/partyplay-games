@@ -6,11 +6,11 @@
  *
  * A bot cannot see the drawing, so on its own it only ever guesses wrong: enough to watch the feed, the laugh vote and the
  * standings at size. A QA driver that reads the word off the glasses passes it in (`guessers({ word })`) and most bots
- * then get there, each at its own moment. A bot whose turn it is to wear does nothing: whoever holds the glasses draws.
+ * then get there, each at its own moment. No phone ever wears: whoever joined as the glasses draws every word.
  */
 type Snapshot = { publicView: unknown; privateView: unknown };
 type Bot = { index: number; playerId: string; snapshot: Snapshot | null; act(payload: unknown): Promise<{ accepted: boolean; reason?: string }> };
-type Pub = { turn: number; phase: string; wearer: string | null; remainingMs: number; turnMs: number; hat?: number; wrong?: { n: number; by: number }[]; roster: { id: string }[] };
+type Pub = { turn: number; phase: string; remainingMs: number; turnMs: number; hat?: number; wrong?: { n: number; by: number }[]; roster: { id: string }[] };
 type Mine = { seat: string; points: number | null; authored: string | null; voted: number | null; hat: string[] };
 const WRONG = ['a hat', 'spaghetti', 'the moon', 'angry toaster', 'a very tall dog', 'sad trombone', 'two snakes', 'upside down chair', 'my uncle', 'wifi', 'a haunted sock', 'soup', 'the letter q', 'bagpipes', 'lost balloon', 'a small volcano'];
 const HAT = ['grandma on a skateboard', 'a cat stuck in a tree', 'the last slice of pizza', 'singing in the shower', 'a dog walking its owner', 'falling asleep in a meeting'];
@@ -25,7 +25,7 @@ export function guessers({ word = () => null, solve = .7, sent }: Guessers = {})
       const pub = snapshot.publicView as Pub, mine = snapshot.privateView as Mine | null; if (!pub || mine?.seat !== 'phone') return;
       const once = (key: string, action: { kind: string } & Record<string, unknown>) => { let set = done.get(bot); if (!set) done.set(bot, set = new Set()); if (set.has(key)) return; set.add(key); const at = Date.now(); void bot.act(action).then(result => sent?.(bot, action, result, Date.now() - at)); };
       const elapsed = pub.turnMs - pub.remainingMs, turn = pub.turn;
-      if (pub.phase === 'live' && pub.wearer !== bot.playerId && !mine.authored && mine.points === null) {
+      if (pub.phase === 'live' && !mine.authored && mine.points === null) {
         // One or two wrong guesses early, then (for most) the word, spread over the turn.
         if (elapsed > 2500 + chance(bot, turn, 1) * 14000) once(`w1:${turn}`, { kind: 'guess', turn, text: WRONG[Math.floor(chance(bot, turn, 2) * WRONG.length)] });
         if (chance(bot, turn, 3) < .5 && elapsed > 9000 + chance(bot, turn, 4) * 20000) once(`w2:${turn}`, { kind: 'guess', turn, text: WRONG[Math.floor(chance(bot, turn, 5) * WRONG.length)] });

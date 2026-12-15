@@ -7,7 +7,7 @@ import { Sketchbook } from './sketch-view';
 import { Phone } from './phone';
 import { leader, standings } from './show';
 import { TuningPanel } from './tune';
-import { DEFAULT_SETTINGS, PACKS, TEAMS, type Action, type PrivateView, type PublicView, type Settings, type WireInput } from './types';
+import { DEFAULT_SETTINGS, PACKS, TEAMS, TURNS, type Action, type PrivateView, type PublicView, type Settings, type WireInput } from './types';
 import './styles.css';
 const Sky = lazy(() => import('./scene'));
 
@@ -43,10 +43,10 @@ function Music({ viewRole, publicView }: GameAudioProps<PublicView>) {
 }
 
 const STEPS = [
-  ['One wears the glasses', 'and pinches a secret card: a word, a saying, or something one of you wrote.'],
+  ['One wears the glasses all game', 'and pinches a secret card: a word, a saying, or something one of you wrote.'],
   ['They draw it in mid-air', 'Pinch, hold and move. Keep the artist’s screen private so only they see the word.'],
   ['Everyone else types guesses', 'Turn the drawing on your phone. The faster you guess, the more you score.'],
-  ['Then the glasses move on', 'Laugh at the wrong guesses, and end the night in the gallery.'],
+  ['Then they draw the next', 'Laugh at the wrong guesses, and end the night in the gallery.'],
 ] as const;
 const pick = <K extends keyof Settings>(settings: Partial<Settings>, key: K): Settings[K] => settings[key] ?? DEFAULT_SETTINGS[key];
 
@@ -68,20 +68,20 @@ export const client: GameClientModule<WireInput, Action, Settings, PublicView, P
     const toggle = (key: 'hat' | 'teams' | 'tutorial', label: string) => <ToggleRow label={label} checked={pick(settings, key)} disabled={disabled} onChange={on => onChange({ ...settings, [key]: on })}/>;
     return <div className="ta-settings">
       {choose('seconds', 'Drawing time', [[45, '45 seconds'], [70, '70 seconds'], [90, '90 seconds']])}
-      {choose('length', 'Length', [['quick', 'Quick: up to 6 drawings'], ['standard', 'Everyone draws once (12 at most)'], ['long', 'Everyone draws twice (24 at most)']])}
+      {choose('length', 'Length', (['quick', 'standard', 'long'] as const).map(length => [length, `${length[0].toUpperCase()}${length.slice(1)}: ${TURNS[length]} drawings`] as const))}
       {choose('words', 'Cards', [['hard', 'Medium, tricky, fiendish'], ['easy', 'Easy, medium, tricky']])}
       {choose('pack', 'Pack', PACKS)}
       {choose('twists', 'Twists', [['some', 'Now and then'], ['all', 'Every turn'], ['off', 'None']])}
-      {toggle('hat', 'The hat: phones write words for each other')}
+      {toggle('hat', 'The hat: phones write words for the artist')}
       {toggle('teams', 'Two teams (four or more phones)')}
-      {toggle('tutorial', 'A short lesson for first-time wearers')}
+      {toggle('tutorial', 'A short lesson for a first-time wearer')}
       <ToggleRow label="Computer guessers fill a small room" checked={pick(settings, 'bots') === 'auto'} disabled={disabled} onChange={on => onChange({ ...settings, bots: on ? 'auto' : 'off' })}/>
     </div>;
   },
   InstructionsView: ({ role }) => role === 'display'
-    ? <><h2>Draw it out of thin air.</h2><p>One of you wears the glasses and pinches a secret card. Pinch and hold to draw it in mid-air: no letters, no numbers. Everyone else types guesses on a phone. The faster you get it, the more it is worth, and the artist scores for everyone who does. Harder cards pay the artist more.</p>
-      <p>Hints arrive as the clock runs: first the pack, then letters. Now and then a twist changes one turn: one line only, vanishing ink, invisible ink, half the time. After each drawing, tap the wrong guess that made you laugh. Phones can write words for each other to draw. The evening ends in a gallery of its best drawings.</p></>
-    : <><h2>Guess what is being drawn.</h2><p>Drag the drawing on your phone to turn it. Guess as often as you like. In the gallery, scrub through a sketch and save it from your favourite angle. When it is your turn, put on the glasses, pinch the big button, pinch a card, then pinch and hold to draw. Look down for colours, Undo and Done.</p><p>Would rather not wear them? Pass when it is your turn, or switch on “Leave me out of wearing the glasses”.</p></>,
+    ? <><h2>Draw it out of thin air.</h2><p>Whoever joined as the glasses wears them all game and pinches a secret card each turn. Pinch and hold to draw it in mid-air: no letters, no numbers. Everyone else types guesses on a phone. The faster you get it, the more it is worth, and the artist scores for everyone who does. Harder cards pay the artist more.</p>
+      <p>Hints arrive as the clock runs: first the pack, then letters. Now and then a twist changes one turn: one line only, vanishing ink, invisible ink, half the time. After each drawing, tap the wrong guess that made you laugh. Phones can write words for the artist to draw. The evening ends in a gallery of its best drawings.</p></>
+    : <><h2>Guess what is being drawn.</h2><p>Drag the drawing on your phone to turn it. Guess as often as you like. In the gallery, scrub through a sketch and save it from your favourite angle.</p><p>The artist pinches a card, then pinches and holds to draw, and looks down for colours, Undo and Done.</p></>,
   ResultsView: ({ outcome, publicView, playerId }) => {
     const seats = new Map(publicView.roster.map(seat => [seat.id, seat])), bots = standings(publicView).filter(row => row.bot), teams = publicView.teams, lead = leader(teams), mine = outcome.rows.find(row => row.playerId === playerId);
     const top = outcome.rows.slice(0, 10), shown = mine && !top.includes(mine) ? [...top, mine] : top;

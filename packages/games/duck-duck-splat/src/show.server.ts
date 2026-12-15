@@ -27,7 +27,7 @@ export function cutClip(tape: Tape, replay: Replay, rest: Omit<Clip, 'replay' | 
   };
 }
 
-/** One person's evening. `taken` is splats worn per turn in the glasses. */
+/** One person's game. `taken` is the wearer's alone: splats worn in each turn. */
 export type Stat = { throws: number; hits: number; wides: number; own: number; taps: number; assists: number; backs: number; taken: number[] };
 export const newStat = (): Stat => ({ throws: 0, hits: 0, wides: 0, own: 0, taps: 0, assists: 0, backs: 0, taken: [] });
 const EARNED: Record<AwardId, { of(stat: Stat): number | null; min: number; least?: true }> = {
@@ -52,12 +52,6 @@ export function awardsOf(stats: readonly Stat[]): Show['awards'] {
   return out;
 }
 const median = (values: readonly number[]) => { const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1; return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
-/**
- * When only some people wore the glasses, what evens it out: the middle wearer's pot, less what a chef makes in a turn (whoever
- * never wore threw in one turn more). Positive, it is credited to everyone who never wore them; negative, wearing cost points
- * and its size goes to everyone who did. `pots` are the wearers' turn scores, `shares` the mean of the people throwing in each turn.
- */
-export const houseCredit = (pots: readonly number[], shares: readonly number[]) => pots.length ? Math.round(median(pots) - shares.reduce((sum, share) => sum + share, 0) / Math.max(1, shares.length)) || 0 : 0;
 /** The evening's three clips: the two best splats and swats, then the best big one. A short evening fills up with whatever it has. */
 export function bestClips(clips: readonly (Clip & { rate: number })[]): Clip[] {
   const sorted = [...clips].sort((a, b) => b.rate - a.rate), big = sorted.find(clip => clip.replay.kind === 'cake'), rest = sorted.filter(clip => clip !== big), small = rest.filter(clip => clip.replay.kind !== 'cake');

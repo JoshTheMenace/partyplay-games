@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { restPose, type Vec3 } from '../../../party-xr/src/pose';
 import { rules } from '../src/server';
-import { headline, news } from '../src/hud';
+import { SKIP_MS } from '../src/sim.server';
+import { headline, news, upNext } from '../src/hud';
 import { CUES, OWN, RECIPES, cue } from '../src/audio';
 import type { Fx } from '../src/model';
 import { Group, Vector3 } from 'three';
@@ -32,10 +33,10 @@ const put = (hider: { x: number; z: number; speed: number }, x: number, z: numbe
 const fxOf = (g: Game, t: string) => g.view().fx.filter(item => item.t === t), who = (g: Game, id: string) => players(g.view()).find(person => person.id === id)!;
 
 test('settings, held input and actions are validated', () => {
-  assert.deepEqual(rules.validateSettings({}), { seconds: 90, hide: 45, hiders: 4, house: 'tour', rule: 'classic', seekers: 8, music: true, tune: {} });
-  assert.deepEqual(rules.validateSettings({ seconds: 150, hide: 90, hiders: 6, house: 'castle', rule: 'torch', seekers: 0, tune: { gaze: 9.4, hold: 500 } }), { seconds: 150, hide: 90, hiders: 6, house: 'castle', rule: 'torch', seekers: 0, music: true, tune: { gaze: 9, hold: 400 } }, 'tuning is snapped to its step and range');
+  assert.deepEqual(rules.validateSettings({}), { seconds: 90, hide: 45, hiders: 4, house: 'tour', rule: 'classic', hunts: 2, music: true, tune: {} });
+  assert.deepEqual(rules.validateSettings({ seconds: 150, hide: 90, hiders: 6, house: 'castle', rule: 'torch', hunts: 4, tune: { gaze: 9.4, hold: 500 } }), { seconds: 150, hide: 90, hiders: 6, house: 'castle', rule: 'torch', hunts: 4, music: true, tune: { gaze: 9, hold: 400 } }, 'tuning is snapped to its step and range');
   // The hide is never under 45 seconds: no setting offers less.
-  for (const bad of [null, [], { seconds: 30 }, { hide: 44 }, { hide: 30 }, { hide: 10 }, { hide: 0 }, { hiders: 7 }, { hiders: 1.5 }, { extra: 1 }, { house: 'barn' }, { rule: 'easy' }, { seekers: 4 }, { music: 'loud' }, { tune: { nope: 1 } }, { tune: { gaze: 'wide' } }, { tune: [] }]) assert.throws(() => rules.validateSettings(bad), JSON.stringify(bad));
+  for (const bad of [null, [], { seconds: 30 }, { hide: 44 }, { hide: 30 }, { hide: 10 }, { hide: 0 }, { hiders: 7 }, { hiders: 1.5 }, { extra: 1 }, { house: 'barn' }, { rule: 'easy' }, { hunts: 0 }, { hunts: 5 }, { seekers: 3 }, { music: 'loud' }, { tune: { nope: 1 } }, { tune: { gaze: 'wide' } }, { tune: [] }]) assert.throws(() => rules.validateSettings(bad), JSON.stringify(bad));
   const diagonal = rules.parseInput({ x: 1, y: 1 }); assert('stick' in diagonal && Math.abs(Math.hypot(diagonal.stick.x, diagonal.stick.y) - 1) < 1e-9, 'a diagonal is no faster'); assert.deepEqual(rules.parseInput({ x: .5, y: 0 }), { stick: { x: .5, y: 0 } });
   for (const bad of [null, { x: 2, y: 0 }, { x: 0 }, { x: 0, y: 0, z: 0 }, { x: NaN, y: 0 }, [1, 2, 3], { pose: [1, 2, 3], scale: .5 }]) assert.throws(() => rules.parseInput(bad));
   // A phone turns its stick by its camera's heading. A full push, rounded to thousandths as the pad sends it, must stay a legal stick: turned bare it can pass 1.
@@ -45,7 +46,7 @@ test('settings, held input and actions are validated', () => {
   // The glasses hold a pose and the size they show the house at; a bare pose is life size.
   const g = game(); g.look(SOUTH, [0, 0, 0], true, .64); g.advance(66); assert.equal(g.view().scale, 640); assert.deepEqual(g.view().pose!.slice(2, 5), [0, 2400, 2600]);
   const packed = g.view().pose!; assert.equal((rules.parseInput(packed) as { scale: number }).scale, 1);
-  for (const scale of [0, .1, 1.5, NaN, '1']) assert.throws(() => rules.parseInput({ pose: packed, scale }), /Invalid scale/); assert.throws(() => rules.parseInput({ pose: packed, scale: .5, extra: 1 }));
+  for (const scale of [0, .1, 1.5, NaN, '1']) assert.throws(() => rules.parseInput({ pose: packed, scale }), /Invalid scale/); assert.throws(() => rules.parseInput({ pose: packed, scale: .5, extra: 1 })); assert.throws(() => rules.parseInput({ pose: packed, scale: .5, on: 1 }), /Invalid pose/);
   assert.deepEqual(rules.parseAction({ t: 'poke', turn: 2, id: 31 }), { t: 'poke', turn: 2, id: 31 }); assert.deepEqual(rules.parseAction({ t: 'disguise', turn: 1, on: true }), { t: 'disguise', turn: 1, on: true });
   for (const t of ['start', 'squeak', 'shake', 'haunt', 'pass']) assert.deepEqual(rules.parseAction({ t, turn: 3 }), { t, turn: 3 });
   assert.deepEqual(rules.parseAction({ t: 'tune', turn: 1, key: 'gaze', value: 9 }), { t: 'tune', turn: 1, key: 'gaze', value: 9 }); assert.deepEqual(rules.parseAction({ t: 'tune', turn: 1, key: 'reset', value: 0 }), { t: 'tune', turn: 1, key: 'reset', value: 0 });
@@ -165,52 +166,53 @@ test('aim is forgiving: the suspect nearest the ray, a table only when the ray i
   const target = { id: DRILL, x: -.4, z: .2, tall: .09, y: TALL.sheet }; assert.equal(aimAt(ray(-.4, .2, TALL.sheet + .045), [target])?.id, DRILL); assert.equal(aimAt(ray(-.4, .8, .03), [target]), null, 'and the floor in front of it is not it');
 });
 
-test('seats: the glasses are a device, people rotate as seeker, computer mice fill the house, results list people', () => {
+test('seats: whoever joined as the glasses is the giant in every hunt, everyone on a phone hides in every one, computer mice fill the house, results list the giant too', () => {
   const solo = game({ phones: 0 });
   assert.deepEqual(solo.state.cast.map(person => [person.id, person.bot]), [[SPECS, false], ['bot-1', true], ['bot-2', true], ['bot-3', true], ['bot-4', true]]);
-  assert.deepEqual(solo.state.turns.order, [SPECS]); assert.equal(solo.own(SPECS), null, 'the glasses have no private view');
+  assert.deepEqual(solo.state.turns.order, [SPECS, SPECS]); assert.equal(solo.own(SPECS), null, 'the glasses have no private view');
   assert.equal(game({ phones: 0, settings: { hiders: 0 } }).state.cast.length, 2, 'a house is never without a mouse');
   const trio = game({ phones: 3 });
-  assert.deepEqual([...trio.state.turns.order].sort(), ['p0', 'p1', 'p2']); assert.equal(trio.state.headset, SPECS);
-  assert.deepEqual(trio.state.cast.map(person => person.id), ['p0', 'p1', 'p2', 'bot-1', 'bot-2'], 'two people hide, two bots make four');
-  assert.equal(game({ phones: 10 }).state.cast.length, 10, 'ten phones need no bots'); assert.equal(game({ phones: 2, settings: { hiders: 0 } }).state.cast.length, 2); assert.equal(game({ phones: 2, settings: { hiders: 6 } }).state.cast.length, 7);
+  assert.deepEqual(trio.state.turns.order, [SPECS, SPECS], 'no phone is in the wearing order'); assert.equal(trio.state.headset, SPECS);
+  assert.deepEqual(trio.state.cast.map(person => person.id), [SPECS, 'p0', 'p1', 'p2', 'bot-1'], 'three people hide, one bot makes four');
+  assert.equal(game({ phones: 10 }).state.cast.length, 11, 'ten phones need no bots'); assert.equal(game({ phones: 2, settings: { hiders: 0 } }).state.cast.length, 3); assert.equal(game({ phones: 2, settings: { hiders: 6 } }).state.cast.length, 7);
   trio.hunt();
-  const wearer = trio.view().wearer!; assert.equal(wearer, trio.state.turns.order[0]); assert.deepEqual([trio.view().nth, trio.view().of, trio.view().next], [1, 3, trio.state.turns.order[1]]);
-  assert.deepEqual(trio.state.hiders.map(hider => hider.person.id).sort(), ['bot-1', 'bot-2', 'p0', 'p1', 'p2'].filter(id => id !== wearer).sort(), 'the wearer does not hide');
-  assert.deepEqual(players(trio.view()).map(person => person.role), trio.state.cast.map(person => person.id === wearer ? 'seek' : 'hide')); assert.deepEqual(players(trio.view()).map(person => [person.id, person.bot]), trio.state.cast.map(person => [person.id, person.bot]));
-  assert.deepEqual(rules.outcome(trio.state).rows.map(row => row.playerId).sort(), ['p0', 'p1', 'p2'], 'no row for the glasses or a bot'); assert.equal(rules.outcome(trio.state).complete, false);
-  // A big room: everybody hides every turn, and the glasses go round the first eight of a shuffle unless the host asks for everyone.
-  const crowd = game({ phones: 32 }); assert.equal(crowd.state.cast.length, 32); assert.equal(crowd.state.turns.order.length, 8); assert.equal(new Set(crowd.state.turns.order).size, 8);
-  assert.equal(game({ phones: 32, settings: { seekers: 0 } }).state.turns.order.length, 32); assert.equal(game({ phones: 5, settings: { seekers: 3 } }).state.turns.order.length, 3); assert.equal(game({ phones: 2, settings: { seekers: 3 } }).state.turns.order.length, 2);
+  assert.deepEqual([trio.view().wearer, trio.view().headset, trio.view().nth, trio.view().of], [SPECS, SPECS, 1, 2]); assert(!('next' in trio.view()), 'nobody is announced as next');
+  assert.deepEqual(trio.state.hiders.map(hider => hider.person.id), ['p0', 'p1', 'p2', 'bot-1'], 'everyone on a phone hides');
+  assert.deepEqual(players(trio.view()).map(person => person.role), ['seek', 'hide', 'hide', 'hide', 'hide']); assert.deepEqual(players(trio.view()).map(person => [person.id, person.bot]), trio.state.cast.map(person => [person.id, person.bot]));
+  assert.deepEqual(rules.outcome(trio.state).rows.map(row => row.playerId).sort(), ['p0', 'p1', 'p2', SPECS], 'a row for the giant, none for a bot'); assert.equal(rules.outcome(trio.state).complete, false);
+  // The setting is a number of hunts for the one giant, whatever the room: the glasses and 32 phones play two, not thirty-two.
+  const crowd = game({ phones: 32 }); assert.equal(crowd.state.cast.length, 33); assert.deepEqual(crowd.state.turns.order, [SPECS, SPECS]);
+  for (const hunts of [1, 2, 3, 4]) assert.deepEqual(game({ phones: 5, settings: { hunts } }).state.turns.order, Array(hunts).fill(SPECS));
   // The platform's contract test creates a round with no lobby choices at all: its first seat stands for the glasses, and the room waits.
-  const bare = game({ phones: 11, headset: false, settings: { seekers: 0 } }); bare.advance(5000); assert.equal(bare.state.turns.phase, 'handoff'); assert.equal(bare.state.headset, 'p0'); assert.equal(bare.state.turns.order.length, 10);
+  const bare = game({ phones: 11, headset: false, settings: { hunts: 4 } }); bare.advance(5000); assert.equal(bare.state.turns.phase, 'handoff'); assert.equal(bare.state.headset, 'p0'); assert.deepEqual(bare.state.turns.order, Array(4).fill('p0')); assert.equal(bare.own('p0'), null);
 });
 
-test('the fullest room: 32 phones hide 31 mice in each house, on free floor, and a snapshot stays small', () => {
+test('the fullest room: 32 phones hide 32 mice in each house, on free floor, and a snapshot stays small', () => {
   for (const house of HOUSE_IDS) {
-    const g = game({ phones: 32, settings: { seconds: 45, house } }); g.start(); assert.equal(g.state.hiders.length, 31); assert.equal(g.state.props.length, 54); assert.equal(g.state.crumbs.length, 37);
+    const g = game({ phones: 32, settings: { seconds: 45, house } }); g.start(); assert.equal(g.state.hiders.length, 32); assert.equal(g.state.props.length, 54); assert.equal(g.state.crumbs.length, 38);
     for (const { x, z, slot } of g.state.hiders) {
       assert(standable(g.state.house, x, z, true, .053), `${house}: a mouse can disguise at ${x},${z}`);
       assert(g.state.hiders.every(p => p.slot === slot || Math.hypot(x - p.x, z - p.z) >= .15), `${house}: separated mice`);
       assert(g.state.props.every(p => Math.hypot(x - p.x, z - p.z) >= .108), `${house}: no prop overlap`);
     }
-    assert.equal(catchPoints(31), 1, 'a catch pays less in a crowd, where there are far more to catch'); assert.deepEqual([4, 8, 16].map(catchPoints), [3, 2, 1]);
+    assert.equal(catchPoints(32), 1, 'a catch pays less in a crowd, where there are far more to catch'); assert.deepEqual([4, 8, 16].map(catchPoints), [3, 2, 1]);
     if (house !== 'castle') continue;
     // One whole turn with every stick pushed: the recap reveals everything, which is the largest snapshot there is.
     for (const hider of g.state.hiders) g.stick(hider.person.id, Math.sin(hider.slot), Math.cos(hider.slot));
     let most = 0; g.until(() => { if (g.state.sub === 'hunt') most = Math.max(most, JSON.stringify(g.own('p1')).length); return g.state.turns.phase === 'recap'; });
-    assert.equal(readMice(g.view().mice).length, 31); const size = JSON.stringify(g.view()).length; assert(size < 12000, `the reveal is ${size} bytes`); assert(most < 4200, `a phone's largest snapshot was ${most} bytes`);
+    assert.equal(readMice(g.view().mice).length, 32); const size = JSON.stringify(g.view()).length; assert(size < 12000, `the reveal is ${size} bytes`); assert(most < 4200, `a phone's largest snapshot was ${most} bytes`);
   }
 });
 
-test('a whole evening: handoff, start, hide, hunt, recap, the next wearer, finale, results', () => {
-  const g = game({ phones: 2, settings: { seconds: 45 } }), [first, second] = g.state.turns.order;
-  g.advance(3000); assert.equal(g.view().phase, 'handoff', 'waits for the glasses'); assert.equal(g.view().wearer, first); assert.equal(g.own(first)!.role, 'seek'); assert.equal(g.own(second)!.role, 'hide');
+test('a whole game: handoff, start, hide, hunt, recap, the same giant’s next hunt, finale, results', () => {
+  const g = game({ phones: 2, settings: { seconds: 45 } }), [first, second] = ['p0', 'p1'];
+  g.advance(3000); assert.equal(g.view().phase, 'handoff', 'waits for the glasses'); assert.equal(g.view().wearer, SPECS); assert.equal(g.own(first)!.role, 'hide'); assert.equal(g.own(second)!.role, 'hide');
+  assert.deepEqual(headline(g.view()), ['Glasses, you’re up!', 'Sit down, put on the glasses and put The Dollhouse on the floor.']);
   g.look(SOUTH, [0, 0, 0], false); g.advance(2000); assert.equal(g.state.turns.phase, 'handoff', 'in the room but not on a head');
   g.look(SOUTH); g.advance(700); assert.equal(g.state.turns.phase, 'ready');
   g.look([.3, 2, 2], [0, 0, -5]); g.advance(5000); assert.equal(g.state.turns.phase, 'ready', 'no stray pinch or glance starts a turn');
-  g.refuses(second, { t: 'start', turn: 1 }, /not ready/); g.refuses(SPECS, { t: 'start', turn: 2 }, /turn is over/);
-  g.act(first, { t: 'start', turn: 1 }); assert.equal(g.state.turns.phase, 'live', 'the wearer’s own phone can start the turn'); g.refuses(SPECS, { t: 'start', turn: 1 }, /not ready/);
+  for (const id of [first, second]) g.refuses(id, { t: 'start', turn: 1 }, /not ready/); g.refuses(SPECS, { t: 'start', turn: 2 }, /turn is over/);
+  g.act(SPECS, { t: 'start', turn: 1 }); assert.equal(g.state.turns.phase, 'live', 'only the glasses start a hunt'); g.refuses(SPECS, { t: 'start', turn: 1 }, /not ready/);
   assert.equal(g.view().sub, 'hide'); assert.equal(g.state.hiders.length, 4); assert.equal(g.state.props.length, 24); assert.equal(g.state.crumbs.length, RULES.crumbs); assert.deepEqual([g.view().house, g.view().hides, g.view().seconds], [0, 45, 45]);
   for (const room of D.rooms.keys()) assert(g.state.props.filter(prop => roomAt(D, prop.x, prop.z) === room && D.rooms[room].kinds.includes(prop.kind)).length >= 3, `${D.rooms[room].name} has its own props`);
   assert(g.view().hide > HIDE - 100); assert.equal(g.view().left, 45000); g.refuses(SPECS, { t: 'poke', turn: 1, id: g.state.props[0].id }, /Nothing to poke yet/);
@@ -218,12 +220,15 @@ test('a whole evening: handoff, start, hide, hunt, recap, the next wearer, final
   g.until(() => g.state.turns.phase === 'recap'); assert(g.now - 1000 > 45000 + HIDE + 5000);
   const recap = g.view(); assert.equal(recap.sub, 'over'); assert.equal(recap.left, 0); assert.equal(readMice(recap.mice).length, 4, 'everyone is revealed'); assert.equal(readProps(recap.props).length, 24);
   assert.equal(g.hider(second).points >= RULES.points.survive, true, 'survivors are paid'); g.refuses(second, { t: 'squeak', turn: 1 }, /once the hunt is on/);
-  g.advance(9100); assert.equal(g.view().phase, 'handoff'); assert.equal(g.view().wearer, second); assert.equal(g.view().turn, 2); assert.deepEqual([g.view().sub, g.view().mice, g.view().props, g.view().nth, g.view().next], ['wait', [], [], 2, null]);
-  g.refuses(SPECS, { t: 'start', turn: 1 }, /turn is over/);
-  g.hunt(); assert.equal(g.own(second)!.role, 'seek'); assert.equal(g.own(first)!.me!.slot, g.hider(first).slot);
+  // Between hunts nothing is handed over: every screen says the same giant goes again.
+  assert.equal(recap.wearer, SPECS); assert.match(headline(recap)[1], /Hunt 2 of 2 is next\.$/); assert.equal(upNext(recap), 'Hunt 2 of 2 is next.');
+  g.advance(9800); assert.equal(g.view().phase, 'ready', 'the glasses are still on: straight to Start'); assert.equal(g.view().wearer, SPECS); assert.equal(g.view().turn, 2); assert.deepEqual([g.view().sub, g.view().mice, g.view().props, g.view().nth, g.view().of], ['wait', [], [], 2, 2]);
+  g.refuses(SPECS, { t: 'start', turn: 1 }, /turn is over/); g.look(null); g.advance(3000); assert.deepEqual(headline(g.view()), ['Hunt 2 of 2, Glasses!', 'With the glasses on, put The Dollhouse on the floor.']);
+  g.hunt(); for (const id of [first, second]) { assert.equal(g.own(id)!.role, 'hide'); assert.equal(g.own(id)!.me!.slot, g.hider(id).slot, 'the same people hide again'); }
+  g.until(() => g.state.turns.phase === 'recap'); assert.equal(upNext(g.view()), '', 'nothing follows the last hunt'); assert.doesNotMatch(headline(g.view())[1], /next/);
   g.until(() => g.state.turns.phase === 'finale'); assert.equal(g.view().wearer, null); assert.equal(rules.outcome(g.state).complete, false);
   g.advance(9100); const outcome = rules.outcome(g.state); assert.equal(outcome.complete, true); assert.equal(g.view().phase, 'done');
-  assert.deepEqual(outcome.rows.map(row => row.rank), outcome.rows[0].score === outcome.rows[1].score ? [1, 1] : [1, 2]); assert(outcome.winners.includes(outcome.rows[0].playerId));
+  assert.deepEqual(outcome.rows.map(row => row.playerId).sort(), [first, second, SPECS], 'the giant and both mice are in the results'); assert.deepEqual(outcome.rows.map(row => row.rank), outcome.rows.map(row => 1 + outcome.rows.filter(other => other.score! > row.score!).length)); assert(outcome.winners.includes(outcome.rows[0].playerId));
   const before = JSON.stringify(g.view().tally); g.advance(1000); assert.equal(JSON.stringify(g.view().tally), before, 'a finished game stays put');
 });
 
@@ -255,7 +260,7 @@ test('the warm-up: while mice hide the wearer pops targets on the dust sheet, wh
 });
 
 test('the seeker’s screens list exactly what the head can see, through doorways too, and a pretend prop reads the same as a real one', () => {
-  const g = game({ phones: 2, settings: { hiders: 0 } }); g.hunt();
+  const g = game({ phones: 1, settings: { hiders: 0 } }); g.hunt();
   const [hider] = g.state.hiders, id = hider.person.id; put(hider, ...HIDDEN); g.advance(400);
   assert.equal(readMice(g.view().mice).length, 0, 'behind the hallway wall: not sent'); assert.equal(g.own(id)!.me!.watch, 0); assert.equal(readMice(g.own(id)!.mice).length, 1, 'its own phone knows');
   assert(readProps(g.view().props).length < g.state.props.length, 'real props behind walls are held back too'); assert.equal(readProps(g.own(id)!.props!).length, 24); assert(readCrumbs(g.view().crumbs).length < readCrumbs(g.own(id)!.crumbs).length, 'and crumbs');
@@ -287,7 +292,7 @@ test('a phone is sent the props once a second, and at once when a ghost moves on
 });
 
 test('freeze when watched: a stare at a moving mouse spots it, a still one or a quick sweep or cover is safe', () => {
-  const g = game({ phones: 2, settings: { hiders: 0 } }); g.hunt();
+  const g = game({ phones: 1, settings: { hiders: 0 } }); g.hunt();
   const [hider] = g.state.hiders, id = hider.person.id, stare = () => g.look(SOUTH, [hider.x, 0, hider.z]);
   put(hider, ...OPEN); g.act(id, { t: 'disguise', turn: 1, on: true }); stare(); g.advance(3000);
   assert.equal(g.own(id)!.me!.watch, 3); assert.equal(hider.heat, 0); assert.equal(fxOf(g, 'spot').length, 0, 'still under the stare: just a watering can');
@@ -321,7 +326,7 @@ test('tuning from the glasses changes the rules at once: a wider gaze watches mo
 });
 
 test('poking: a mouse is caught, a real prop costs time, and only what was shown can be poked', () => {
-  const g = game({ phones: 3, settings: { hiders: 0, seconds: 90 } }); g.hunt();
+  const g = game({ phones: 2, settings: { hiders: 0, seconds: 90 } }); g.hunt();
   const [a, b] = g.state.hiders, seekerId = g.view().wearer!, score = () => g.state.cast.find(person => person.id === seekerId)!.score, CATCH = catchPoints(2);
   put(a, ...OPEN); put(b, ...HIDDEN); g.act(a.person.id, { t: 'disguise', turn: 1, on: true }); g.advance(600);
   g.refuses(a.person.id, { t: 'poke', turn: 1, id: a.id }, /Only the glasses/); g.refuses(SPECS, { t: 'poke', turn: 1, id: b.id }, /out of sight/); g.refuses(SPECS, { t: 'poke', turn: 1, id: 8999 }, /out of sight/);
@@ -340,7 +345,7 @@ test('poking: a mouse is caught, a real prop costs time, and only what was shown
 });
 
 test('a caught mouse is a ghost: it drifts through walls unseen, squeaks decoys, and slides a real prop to fool the seeker', () => {
-  const g = game({ phones: 3, settings: { hiders: 0, seconds: 150 } }); g.hunt();
+  const g = game({ phones: 2, settings: { hiders: 0, seconds: 150 } }); g.hunt();
   const [a, b] = g.state.hiders, id = a.person.id; put(a, ...OPEN); put(b, ...HIDDEN); g.refuses(id, { t: 'haunt', turn: 1 }, /Only a ghost/); g.advance(100);
   g.act(SPECS, { t: 'poke', turn: 1, id: a.id }); assert.equal(g.own(id)!.me!.caught, true);
   // Through the garden wall, faster than a mouse runs, and never on the seeker's screens (the harness checks every tick).
@@ -378,7 +383,7 @@ test('a Shake: after a warning, every mouse still moving yelps and loses its dis
 });
 
 test('rattling a table, bed or bench spots whoever is under it; an empty one costs a little time', () => {
-  const g = game({ phones: 3, settings: { hiders: 0 } }); g.hunt();
+  const g = game({ phones: 2, settings: { hiders: 0 } }); g.hunt();
   const [a, b] = g.state.hiders, seekerId = g.view().wearer!; put(a, ...TENT); put(b, TENT[0] + .1, TENT[1] + .1); g.advance(GRACE + 100);
   assert.equal(readMice(g.view().mice).length, 0, 'nobody shows under the tent'); g.refuses(SPECS, { t: 'poke', turn: 1, id: a.id }, /out of sight/);
   g.refuses(SPECS, { t: 'poke', turn: 1, id: RATTLE + D.furniture.findIndex(item => item.kind === 'sofa') }, /does not rattle/); g.refuses(SPECS, { t: 'poke', turn: 1, id: RATTLE + 400 }, /does not rattle/);
@@ -630,39 +635,43 @@ test('a sleeping phone leaves the golden crumb for others, keeps earned points a
   assert.equal(mouse.carry, 0); assert.equal(mouse.points, earned); assert.equal(mouse.person.score, earned);
 });
 
-test('host replay names all 32 seekers before repeats, and passing skips a missing phone', () => {
-  const { players } = game({ phones: 32 }), offered = new Set<string>();
-  for (let i = 0; i < 4; i++) {
-    const s = rules.create({ roomId: 'tea-tour', roundId: String(i), players, seed: 33 + i, nowMs: 0 }, rules.validateSettings({}));
-    for (const id of s.turns.order) { offered.add(id); rules.applyAction(s, id, { t: 'pass', turn: s.turns.turn }, 0); }
+test('play again keeps the wearer: nothing remembers who wore, whatever order the seats joined in and whatever the seed', () => {
+  const { players } = game({ phones: 3 }), late = [...players.slice(1), players[0]];
+  for (let i = 0; i < 6; i++) {
+    const s = rules.create({ roomId: 'tea-tour', roundId: String(i), players: late, seed: 33 + i, nowMs: 0 }, rules.validateSettings({ hunts: 3 }));
+    assert.deepEqual(s.turns.order, [SPECS, SPECS, SPECS]); assert.deepEqual(s.cast.map(person => person.id), [SPECS, 'p0', 'p1', 'p2', 'bot-1'], 'the giant first, though its seat joined last');
     rules.dispose(s);
   }
-  assert.equal(offered.size, 32);
-  const g = game({ phones: 4 }), [first, gone, third] = g.state.turns.order;
-  rules.onPresenceChange(g.state, gone, false, g.now); g.act(first, { t: 'pass', turn: 1 });
-  assert.equal(g.view().wearer, third);
 });
 
-test('passing the glasses on: the named wearer may, anybody may once their phone is gone or the glasses have sat a while, and nobody once the turn is on', () => {
-  const g = game({ phones: 3, settings: { hiders: 0 } }), [first, second, third] = g.state.turns.order; g.advance(2000);
-  g.refuses(second, { t: 'pass', turn: 1 }, /their turn to pass on/); g.act(first, { t: 'pass', turn: 1 });
-  assert.deepEqual([g.view().wearer, g.view().turn, g.view().phase, g.view().sub, fxOf(g, 'skip').length], [second, 2, 'handoff', 'wait', 1], 'straight to the next, with no recap');
-  g.refuses(third, { t: 'pass', turn: 2 }, /their turn/); rules.onPresenceChange(g.state, second, false, g.now); g.act(third, { t: 'pass', turn: 2 }); assert.equal(g.view().wearer, third);
-  rules.onPresenceChange(g.state, second, true, g.now); g.refuses(first, { t: 'pass', turn: 3 }, /their turn/); g.advance(20100); g.look(SOUTH); g.until(() => g.state.turns.phase === 'ready');
-  g.act(SPECS, { t: 'start', turn: 3 }); g.refuses(third, { t: 'pass', turn: 3 }, /turn has begun/); g.refuses(SPECS, { t: 'pass', turn: 3 }, /turn has begun/);
-  // Everybody passes: the game ends with nothing scored rather than waiting for ever.
-  const shy = game({ phones: 2 }); for (const [turn, id] of shy.state.turns.order.entries()) shy.act(id, { t: 'pass', turn: turn + 1 });
-  assert.equal(shy.view().phase, 'finale'); shy.advance(9100); assert.equal(rules.outcome(shy.state).complete, true); assert(rules.outcome(shy.state).rows.every(row => row.score === 0));
-  // The glasses sitting unworn for twenty seconds: anybody may move the game on.
-  const slow = game({ phones: 3 }); slow.advance(19000); slow.refuses(slow.state.turns.order[1], { t: 'pass', turn: 1 }, /their turn/); slow.advance(1100); slow.act(slow.state.turns.order[1], { t: 'pass', turn: 1 }); assert.equal(slow.view().turn, 2);
+test('skipping a hunt: only a phone, and only once the glasses have been off a head for a minute before it; the same giant’s next hunt follows, or the results', () => {
+  const g = game({ phones: 2, settings: { hiders: 0, hunts: 3 } }), no = /only once the glasses have been off for a minute/;
+  g.advance(SKIP_MS - 1000); assert.equal(g.view().skip, false); g.refuses('p0', { t: 'pass', turn: 1 }, no);
+  // On a head the glasses are never skipped, however long they take: not while the house is still being put down (the pose says not worn yet), and not once they are ready.
+  g.look(SOUTH, [0, 0, 0], false, .45, true); g.advance(90000); assert.deepEqual([g.view().phase, g.view().skip], ['handoff', false]); g.refuses('p1', { t: 'pass', turn: 1 }, no);
+  g.look(SOUTH); g.advance(700); assert.equal(g.view().phase, 'ready'); g.advance(30000); assert.equal(g.view().skip, false); g.refuses('p0', { t: 'pass', turn: 1 }, no);
+  // They come off before Start. A minute later, and not before, the phones are offered the skip; the glasses' own seat and a screen outside the game are not.
+  g.look(null); g.advance(3000); assert.equal(g.view().phase, 'handoff'); g.advance(SKIP_MS - 4000); assert.equal(g.view().skip, false); g.refuses('p0', { t: 'pass', turn: 1 }, no); g.advance(4100); assert.equal(g.view().skip, true);
+  g.refuses(SPECS, { t: 'pass', turn: 1 }, /Only a phone/); g.refuses('tv', { t: 'pass', turn: 1 }, /Only a phone/); g.act('p1', { t: 'pass', turn: 1 });
+  assert.deepEqual([g.view().wearer, g.view().turn, g.view().nth, g.view().phase, g.view().sub, g.view().skip, fxOf(g, 'skip').length], [SPECS, 2, 2, 'handoff', 'wait', false, 1], 'straight to the same giant’s next hunt, with no recap, and the minute starts again');
+  assert.equal(news(g.view(), fxOf(g, 'skip')[0]), 'That hunt was skipped.'); g.refuses('p0', { t: 'pass', turn: 2 }, no);
+  // Glasses that have dropped out of the room are off, whatever they last sent; back and worn, they are not.
+  g.look(SOUTH); rules.onPresenceChange(g.state, SPECS, false, g.now); g.advance(SKIP_MS + 100); assert.deepEqual([g.view().phase, g.view().skip], ['handoff', true]);
+  rules.onPresenceChange(g.state, SPECS, true, g.now); g.advance(700); assert.deepEqual([g.view().phase, g.view().skip], ['ready', false]); g.refuses('p0', { t: 'pass', turn: 2 }, no);
+  g.act(SPECS, { t: 'start', turn: 2 }); g.advance(SKIP_MS + 100); g.refuses('p0', { t: 'pass', turn: 2 }, no); assert.equal(g.view().wearer, SPECS, 'and a hunt that is on is never skipped');
+  // Every hunt skipped: the game ends with nothing scored rather than waiting for ever, and the giant is still in the results.
+  const shy = game({ phones: 2 }); for (const turn of [1, 2]) { assert.equal(shy.view().wearer, SPECS); shy.advance(SKIP_MS + 100); shy.act('p0', { t: 'pass', turn }); }
+  assert.equal(shy.view().phase, 'finale'); shy.advance(9100); assert.equal(rules.outcome(shy.state).complete, true); assert.deepEqual(rules.outcome(shy.state).rows.map(row => [row.playerId, row.score]), [[SPECS, 0], ['p0', 0], ['p1', 0]]);
+  // The glasses alone: there is no phone to skip anything, and the room waits.
+  const solo = game({ phones: 0 }); solo.advance(SKIP_MS * 3); assert.equal(solo.view().phase, 'handoff'); solo.refuses(SPECS, { t: 'pass', turn: 1 }, /Only a phone/);
 });
 
-test('a tour plays a different house each turn; a chosen house stays', () => {
-  const g = game({ phones: HOUSES.length, settings: { house: 'tour', hiders: 0 } }), seen = [g.view().house];
-  g.start(); for (const prop of g.state.props) assert(standable(g.state.house, prop.x, prop.z, true, .05)); g.state.turns.phase = 'handoff'; g.state.sub = 'wait';
-  for (let turn = 1; turn < HOUSES.length; turn++) { g.act(SPECS, { t: 'pass', turn }); seen.push(g.view().house); }
+test('a tour plays a different house each hunt; a chosen house stays', () => {
+  const g = game({ phones: 1, settings: { house: 'tour', hiders: 0, hunts: 4 } }), seen = [g.view().house], skip = (room: Game, turn: number) => { room.advance(SKIP_MS + 100); room.act('p0', { t: 'pass', turn }); };
+  g.start(); for (const prop of g.state.props) assert(standable(g.state.house, prop.x, prop.z, true, .05)); g.state.turns.phase = 'handoff'; g.state.sub = 'wait'; g.look(null);
+  for (let turn = 1; turn < HOUSES.length; turn++) { skip(g, turn); seen.push(g.view().house); }
   assert.deepEqual([...seen].sort(), HOUSES.map(h => h.index), `the houses in turn (${seen})`);
-  const fixed = game({ phones: 3, settings: { house: 'toyshop' } }); fixed.act(SPECS, { t: 'pass', turn: 1 }); assert.equal(fixed.view().house, 2); assert.equal(fixed.state.house.id, 'toyshop');
+  const fixed = game({ phones: 3, settings: { house: 'toyshop' } }); skip(fixed, 1); assert.equal(fixed.view().house, 2); assert.equal(fixed.state.house.id, 'toyshop');
 });
 
 test('computer mice play a whole solo turn in every house: they stay on the floor, use the whole house, hide from a stare, and nothing unseen is sent', () => {
@@ -685,7 +694,7 @@ test('computer mice play a whole solo turn in every house: they stay on the floo
 test('computer mice are quarry, not rivals: they fetch and meddle for no points, while a person who only fetches crumbs scores well', () => {
   let bots = 0, jobs = 0, person = 0; const seeds = [2, 4, 6, 9];
   for (const seed of seeds) {
-    const g = game({ phones: 2, seed }); g.start(); g.look([0, 3, 6], [0, 9, 20]);
+    const g = game({ phones: 1, seed }); g.start(); g.look([0, 3, 6], [0, 9, 20]);
     const me = g.state.hiders.find(hider => !hider.person.bot)!, near = <T extends { x: number; z: number }>(items: readonly T[]) => [...items].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
     let tick = 0; const seen = new Set<number>();
     g.until(() => {

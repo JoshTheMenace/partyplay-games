@@ -16,12 +16,12 @@ export type Settings = {
   bots: 'auto' | 'off';
   /** Which house: `tour` is a different one every turn; a house's id is always that one. */
   house: string;
-  /** How many people wear the glasses in one evening. A bigger room gets round everybody over several evenings. */
-  wearers: 4 | 8;
+  /** How many turns the wearer plays in one game. Whoever joined as the glasses wears them for all of them. */
+  turns: 1 | 2 | 3;
   /** The owner's numbers for real glasses (see `tuning.ts`). */
   tuning: Partial<Tuning>;
 };
-export const DEFAULT_SETTINGS: Settings = { seconds: 150, scares: true, comfort: 'blink', tvMap: 'auto', bots: 'auto', house: 'tour', wearers: 8, tuning: {} };
+export const DEFAULT_SETTINGS: Settings = { seconds: 150, scares: true, comfort: 'blink', tvMap: 'auto', bots: 'auto', house: 'tour', turns: 2, tuning: {} };
 
 /** Things a gremlin leaves on a hop spot. */
 export type TrapKind = 'boo' | 'goo' | 'decoy';
@@ -76,14 +76,14 @@ export const TUNING = {
   /** A snatch takes this long, in plain sight; the wearer must look at the thief for `spotMs` of it to stop it. */
   snatchMs: 2200, spotMs: 250, snatchCooldownMs: 15000, maxSnatches: 2, snatchPoints: 16, spotPoints: 5,
   gooPoints: 4, decoyPoints: 6, decoyPenaltyMs: 8000, tanglePoints: 6, leverMaxPoints: 8, comboPoints: 3, comboMs: 4000, darkBonus: 1.5,
-  /** The wearer's turn is one turn among many: a clean escape is worth about two good turns as a gremlin. `escapeMsPerPoint` of time left is a point. */
+  /** The wearer scores for cogs and escapes, the gremlins for mischief: a clean escape is worth about two good turns as a gremlin. `escapeMsPerPoint` of time left is a point. */
   cogPoints: 8, escapeBase: 20, escapeMsPerPoint: 3000, bonkPoints: 3, defusePoints: 4,
   /** A sprung scare stays on stage this long; the Great Door takes this long to grind open. */
   scareShowMs: 3000, openMs: 2800,
-  /** Someone's first turn in the glasses is this much longer; once they have played one, the gremlins refill this much faster for them. */
+  /** The wearer's first turn in the glasses is this much longer; once they have played one, the gremlins refill this much faster for them. */
   rookieMs: 30000, veteranRefill: 1.25,
-  /** The lesson starts the turn by itself this long after its last step; anybody may move the room on from a wearer who has not started after `idleMs`; one whose phone has gone is passed over after `goneMs`. */
-  lessonGoMs: 12000, idleMs: 75000, goneMs: 20000,
+  /** The lesson starts the turn by itself this long after its last step; any phone may skip a turn once the glasses have been off a head for `idleMs`. */
+  lessonGoMs: 12000, idleMs: 75000,
 } as const;
 
 export type Trap = { id: number; kind: TrapKind; node: number; by: string; boo?: BooKind };
@@ -121,7 +121,10 @@ export type GameEvent = {
   /** Points awarded, a flinch score, or seconds, depending on the kind. */
   points?: number; score?: number;
 };
-export type Standing = { id: string; name: string; color: string; escapeMs: number | null; cogs: number; escapeScore: number; mischief: number; total: number; wore: boolean; rank: number };
+/** One row for each player. `wore` marks the wearer: their fastest escape, and their escapes, cogs and points over every turn. */
+export type Standing = { id: string; name: string; color: string; escapeMs: number | null; escapes: number; cogs: number; mischief: number; total: number; wore: boolean; rank: number };
+/** What a row says under the name: the wearer's escapes and cogs, a gremlin's mischief. */
+export const rowNote = (row: Standing) => row.wore ? `${row.escapes} ${row.escapes === 1 ? 'escape' : 'escapes'} · ${row.cogs} ${row.cogs === 1 ? 'cog' : 'cogs'}` : `Gremlin · ${row.mischief} mischief`;
 export function finaleTitle(view: View) {
   const [first, second] = view.standings;
   if (!view.people.length) return first.escapeMs !== null ? 'You got out!' : 'The house wins';
@@ -139,7 +142,7 @@ export type View = {
   rev: number;
   headsetId: string; pose: number[] | null;
   turn: { id: number; phase: XrTurnPhase; phaseAt: number; autoStartAt: number | null; wearer: string | null; wearerName: string; remainingMs: number; totalMs: number; index: number; count: number; house: number; gentle: boolean; /** Their first turn in the glasses: a longer clock and slower gremlins. */ rookie: boolean; charm: Charm | null };
-  /** Everybody on a phone, and the gremlin each of them plays this turn (-1: none, they wear the glasses or joined late). */
+  /** Everybody on a phone, and the gremlin each of them plays this turn. The wearer is not one of them. */
   people: { id: string; name: string; color: string; pack: number }[];
   gremlins: Gremlin[];
   /** The machines' positions, when each last moved (0 = not this turn) and where it came from, for the animation. */
@@ -162,7 +165,7 @@ export type View = {
   lesson: Lesson | null; cal: Calibration | null;
   events: GameEvent[];
   /** The finished turn, during its recap. */
-  recap: { next?: string; wearerName: string; escaped: boolean; ms: number; cogs: number; score: number; best: { by: string; score: number; scare: ScareKind } | null; top: { name: string; color: string; points: number } | null } | null;
+  recap: { escaped: boolean; ms: number; cogs: number; score: number; best: { by: string; score: number; scare: ScareKind } | null; top: { name: string; color: string; points: number } | null } | null;
   /** Everyone's evening so far; the finale reads it. */
   standings: Standing[]; awards: Award[];
   /** The TV must not show what the wearer must not know: they can see it through their glasses. */
@@ -176,16 +179,15 @@ export type Action =
   | { k: 'signal'; turn: number; vent: number }
   | { k: 'play'; turn: number; kind: TrapKind; node: number } | { k: 'play'; turn: number; kind: 'lever' | 'dark' | 'bug' | 'pounce' | 'snatch' | 'rattle' }
   | { k: 'wind'; turn: number }
-  | { k: 'start'; turn: number; charm?: Charm } | { k: 'pass'; turn: number } | { k: 'again'; turn: number }
+  | { k: 'start'; turn: number; charm?: Charm } | /** A phone skips a turn the wearer has not started. */ { k: 'pass'; turn: number } | { k: 'again'; turn: number }
   | { k: 'gentle'; turn: number; on: boolean } | { k: 'skip'; turn: number }
   | { k: 'tune'; values: Partial<Tuning> } | { k: 'calibrate'; turn: number; on: boolean };
 /** Held input: the headset's packed pose, or a phone steering its bug (−1…1 each way). */
 export type Held = number[] | { sx: number; sy: number } | null;
 
-export function passLine(view: View, playerId?: string | null) {
-  const next = view.people.find(person => person.id === view.recap?.next);
-  return !next ? 'Final scores next.' : next.id === playerId ? 'You’re next. Take the glasses.' : `Pass the glasses to ${next.name}.`;
-}
+/** Another turn is still to come: the same player wears the glasses for it. */
+export const moreTurns = ({ turn }: View) => turn.index + 1 < turn.count;
+export const nextLine = (view: View) => moreTurns(view) ? `${view.turn.wearerName} goes again: turn ${view.turn.index + 2} of ${view.turn.count}.` : 'Final scores next.';
 export const startHint = (turn: View['turn'], now: number) => turn.autoStartAt === null ? 'Take your time' : `Starts in ${Math.max(1, Math.ceil((turn.autoStartAt - now) / 1000))}s`;
 export const clock = (ms: number) => { const seconds = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
 /** A gremlin is at its vent (not in the ducts) at `nowMs`. */

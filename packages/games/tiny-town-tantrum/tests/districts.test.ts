@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { manifest } from '../src/manifest';
-import { CAR, CHAIN, DISTRICTS, DRIVE, FLAT, LOTS, PINCH_DELAY, PROTECTED, RAY, SHOPS, SPAWNS, STAR_MS, destination, keepOnStreet, node, shopDelay, threatened, waypoint, zapNeed } from '../src/model';
+import { CAR, CHAIN, DISTRICTS, DRIVE, FLAT, LOTS, PINCH_DELAY, PROTECTED, RAY, SHOPS, SKIP_MS, SPAWNS, STAR_MS, destination, keepOnStreet, node, shopDelay, threatened, waypoint, zapNeed } from '../src/model';
 import { rules } from '../src/server';
 import { SPECS, STEP, game } from './harness';
 
-const soloDriver = { bots: 'off', format: 'sprint', seconds: 45 };
+const soloDriver = { bots: 'off', turns: 1, seconds: 45 };
 test('following the two arrows delivers from all 32 starting positions in each district', () => {
   for (const [district, { name }] of DISTRICTS.entries()) for (const spawn of SPAWNS) {
     const g = game({ settings: { ...soloDriver, district } }); g.start();
@@ -167,11 +167,11 @@ test('route only moves a car while held, and a disconnected driver cannot earn d
 
 test('expert drivers add 20% charge rounded up per zap across durations and rematches', () => {
   for (const [seconds, standard, expert] of [[45, 47, 57], [60, 63, 76], [90, 94, 113], [120, 125, 150]]) {
-    const normal = game({ phones: 32, settings: { seconds, format: 'sprint' } });
-    const extra = game({ phones: 32, settings: { seconds, format: 'sprint', extraCharge: true } });
+    const normal = game({ phones: 31, settings: { seconds, turns: 1 } });
+    const extra = game({ phones: 31, settings: { seconds, turns: 1, extraCharge: true } });
     assert.equal(normal.view().need, standard); assert.equal(extra.view().need, expert);
     assert.deepEqual(extra.view(), { ...normal.view(), need: expert });
-    extra.act(extra.view().wearer!, { kind: 'skip', turn: extra.view().turn });
+    extra.advance(SKIP_MS + 100); extra.act('p0', { kind: 'skip', turn: extra.view().turn });
     extra.act('p0', { kind: 'again', turn: extra.view().turn });
     assert.equal(extra.view().need, expert);
   }
@@ -179,49 +179,46 @@ test('expert drivers add 20% charge rounded up per zap across durations and rema
 });
 
 test('a full fleet has separate spawns and can win with every phone holding Route', () => {
-  const g = game({ phones: manifest.players.max - 1, settings: { format: 'sprint' } }); g.start();
+  const g = game({ phones: manifest.players.max - 1, settings: { turns: 1 } }); g.start();
   assert(g.players.slice(1).every(p => p.name.length === 16));
   const cars = g.sim.cars;
-  assert.equal(cars.length, 31);
+  assert.equal(cars.length, 32); assert.equal(cars.length, SPAWNS.length);
   assert(cars.every((a, i) => cars.slice(i + 1).every(b => Math.hypot(a.x - b.x, a.z - b.z) > CAR.radius * 2)));
-  assert(shopDelay(cars.length) < shopDelay(4)); assert(zapNeed(31) > zapNeed(4) * 7);
+  assert(shopDelay(cars.length) < shopDelay(4)); assert(zapNeed(32) > zapNeed(4) * 7);
   for (const car of cars) g.route(car.id);
   g.until(() => g.view().phase === 'recap', 61000);
   assert.equal(g.view().won, 'town'); assert.equal(g.view().zaps, 3);
   assert(cars.every(car => g.sim.gains[car.seat] > 55), 'each phone made a delivery');
-  g.until(() => g.view().phase === 'done'); assert.equal(rules.outcome(g.state).rows.length, 32);
+  g.until(() => g.view().phase === 'done'); assert.equal(rules.outcome(g.state).rows.length, 33);
 });
 
-test('bounded tours change district, keep a fair wearer queue across rematches and expire stale actions', () => {
-  const g = game({ phones: 32 }); const giants = new Set<string>();
-  for (let match = 0; match < 11; match++) {
+test('three turns change district, rematches keep the same giant and expire stale actions', () => {
+  const g = game({ phones: 2 });
+  for (let match = 0; match < 3; match++) {
     const districts = new Set<number>();
     for (let i = 0; i < 3; i++) {
-      const { turn, wearer, district } = g.view(); assert.equal(g.view().turns, 3);
-      if (turn <= 32) assert(!giants.has(wearer!)); giants.add(wearer!); districts.add(district);
-      g.act(wearer!, { kind: 'skip', turn });
+      const { turn, wearer, district, index } = g.view(); assert.equal(g.view().turns, 3); assert.equal(wearer, SPECS); assert.equal(index, i); districts.add(district);
+      g.advance(SKIP_MS + 100); g.act('p0', { kind: 'skip', turn });
     }
     assert.equal(districts.size, 3);
     const replay = { kind: 'again', turn: g.view().turn }; g.act('p0', replay); g.refuses('p0', replay, /turn is over/);
     assert(g.view().scores.every(score => score === 0));
   }
-  assert.equal(giants.size, 32);
 });
 
-test('host replay keeps the next giant in line and a pass skips an absent driver', () => {
-  const { players } = game({ phones: 32 }), settings = rules.validateSettings({ format: 'sprint' }), giants = new Set<string>();
-  for (let i = 0; i < 32; i++) {
-    const s = rules.create({ roomId: 'town-tour', roundId: String(i), players, seed: i + 1, nowMs: 0 }, settings);
-    const [giant] = s.turns.order; giants.add(giant); rules.applyAction(s, giant, { kind: 'skip', turn: 1 }, 0); rules.dispose(s);
+test('host replay and any seed keep the glasses seat as the giant, wherever it sits in the room, for as many turns as the host chose', () => {
+  const { players: [specs, ...phones] } = game({ phones: 32 });
+  for (const turns of [1, 3, 6]) for (let i = 0; i < 33; i++) {
+    const s = rules.create({ roomId: 'town', roundId: String(i), players: [...phones.slice(0, i), specs, ...phones.slice(i)], seed: i + 1, nowMs: 0 }, rules.validateSettings({ turns }));
+    assert.deepEqual(s.turns.order, Array(turns).fill(SPECS)); assert.equal(s.roster[0].id, SPECS); assert.equal(s.sim.cars.length, 32); rules.dispose(s);
   }
-  assert.equal(giants.size, 32);
-  const g = game({ phones: 4 }), [first, gone, third] = g.state.turns.order;
-  rules.onPresenceChange(g.state, gone, false, g.now); g.act(first, { kind: 'skip', turn: 1 });
-  assert.equal(g.view().wearer, third);
+  // A driver who leaves keeps their vehicle and their seat; the giant does not change.
+  const g = game({ phones: 4 }); rules.onPresenceChange(g.state, 'p1', false, g.now); g.advance(SKIP_MS + 100); g.act('p0', { kind: 'skip', turn: 1 });
+  assert.equal(g.view().wearer, SPECS); assert.deepEqual(g.view().drivers, ['p0', 'p1', 'p2', 'p3']); assert.deepEqual(g.view().away, ['p1']);
 });
 
-test('solo sprint reaches a scored finale and the headset can request a new tour', () => {
-  const g = game({ phones: 0, settings: { format: 'sprint' } }); g.start();
+test('solo, one turn: a scored finale, and the headset can ask for another game', () => {
+  const g = game({ phones: 0, settings: { turns: 1 } }); g.start();
   g.pinchAt(.38, -.19); g.advance(PINCH_DELAY + STEP); assert(g.sim.tally.flattened >= 1);
   g.until(() => g.view().phase === 'finale'); assert(g.view().scores[0] > 0);
   g.act(SPECS, { kind: 'again', turn: g.view().turn });
@@ -231,7 +228,7 @@ test('solo sprint reaches a scored finale and the headset can request a new tour
 });
 
 test('malformed powers, mixed inputs and over-capacity rooms are rejected', () => {
-  for (const settings of [{ format: 'ongoing' }, { district: -1 }, { district: '0' }]) assert.throws(() => rules.validateSettings(settings));
+  for (const settings of [{ turns: 2 }, { turns: '3' }, { district: -1 }, { district: '0' }]) assert.throws(() => rules.validateSettings(settings));
   for (const raw of [{ k: 'd', x: 0, z: 0, b: 0, route: 'true' }, { k: 'd', x: 0, z: 0, b: 0, p: [] }]) assert.throws(() => rules.parseInput(raw));
   const max = game({ phones: 32 }); assert.throws(() => rules.validateStart!([...max.players, { id: 'guest', color: '#fff', name: 'Guest' }], max.state.settings), /32/);
 });

@@ -1,6 +1,6 @@
 /* Dev-only harness: the real rules run in the page at 30 Hz and feed the real client views, as the room server would.
  * Query: view=headset (a stand-in plays the wearer) | tv | phone | results; phones (people, default 2, up to 32); seconds (45|90|120|150);
- * hide (45|60|90); house (tour|dollhouse|castle|toyshop); rule (classic|torch|feast); seekers; hiders; seed;
+ * hide (45|60|90); house (tour|dollhouse|castle|toyshop); rule (classic|torch|feast); hunts (1-4); hiders; seed;
  * as=<player id> picks the phone; auto=1 starts the turn as soon as the turn is ready; seeker=0 leaves the glasses to you on
  * tv/phone views (they are scripted there by default); at=<x,y,z> pins the scripted seeker's head; stare=1 keeps its gaze on
  * the phone's own mouse; shared=1 joins the room of the parent page. window.__room exposes the room (`__room.jump(45000)` skips the hide). */
@@ -16,7 +16,7 @@ import { createRoom, type Room } from './room';
 
 const q = new URLSearchParams(location.search), role = q.get('view') ?? 'headset', shared = q.get('shared') === '1';
 const room: Room = shared ? (parent as unknown as { __room: Room }).__room : createRoom(q, 'real'), { rules, state, players, serverNowMs } = room;
-const wearer = state.turns.order[0], playerId = role === 'headset' ? 'specs' : role === 'phone' ? q.get('as') ?? players.find(player => player.id !== 'specs' && player.id !== wearer)?.id ?? 'p0' : null;
+const playerId = role === 'headset' ? 'specs' : role === 'phone' ? q.get('as') ?? 'p0' : null;
 // On the demo stage several phones share one page. A touch in one frame takes focus from the others, and a stick lets go when
 // its window blurs (right on a real phone, where it means the player left). Here each frame stands for its own device.
 if (shared) window.addEventListener('blur', event => event.stopImmediatePropagation(), true);

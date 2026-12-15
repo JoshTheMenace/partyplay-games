@@ -1,6 +1,6 @@
 /* Dev-only harness: the real rules run in the page at 30 Hz and feed the real client views, as the room server would.
  * Query: view=headset (a stand-in wears the glasses) | tv | phone | stage (all four screens side by side, sharing one room);
- * phones (0–63, default 4); pace; rounds; rotation=quick|party|tour; xr=vr|ar; mode=vr|ar|standin (what the scripted glasses claim to be); seed;
+ * phones (0–63, default 4); pace; rounds; length=quick|party|tour; xr=vr|ar; mode=vr|ar|standin (what the scripted glasses claim to be); seed;
  * as=<player id> picks the phone (as=liar | helper picks one by part); auto=0 leaves Start to you.
  * kind=levers|ropes|bottles|plants|bells|hives|keys|cakes makes every contraption that kind. skip=N plays N contraptions rightly first.
  * to=intro|advice|grip|ok|bad|time|accuse|recap|sums|finale runs the room ahead to that point before the page draws, then

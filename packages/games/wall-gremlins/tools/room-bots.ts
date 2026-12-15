@@ -1,8 +1,8 @@
 /**
  * Wall Gremlins' phone side for the platform's socket bots (scripts/qa/room-bots.ts). A bot that holds its gremlin's paw
  * plays the way a computer gremlin does (src/bot.ts), through the same actions a phone sends; a bot in a pack without the
- * paw winds the spring and rattles now and then. A bot whose turn it is to wear does nothing: whoever holds the glasses
- * plays. To fill a room around real glasses, from the platform root:
+ * paw winds the spring and rattles now and then. Every bot is a phone, so none of them ever wears: whoever joined as the
+ * glasses plays every turn. To fill a room around real glasses, from the platform root:
  *
  *   node --import tsx scripts/qa/room-bots.ts --port <port> --code <ROOM> --players 30 --hook packages/games/wall-gremlins/tools/room-bots.ts
  */

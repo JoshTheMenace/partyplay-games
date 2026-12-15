@@ -31,7 +31,7 @@ test('a slow stand-in can pinch both signs and every exhibit on a rendered frame
     publicView: g.view(), serverNowMs: () => g.now, connected: true,
     sendAction: async action => { actions.push(action); return { accepted: true }; },
   }));
-  const name = panels.mock.calls.find(call => call.result.width === .44).result;
+  const name = panels.mock.calls.find(call => call.result.width === .5).result;
   g.wear(); g.until(() => g.view().phase === 'ready');
   let ticks = 0, shutterFrame = -1;
   const render = () => {

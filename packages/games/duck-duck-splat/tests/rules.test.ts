@@ -104,7 +104,7 @@ test('the tray holds two, and a chef may swap them', () => {
 test('who may throw, and when', () => {
   const t = new Table(3); const [a] = t.state.throwers;
   assert.match(request(t.state, a, 0, 1.6, t.now)!, /Wait for the turn/);
-  t.toLive(); assert.match(request(t.state, t.wearer, 0, 1.6, t.now)!, /wearing the glasses/); assert.match(request(t.state, a, NaN, 1.6, t.now)!, /Bad aim/);
+  t.toLive(); assert.match(request(t.state, t.wearer, 0, 1.6, t.now)!, /Only chefs throw/); assert.match(request(t.state, a, NaN, 1.6, t.now)!, /Bad aim/);
   assert.equal(request(t.state, a, 0, 1.6, t.now), null); assert.match(request(t.state, a, 0, 1.6, t.now)!, /Already throwing/); t.step(SWING_MS + 20); assert.match(request(t.state, a, 0, 1.6, t.now)!, /reloading/);
   // The room throws about as much however big it is, and the air is never fuller than a wearer can read.
   assert.equal(reloadScale(3), 1); assert.equal(reloadScale(1), 1); near(reloadScale(6), 2);
@@ -336,6 +336,10 @@ test('punch it away: two hands thrown at the big one send it back over the count
   const both = run(z => ({ left: [-.15, 1.48, z], right: [.15, 1.48, z] })); assert.equal(both.result.verdict, 'punch'); assert.equal(both.result.wearer, POINTS.cakePunch + 1); assert.equal(both.t.view().tally.cake, 1);
   assert(both.result.at - both.cake.t0 > 2200 && both.result.at - both.cake.t0 < 2900, 'as it arrives'); assert.equal(both.t.state.turnScores[both.t.wearer], PLAN.quick.clean + POINTS.cakePunch + 1);
   both.t.step(700); assert(both.t.state.throwers.every(index => both.t.th(index, 'creamedAt') > 0), 'cake for everyone');
+  const [fast, slow] = both.t.state.throwers;
+  both.t.phone(both.t.state.roster[fast].id, { w: 1 }); both.t.step(CREAMED.minMs);
+  assert.equal(both.t.th(fast, 'creamedAt'), 0, 'a quick wipe also works after the big one');
+  assert(both.t.th(slow, 'creamedAt') > 0, 'only the phone that swiped is clean');
   both.t.until(() => both.t.state.turns.phase === 'recap', CAKE.lingerMs + 500); assert.equal(both.t.view().base.clip?.replay.verdict, 'punch');
   // Glasses only track hands in front of their cameras: one tracked hand is enough when the other is out of sight.
   assert.equal(run(z => ({ right: [.15, 1.48, z] })).result.verdict, 'punch');
@@ -390,10 +394,10 @@ test('held input and actions are validated, and garbage never reaches the rules'
   const phone = { k: 'p', n: 3, f: [.1, 1.5], m: 0, w: 2, s: 1, o: 4, c: 2, a: [0, 1] };
   assert.deepEqual(rules.parseInput(phone), phone); assert.deepEqual(rules.parseInput({ k: 'p', n: 3, f: [.1, 1.5], m: 0, w: 2 }), { k: 'p', n: 3, f: [.1, 1.5], m: 0, w: 2, s: 0, o: 0, c: 0 }); assert.deepEqual(rules.parseInput({ k: 'n' }), { k: 'n' }); assert.deepEqual(rules.neutralInput(), { k: 'n' });
   for (const bad of [null, [], { k: 'p' }, { ...phone, n: -1 }, { ...phone, n: 1.5 }, { ...phone, f: [0, NaN] }, { ...phone, f: [0, 99] }, { ...phone, a: [1] }, { ...phone, x: 1 }, { ...phone, c: 3 }, { ...phone, s: -2 }, { k: 'h', t: 1, p: [1, 2, 3] }, { k: 'h', t: Infinity, p: [] }, { k: 'z' }]) assert.throws(() => rules.parseInput(bad), `accepted ${JSON.stringify(bad)}`);
-  assert.deepEqual(rules.parseAction({ type: 'start', turn: 2 }), { type: 'start', turn: 2 }); assert.deepEqual(rules.parseAction({ type: 'tune', turn: 2, key: 'swatSpeed', value: .5 }), { type: 'tune', turn: 2, key: 'swatSpeed', value: .5 }); assert.deepEqual(rules.parseAction({ type: 'tune', turn: 2, key: 'reset' }), { type: 'tune', turn: 2, key: 'reset', value: 0 });
+  assert.deepEqual(rules.parseAction({ type: 'tune', turn: 2, key: 'swatSpeed', value: .5 }), { type: 'tune', turn: 2, key: 'swatSpeed', value: .5 }); assert.deepEqual(rules.parseAction({ type: 'tune', turn: 2, key: 'reset' }), { type: 'tune', turn: 2, key: 'reset', value: 0 });
   for (const type of ['again', 'skip', 'gentle', 'calibrate', 'taught']) assert.deepEqual(rules.parseAction({ type, turn: 1 }), { type, turn: 1 });
-  for (const bad of [{ type: 'throw', turn: 1 }, { type: 'start' }, { type: 'start', turn: 1.5 }, { type: 'skip', turn: 1, u: 0 }, { type: 'tune', turn: 1, key: 'gravity', value: 1 }, { type: 'tune', turn: 1, key: 'bob', value: NaN }, { type: 'start', turn: 1, key: 'bob' }]) assert.throws(() => rules.parseAction(bad), `accepted ${JSON.stringify(bad)}`);
-  // A phone that is not throwing this turn (the wearer's own) changes nothing by sending counters.
+  for (const bad of [{ type: 'throw', turn: 1 }, { type: 'start', turn: 1 }, { type: 'again' }, { type: 'again', turn: 1.5 }, { type: 'skip', turn: 1, u: 0 }, { type: 'tune', turn: 1, key: 'gravity', value: 1 }, { type: 'tune', turn: 1, key: 'bob', value: NaN }, { type: 'again', turn: 1, key: 'bob' }]) assert.throws(() => rules.parseAction(bad), `accepted ${JSON.stringify(bad)}`);
+  // The wearer's seat is never a chef: phone counters sent from it change nothing.
   const t = new Table(2); t.toLive(); t.phone(t.state.roster[t.wearer].id); t.step(20); t.phone(t.state.roster[t.wearer].id, { n: 1, m: 5, w: 3, s: 1, o: 1 }); t.step(SWING_MS + 60); assert.equal(t.state.flights.length, 0); assert.equal(t.state.pass.length, 0);
   void TH;
 });

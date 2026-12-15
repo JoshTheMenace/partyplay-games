@@ -1,6 +1,6 @@
 # Teapot Tiptoe
 
-Hide and seek for XR glasses and phones. One person wears the glasses and hunts through a toy house on the floor, a giant over it. Search all four houses from a chair by pulling the house past like a map. Each is 4.2 m by 3 m before scaling. Grand Macaron, an eleven-room hotel, has the most rooms. Everyone else, up to 32 people, is a mouse on a phone, seen in 3D from above and behind with the giant looming over the walls: fetch crumbs, set off the kettle, disguise as a teapot, freeze when the gaze lands on you, and come back as a ghost when caught. The TV mirrors what the seeker's head can see. The glasses go round.
+Hide and seek for XR glasses and phones. One person wears the glasses and hunts through a toy house on the floor, a giant over it. Search all four houses from a chair by pulling the house past like a map. Each is 4.2 m by 3 m before scaling. Grand Macaron, an eleven-room hotel, has the most rooms. Everyone else, up to 32 people, is a mouse on a phone, seen in 3D from above and behind with the giant looming over the walls: fetch crumbs, set off the kettle, disguise as a teapot, freeze when the gaze lands on you, and come back as a ghost when caught. The TV mirrors what the seeker's head can see. Whoever joins as the glasses is the giant in every hunt.
 
 **It has never run on real glasses or real phones.** Everything below was checked with a stand-in headset (an ordinary browser page playing the wearer's seat), emulated phones and an emulated WebXR device, on a machine with software WebGL. Rules and design: [DESIGN.md](DESIGN.md). Shared XR pieces: [party-xr](../../party-xr/README.md).
 
@@ -29,20 +29,20 @@ Four computer mice hide. To be a mouse yourself, join from a phone (or a third w
 
 | Setting | Choices | Default |
 | --- | --- | --- |
-| House | House tour (a different house each turn), The Dollhouse, Cheddar Keep, Tick-Tock Toys, Grand Macaron | House tour |
+| House | House tour (a different house each hunt), The Dollhouse, Cheddar Keep, Tick-Tock Toys, Grand Macaron | House tour |
 | House rules | Classic, Lights out (the seeker has a torch), Crumb feast (twice the crumbs) | Classic |
 | Time to hide | 45, 60 or 90 seconds. Never less than 45, and nothing ends it early | 45 |
 | The hunt | 45, 90, 120 or 150 seconds | 90 |
 | Computer mice fill the house to | 0 to 6 hiders | 4 |
-| Turns with the glasses | 3, 5 or 8 at most, or everyone | 8 (about 25 minutes) |
+| Hunts for the giant | 1 to 4, all for whoever joined as the glasses | 2 (about 5 minutes) |
 | Music on the TV | on, off | on |
 | First-run tuning for real glasses | fifteen numbers, each with the symptom that says which way to turn it | see DESIGN.md |
 
 ## Who plays
 
-The glasses are one seat and are a device, not a person. **1 to 32 people** join on phones (the manifest says 1 to 33 players). Each turn the game names who wears the glasses; everybody else hides at once. Computer mice make the hiders up to the chosen number; they score nothing and are not in the results. One seat alone (the glasses) plays one turn against computer mice.
+Whoever joins as the glasses is the giant: a player with a name and a score, who seeks in every hunt of the game. **Up to 32 more people** join on phones (the manifest says 1 to 33 players) and all of them hide in every hunt. Nobody on a phone is ever offered the glasses; who wears them is decided before the game starts, by who joins as the glasses. Computer mice make the hiders up to the chosen number; they score nothing and are not in the results. The glasses alone play against computer mice.
 
-Why 32: everybody but the wearer hides in one 12.6 m² house, so 32 people is 31 mice, about one to every 0.4 m² of floor, among 54 props and six mouse holes. More than that and there is nowhere left to hide and no telling your own mouse from the crowd. A room that size cannot give everyone the glasses in one game, so **Turns with the glasses** caps how many people seek (8 by default); the first game shuffles the queue. Play again in the same room starts with those still waiting. Passing sends you to the back.
+Why 32: every phone hides in one 12.6 m² house, about one mouse to every 0.4 m² of floor, among 54 props and six mouse holes. More than that and there is nowhere left to hide and no telling your own mouse from the crowd. **Hunts for the giant** sets the length of a game whatever the size of the room. Play again keeps the same giant. If the glasses stay off a head for a minute before a hunt, the phones are offered **Skip this hunt**; the same giant's next hunt follows, or the results.
 
 ## First run on real glasses: checklist
 
@@ -56,7 +56,7 @@ Nothing below has been tried on hardware. Each step says what should happen and 
    - The house lands before you are ready: **Gaze to place** up, or 0 for pinch only.
    - The house is under your knees or out of reach: **House distance**. Too big for the floor, or the mice will be too small to aim at: **House size**.
 5. **Find the sign.** The clock and the buttons float past the far edge of the house. If the view cuts them off: **Sign height**. If text or rings are faint on the lenses: **Marker boldness**; if the whole house is washed out by the room: **House brightness**.
-6. **Pinch Start.** If the pinch does not land, the wearer's own phone has **Start the hunt**, and after 45 seconds of sitting ready the turn starts by itself.
+6. **Pinch Start.** If the pinch does not land, the hunt starts by itself after 45 seconds of sitting ready.
 7. **Warm up (45 seconds).** Dust bunnies sit on the sheet over the house, one at a time. Point at one until it is ringed and pinch. The sign then asks you to slide the house (pinch the floor and pull) and to change its size.
    - The ring will not settle on the bunny: **Aim help** up. It jumps between things: down.
    - The pointing ray shakes: **Hand smoothing** up. It lags behind your hand: down.
@@ -67,9 +67,9 @@ Nothing below has been tried on hardware. Each step says what should happen and 
    - Nobody is ever spotted: **Gaze cone** wider, or **Stare to spot** shorter. One glance spots everything: narrower, longer.
    - The pool is lost on the floor, or floods a room: **Light pool**.
    - A poke answers "It slipped out of sight": **Poke grace** up.
-9. **Listen.** The TV should call each wearer up, stomp twice once the house is down and the glasses are on, and tick through the last seconds. If the TV and the glasses echo each other: **Sound in the glasses** to 0, or turn the TV down.
+9. **Listen.** The TV should call the giant up before each hunt, stomp twice once the house is down and the glasses are on, and tick through the last seconds. If the TV and the glasses echo each other: **Sound in the glasses** to 0, or turn the TV down.
 10. **Take the glasses off mid-turn.** The clock should stop within a few seconds and the TV should say so; putting them back on carries on. Then leave the session and enter again: you put the house down again and the turn carries on.
-11. **Pass them on.** After the turn the TV names the next wearer. Anyone who does not want a turn taps **Not this time** on their own phone.
+11. **The next hunt.** After a hunt the TV says which hunt is next; the glasses stay on the same head. Leave them off for a minute before a hunt and the phones should be offered **Skip this hunt**, and not before.
 12. **Look at the phones.** A mouse should be easy to see from above and behind on a real phone held sideways. A phone that cannot hold twenty frames a second for two seconds drops its pixel count by itself; if the 3D view still stutters, **Map view** (top left) is always there. Say which phones needed it.
 
 Write down the numbers that worked: they are the next defaults.
@@ -94,7 +94,7 @@ export PLAYWRIGHT_CORE=~/.local/opt/pw/node_modules
 node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot --phones 0 --seconds 90 --rule feast --tv 1920x1080 --out output/xr-prototypes/teapot-tiptoe/qa-solo   # the glasses alone
 node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot --phones 3 --tv 1920x1080 --out output/xr-prototypes/teapot-tiptoe/qa-room                        # a typical room
 node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot --phones 3 --party 1 --out output/xr-prototypes/teapot-tiptoe/qa-party      # what a party does to a room
-node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot --phones 2 --sockets 30 --seekers 3 --out output/xr-prototypes/teapot-tiptoe/qa-full   # the full house
+node --import tsx packages/games/teapot-tiptoe/tools/qa-flow.mjs --build teapot --phones 2 --sockets 30 --hunts 3 --out output/xr-prototypes/teapot-tiptoe/qa-full   # the full house
 node packages/games/teapot-tiptoe/tools/sound-check.mjs                    # every sound, rendered offline and measured
 node packages/games/teapot-tiptoe/tools/cover.mjs                          # the earlier cover.png (needs the Vite page above)
 node --import tsx packages/games/teapot-tiptoe/tools/demo.mjs --build teapot --draft      # rehearse the demo's script, no video (--stop-after 15 instead: a short reel through the whole cutting room)
@@ -112,6 +112,8 @@ The platform checkout keeps the latest report in `output/astra-xr/QA.md` and the
 The rule and room suite includes every spawn in all four houses, the two-pad walk and delivery path, private scoring and interruption of the hiding clock. The historical browser and budget figures below predate the new camera, characters, surfaces and shadows. Run `tools/budget.ts` for current geometry counts.
 
 ## Earlier verification
+
+2026-12-14: everything in this section predates the one-wearer change. It was recorded when the glasses went round the people on phones, so its turns name phone players as wearers, one fewer mouse hid than there were phones, and `tools/demo.mjs` and the demo video still show a handover. Since the change, 44 rule tests, 3 placement tests and one real-socket room test (a phone joins before the glasses) pass, and two headless real-room runs of `tools/qa-flow.mjs` (2 phones with the skip check; the full house of 32) finished with no problems (`output/one-wearer/teapot-tiptoe/`); the giant now seeks in every hunt and scoring was not re-tuned, so in `tools/balance.ts 12` the scripted giant makes 8 to 14 points a hunt against a scripted mouse's 4 to 9.
 
 On 2026-12-07, on one Linux machine with no GPU and no XR hardware: headless Chromium with software WebGL, a stand-in headset page for the glasses, emulated phones, and socket-only phones to fill big rooms. Every room was a real party-server room made from an isolated build and bound to 127.0.0.1, on a stepped clock (a tenth of a second a step from **Start game** on), so the game times below are exact although the machine was heavily loaded by other work throughout. Each run leaves a `report.json` and its pictures under `output/xr-prototypes/teapot-tiptoe/`. The runs were made on builds f4 to f10 of the same game as faults were found and fixed: f5 added two layout fixes the party and full-house runs had shown (a top bar wrapped by a long name on a narrow phone, 32 names on the TV's results), f6 kept the TV's cast list inside the picture at 1920×1080, f7 counts the gaze that puts the house down in real seconds, f8 gave the TV its five cues between turns, and f9 takes the last turn's cast list and the stopped clock off the TV's final standings (the list left out whoever wore the glasses last). f10 is f9 without one line that was not this game's: f9 had been built with the shared catalogue art file as it stood in the working tree, which by then asked for another game's new cover; the game picker on the TV got a 404 for it and the room flow rightly failed on that console error. Rules and scoring are the same in all seven, and f9 and f10 are the same game code. f8 to f10 were built from the committed platform and games (a8410a1, 371311a) plus this game's folder and its own catalogue lines, because another game in the shared checkout was mid-edit and did not compile.
 

@@ -29,7 +29,7 @@ test('a practice line survives until Undo and the hand beam yields to the pen aw
       sendAction(action: unknown) { rules.applyAction(state, 'hs', rules.parseAction(action), ctx.nowMs); return Promise.resolve({ accepted: true }); },
     } as ReturnType<Parameters<typeof mountWearer>[5]>));
   type Spot = [number, number] | null;
-  const targets = (window as unknown as { __thinAirTargets(): { unlock: Spot; colors: Spot[]; undo: Spot; clear: Spot; done: Spot; card: Spot } }).__thinAirTargets;
+  const targets = (window as unknown as { __thinAirTargets(): { colors: Spot[]; undo: Spot; clear: Spot; done: Spot; card: Spot } }).__thinAirTargets;
   function frame() {
     ctx.nowMs += 40;
     const input = control.read(.04, camera.fov, camera.aspect);
@@ -42,8 +42,8 @@ test('a practice line survives until Undo and the hand beam yields to the pen aw
     assert(spot); hand.aim(...spot); frame(); assert(ui.beam.visible);
     hand.tap(); frame(); frame();
   }
-  hand.aim(.9, 0); frame(); frame(); assert(ui.beam.visible);
-  tap(targets().unlock);
+  // Glasses on, a new wearer: the lesson is up at once, with nothing to pinch first.
+  frame(); frame();
   hand.press();
   for (let i = 0; i <= 20; i++) { hand.aim(-.4 + i * .04, 0); frame(); assert(!ui.beam.visible); }
   hand.release(); hand.look(0, -.72);

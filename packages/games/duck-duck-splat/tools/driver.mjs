@@ -96,7 +96,7 @@ export const press = (headset, button) => headset.evaluate(name => window.__dds?
 
 /** One rule in the host's own rules dialog, set the way a person's tap would: the real control, with its real change event. */
 export const setRule = (tv, key, value) => tv.evaluate(([name, wanted]) => {
-  const at = ['kitchen', 'rule', 'length', 'wearers', 'bots', 'world'].indexOf(name), select = document.querySelectorAll('.dds-settings select')[at], box = document.querySelectorAll('.dds-check input')[['gentle', 'lesson', 'music'].indexOf(name)];
+  const at = ['kitchen', 'rule', 'length', 'turns', 'bots', 'world'].indexOf(name), select = document.querySelectorAll('.dds-settings select')[at], box = document.querySelectorAll('.dds-check input')[['gentle', 'lesson', 'music'].indexOf(name)];
   if (select) { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, String(wanted)); select.dispatchEvent(new Event('change', { bubbles: true })); } else if (box && box.checked !== wanted) box.click();
   return !!(select || box);
 }, [key, value]);
@@ -106,10 +106,10 @@ export const setRule = (tv, key, value) => tv.evaluate(([name, wanted]) => {
 export const look = page => page.evaluate(() => {
   const hook = window.__dds, view = hook?.view; if (!view) return null;
   const me = view.base.roster.findIndex(person => person.id === hook.id), row = view.th[me] ?? [], kt = view.kt.slice(me * 6, me * 6 + 6), at = me >= 0 ? hook.chefAt(me) : null, now = hook.now();
-  return { now, phase: view.phase, phaseAt: view.phaseAt, stage: view.stage, turn: view.turn, left: view.left, me, wearer: view.base.wearer, kitchen: view.base.kitchen, gentle: view.base.gentle, teach: view.base.teach, names: view.base.roster.map(person => person.name), bots: view.base.roster.map(person => !!person.bot), order: view.base.order, throwers: view.base.throwers, line: view.base.line, head: hook.head, at,
+  return { now, phase: view.phase, phaseAt: view.phaseAt, stage: view.stage, turn: view.turn, left: view.left, me, wearer: view.base.wearer, kitchen: view.base.kitchen, gentle: view.base.gentle, teach: view.base.teach, names: view.base.roster.map(person => person.name), bots: view.base.roster.map(person => !!person.bot), turnOf: view.base.turnOf, throwers: view.base.throwers, line: view.base.line, head: hook.head, at,
     readyAt: row[0] ?? 0, kind: hook.kinds[row[1]] ?? null, next: hook.kinds[row[2]] ?? null, creamed: row[7] > 0 && now >= row[7], flags: row[8] ?? 0, special: view.base.line.some(index => (view.th[index]?.[8] ?? 0) & 2), cards: kt[0] ?? 0, ordered: kt[1] ?? 0, pumps: kt[4] ?? 0, stars: kt[5] ?? 0,
     volleyAt: view.volleyAt, shiftAt: view.shiftAt, gadget: view.gadget[0] >= 0 && view.gadget[1] > now ? hook.kinds[view.gadget[0]] : null, cake: view.cake, cream: view.cream.length, marks: view.marks.length, air: view.shots.filter(shot => shot.by >= 0).length, kt: view.kt, stand: view.stand, rule: view.base.rule, fire: view.fire > now, stuck: view.stuck[0] > now || view.stuck[1] > now, lesson: view.lesson, calib: view.calib, clean: view.clean, scores: view.scores, turnScores: view.turnScores, tally: view.tally, results: view.results, shots: view.shots.length,
-    clip: view.base.clip ? view.base.clip.replay : null, show: view.base.show ? { clips: view.base.show.clips.length, awards: view.base.show.awards.map(award => award.id), house: view.base.show.house } : null, tune: view.base.tune, skipAt: view.skipAt };
+    clip: view.base.clip ? view.base.clip.replay : null, show: view.base.show ? { clips: view.base.show.clips.length, awards: view.base.show.awards.map(award => award.id) } : null, tune: view.base.tune, skipAt: view.skipAt };
 });
 /**
  * A thumb on a phone page, as a generator the scenario steps once a video frame: at the counter it drags to aim and lets go
@@ -165,8 +165,8 @@ export async function* thumb(page, orders = {}, seed = 1) {
 
 /**
  * A seat that is only a socket: it joins by room code, readies, answers the round's prepare, and throws, orders, taps and
- * wipes through the same held counters a phone sends. Used for the person whose phone is face down because they are wearing
- * the glasses, and to fill the room to its advertised thirty-two people without thirty-two browser pages.
+ * wipes through the same held counters a phone sends. Used to fill the room to its advertised thirty-two phones without
+ * thirty-two browser pages.
  */
 export class Puppet {
   view = null; base = null; id = null; roundId = null; lobbyId = null; seq = 0; actions = 0; held = { k: 'p', n: 0, f: [0, 1.6], m: 0, w: 0, s: 0, o: 0, c: 0 }; synced = null; threw = 0; ordered = 0; taps = 0;

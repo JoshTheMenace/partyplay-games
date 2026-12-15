@@ -78,7 +78,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
       let presenting = false, angle = 0, rise = .8, out = .8, note = '', noteUntil = 0, aimedId: number | null = null;
       // A pinch is one thing from the moment it starts: a poke (it began on a ringed suspect), a slide (it began on the floor), or two hands turning and resizing.
       let armed: number | null = null, armedAt = 0, grabbed: [number, number] | null = null, from: [number, number] = [0, 0], two: Grip | null = null;
-      // What this turn's wearer has already done once (each turn is somebody new), the steady look that puts the house down, and the tuning as the room has it.
+      // What the wearer has already done once (the same person every hunt), the steady look that puts the house down, and the tuning as the room has it.
       let slid = false, sized = false, hintWas = '', hintAt = 0, turnWas = -1, dwellAt: Vec3 | null = null, dwellFor = 0, dwellMs = 0, tune = tuned(), rev = -1, synced = false, tuning = -1;
       const aim = { o: [0, 0, 0] as Vec3, d: [0, -1, 0] as Vec3, fresh: false };
       const say = (text: string, nowMs: number) => { note = text; noteUntil = nowMs + 2200; };
@@ -117,7 +117,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
           // The turn waits until the house stands somewhere: until then the glasses do not count as worn.
           stage.track(mounted.link, frame.xrFrame); mounted.ready = stage.placed; stage.group.updateWorldMatrix(true, false);
           const live = current?.phase === 'live', hunt = live && current.sub === 'hunt', hide = live && current.sub === 'hide', h = HOUSES[current?.house ?? 0], mine = stage.placed && input.worn ? inputInFrame(input, house.group) : null;
-          if (current && current.turn !== turnWas) { turnWas = current.turn; slid = sized = false; tuning = -1; }
+          if (current && current.turn !== turnWas) { turnWas = current.turn; tuning = -1; }
           if (hunt) tuning = -1;
           // A hint nobody manages for a while steps aside for the next: hand tracking may simply not see two hands here.
           const stepHint = !current ? '' : hide && current.hide <= 7000 ? `PINCH A SUSPECT\nREAL PROPS COST ${RULES.missMs / 1000}S` : !current.popped ? HINTS.pop : !slid ? HINTS.slide : !sized ? HINTS.size : shakes(current);
@@ -178,14 +178,15 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
           else status.set(!stage.placed ? { eyebrow: 'Look at the floor', title: 'Pinch to put the house here', lines: tune.dwell ? [`Or keep looking at one spot for ${tune.dwell} seconds.`] : [], tone: 'lime' }
             : hunt ? { eyebrow: now < noteUntil ? note : latestFx ? news(current, latestFx) : `${hiding} ${hiding === 1 ? 'mouse' : 'mice'} hiding`, title: clock(current.left), tone: current.left < 10000 ? 'coral' : 'sun', progress: current.left / (current.seconds * 1000) }
             : hide ? { eyebrow: now < noteUntil ? note : 'No peeking: the mice are hiding', title: String(Math.ceil(current.hide / 1000)), lines: [hint.replace('\n', ' ').toLowerCase().replace(/^./, first => first.toUpperCase()) + '.'], tone: 'sky', progress: current.hide / (current.hides * 1000) }
-            : { eyebrow: current ? `${h.name} · turn ${current.nth} of ${current.of}` : 'Teapot Tiptoe', title: current?.phase === 'ready' ? 'Pinch Start' : title || 'Get ready', lines: current?.phase === 'ready' ? ['Pinch the floor to slide the house.', `The mice get ${current.hides} seconds to hide.`] : line ? [line] : [], tone: current?.sub === 'over' ? 'lime' : 'sun' });
+            : { eyebrow: current ? `${h.name} · hunt ${current.nth} of ${current.of}` : 'Teapot Tiptoe', title: current?.phase === 'ready' ? 'Pinch Start' : title || 'Get ready', lines: current?.phase === 'ready' ? ['Pinch the floor to slide the house.', `The mice get ${current.hides} seconds to hide.`] : line ? [line] : [], tone: current?.sub === 'over' ? 'lime' : 'sun' });
           if (frame.hover) return;
           // The cursor rides the pointing ray to the aimed suspect, or to the floor.
           const far = aimed ? house.group.localToWorld(spot.set(aimed.x, (aimed.y ?? 0) + aimed.tall / 2, aimed.z)).distanceTo(tip.set(...input.ray.o)) : Number.isFinite(reach) ? Math.min(6, reach) : null;
           mounted.ui.point(input.ray, far, aimed ? 'valid' : 'idle', input.rayFrom === 'hand');
         },
         // The server judges sight in the house's own frame and measure: the pose leaves here in the stage frame the house stands in, divided by the house's size.
-        onPose(_packed, pose) { latest.current.setInput({ pose: packPose(scalePose(pose, 1 / hold.scale)), scale: Math.round(Math.max(SCALE.min, Math.min(SCALE.max, hold.scale)) * 1000) / 1000 }); },
+        // `on`: on a head, even while the house is not yet down and the pose says not worn. The room then waits and no phone is offered a skip.
+        onPose(_packed, pose, _at, view) { latest.current.setInput({ pose: packPose(scalePose(pose, 1 / hold.scale)), scale: Math.round(Math.max(SCALE.min, Math.min(SCALE.max, hold.scale)) * 1000) / 1000, on: !!view?.input.worn }); },
         onReady: ready, onError: fail,
       });
       mounted.rig.add(stage.group); stage.group.add(frameOf, backdrop, sign); frameOf.add(house.group);
@@ -239,7 +240,7 @@ export default function HouseScene(props: SceneViewProps<Settings, View, Own | n
           if (current && current.rev !== rev) { rev = current.rev; tune = readTune(current.tune); }
           house.light({ dark: current?.rule === 1 && live && current.sub === 'hunt' });
           paint(current, worn?.head ?? null, false, nowMs, dt, tune, current ? current.popped ? shakes(current) : HINTS.pop : '', 2);
-          // So are the cues between turns: the next wearer called up, the house put down, a hunt held up and let go again, the last standings.
+          // So are the cues between turns: the giant called up, the house put down, a hunt held up and let go again, the last standings.
           if (current && current.phase !== phase) { const name = phase === 'paused' && current.phase === 'live' ? 'resume' : CUES[current.phase]; phase = current.phase; if (name) sfx.play(name); }
           // The room's music is the TV's: tiptoe steps while the mice hide, a walking bass under the hunt, a hurry at the end.
           bed(sfx, music, latest.current.settings?.music === false || !live ? null : current.sub === 'hide' ? 'hide' : current.sub !== 'hunt' ? null : current.left < 10000 ? 'rush' : 'hunt');

@@ -4,11 +4,12 @@
  * the scoreboard shows the leaders and counts the rest, and nothing here grows with the roster.
  */
 import type { CSSProperties, ReactNode } from 'react';
-import { TILE_MS, finaleBeat, leader, nameOf, standings } from './show';
+import { Check } from 'lucide-react';
+import { TILE_MS, finaleBeat, leader, nameOf, standings, voteSeconds } from './show';
 import { LEVELS, TEAMS, TWISTS, packName, type PublicView } from './types';
 
 const ROWS = 8;
-/** The lesson in the glasses, step by step, for the room to follow (and to learn before their own turn). */
+/** The lesson in the glasses, step by step, for the room to follow. */
 const LESSON_STEPS = ['Draw a line', 'Pick a colour', 'Undo it', 'Pinch Done'];
 /** Letter blanks as tiles, one word per group: a hidden letter is an empty tile. `flip` turns them over one by one (the reveal). */
 export function Mask({ mask, flip = false }: { mask: string; flip?: boolean }) {
@@ -32,13 +33,13 @@ function Scores({ view }: { view: PublicView }) {
     <ol className="ta-scores" aria-label="Scores" data-big={big}>{shown.map(row => {
       const draws = row.id === view.wearer;
       return <li key={row.id} data-got={got.has(row.index)} data-draws={draws} data-away={away.has(row.index)} data-bot={row.bot}><b style={{ background: row.team === undefined ? row.color : TEAMS[row.team][1] }}/><span>{row.name}</span>
-        {draws ? <em>draws</em> : got.has(row.index) ? <em>got it</em> : away.has(row.index) ? <em>away</em> : null}<strong>{row.score}{row.gain ? <small>+{row.gain}</small> : null}</strong></li>;
+        {draws ? <em>draws</em> : got.has(row.index) ? <em role="img" aria-label="Got it"><Check width="100%" height="100%" strokeWidth={3.5} aria-hidden="true"/></em> : away.has(row.index) ? <em>away</em> : null}<strong>{row.score}{row.gain ? <small>+{row.gain}</small> : null}</strong></li>;
     })}</ol>
     {big && <p className="ta-more">and {people.length - ROWS} more on their phones</p>}
   </div>;
 }
 
-function Finale({ view, nowMs }: { view: PublicView; nowMs: number }) {
+function Finale({ view, nowMs, wearer }: { view: PublicView; nowMs: number; wearer: string }) {
   const beat = finaleBeat(view, nowMs - view.phaseAt), rows = standings(view), people = rows.filter(row => !row.bot), best = people[0]?.score ?? 0, winners = people.filter(row => row.score === best);
   if (beat.part === 'intro') return <div className="ta-card"><p className="kp-eyebrow">That’s the evening</p><h1>{view.gallery.length ? 'First, the gallery' : 'And the scores are in'}</h1>{!!view.gallery.length && <p>The drawings this room read best, and the one nobody could.</p>}</div>;
   if (beat.part === 'gallery') {
@@ -54,25 +55,25 @@ function Finale({ view, nowMs }: { view: PublicView; nowMs: number }) {
     {teams && <p className="ta-teams">{TEAMS.map(([name, color], index) => <span key={name} style={{ borderColor: color }}><b style={{ background: color }}/>{name}<strong>{teams[index]}</strong></span>)}</p>}
     <ol data-many={people.length > 6}>{people.slice(0, 12).map(row => <li key={row.id}><i>{row.place}</i><b style={{ background: row.team === undefined ? row.color : TEAMS[row.team][1] }}/><span>{row.name}</span><strong>{row.score}</strong></li>)}</ol>
     {people.length > 12 && <p className="ta-more">and {people.length - 12} more: everyone’s place is on their phone</p>}
-    <p>{people.length === 1 ? <>Pinch <b>Play again</b> in the glasses</> : <>Tap <b>Play again</b> on a phone</>} for another evening.</p></div>;
+    <p>{people.length === 1 ? <>Pinch <b>Play again</b> in the glasses</> : <>Tap <b>Play again</b> on a phone</>} for another evening{people.length > 1 && `: ${wearer} draws again`}.</p></div>;
 }
 
 export function TvHud({ view, nowMs }: { view: PublicView; nowMs: number }) {
-  const solo = view.wearer === view.headsetId, wearer = solo ? 'The wearer' : view.roster.find(seat => seat.id === view.wearer)?.name ?? 'Someone';
+  // The artist is whoever joined as the glasses, all evening. `alone` is a room with nobody on a phone.
+  const wearer = view.roster.find(seat => seat.id === view.headsetId)?.name ?? 'The artist', alone = view.roster.every(seat => seat.bot || seat.id === view.headsetId);
   const drawing = view.phase === 'live' || view.phase === 'paused', seconds = Math.ceil(view.remainingMs / 1000), order = `Drawing ${view.index + 1} of ${view.turns}`, twist = view.twist ? TWISTS[view.twist] : null;
-  if (view.phase === 'finale') return <div className="ta-hud" data-phase="finale" data-turn={view.turn}><Finale view={view} nowMs={nowMs}/></div>;
+  if (view.phase === 'finale') return <div className="ta-hud" data-phase="finale" data-turn={view.turn}><Finale view={view} nowMs={nowMs} wearer={wearer}/></div>;
   let card: ReactNode = null;
-  if (view.phase === 'handoff') card = <div className="ta-card" key={`h${view.turn}`}><p className="kp-eyebrow">{order}</p><h1>{solo ? 'Glasses on!' : `${wearer}, you’re up!`}</h1><p>{solo ? 'Put on the glasses to pick a card.' : 'Put on the glasses. Everyone else: thumbs ready.'}</p>
+  if (view.phase === 'handoff') card = <div className="ta-card" key={`h${view.turn}`}><p className="kp-eyebrow">{order}</p><h1>{wearer}, glasses on!</h1><p>Put on the glasses to pick a card.{!alone && ' Everyone else: thumbs ready.'}</p>
     {twist && <p className="ta-twist"><b>Twist: {twist[0]}</b>{twist[1]}</p>}
     {view.fave && <p className="ta-fave"><b>Crowd favourite</b>“{view.fave.text}” from {nameOf(view, view.fave.by)}</p>}
-    {view.hat !== undefined && <p className="ta-hat">{view.hat ? `${view.hat} ${view.hat === 1 ? 'word' : 'words'} in the hat.` : 'The hat is empty.'} Write one for somebody else to draw: it is on your phone now.</p>}
-    {view.nudge && <p className="ta-nudge">Taking a while? Anybody can pass the glasses on from their phone.</p>}</div>;
+    {view.hat !== undefined && <p className="ta-hat">{view.hat ? `${view.hat} ${view.hat === 1 ? 'word' : 'words'} in the hat.` : 'The hat is empty.'} Write one for {wearer} to draw: it is on your phone now.</p>}
+    {view.nudge && <p className="ta-nudge">Glasses still off? Anybody can skip this drawing from their phone.</p>}</div>;
   else if (view.phase === 'ready') card = <div className="ta-card" key={`r${view.turn}`}><p className="kp-eyebrow">{order}</p>
     {view.lesson ? <><h1>{wearer} is learning the pen</h1><ol className="ta-lesson">{LESSON_STEPS.map((text, n) => <li key={text} data-state={n < (view.step ?? 0) ? 'done' : n === (view.step ?? 0) ? 'now' : 'next'}>{text}</li>)}</ol><p>Look down to find the palette near your waist.</p></> : <><h1>{wearer} is choosing a card…</h1><p>Drag the sketch on your phone to see it from the side.</p></>}
-    {twist && <p className="ta-twist"><b>Twist: {twist[0]}</b>{twist[1]}</p>}
-    {view.nudge && <p className="ta-nudge">Taking a while? Anybody can pass the glasses on from their phone.</p>}</div>;
+    {twist && <p className="ta-twist"><b>Twist: {twist[0]}</b>{twist[1]}</p>}</div>;
   else if (view.phase === 'paused') card = <div className="ta-card ta-card-small"><h1>Paused</h1><p>Waiting for the glasses. Keep guessing.</p></div>;
-  const wrong = view.wrong ?? [], next = view.next === undefined ? '' : nameOf(view, view.next);
+  const wrong = view.wrong ?? [];
   return <div className="ta-hud" data-phase={view.phase} data-turn={view.turn} data-ink={view.ink.length}>
     <div className="ta-top">
       {view.phase === 'recap' ? <div className="ta-reveal" key={view.turn}><p className="kp-eyebrow">It was</p><Mask mask={view.mask} flip/>
@@ -83,8 +84,8 @@ export function TvHud({ view, nowMs }: { view: PublicView; nowMs: number }) {
     <Scores view={view}/>
     {drawing && <ul className="ta-feed" aria-label="Guesses" aria-live="off">{view.feed.slice(-3).map(item => <li key={item.n} data-kind={item.kind}><b>{nameOf(view, item.by)}</b>{item.kind === 'wrong' ? <span>{item.text}?</span> : item.kind === 'close' ? <span>is close!</span> : <span>got it!</span>}</li>)}</ul>}
     {view.phase === 'recap' && <div className="ta-after">
-      {!!wrong.length && <><p className="kp-eyebrow">Tap the funniest on your phone</p><ul>{[...wrong].sort((a, b) => b.laughs - a.laughs || a.n - b.n).slice(0, 3).map(item => <li key={item.n} data-liked={item.laughs > 0}><span>“{item.text}”</span><b>{nameOf(view, item.by)}</b>{item.laughs > 0 && <em>ha ×{item.laughs}</em>}</li>)}</ul></>}
-      {next && !solo && <p className="ta-next">Next in the glasses: <b>{next}</b></p>}</div>}
+      {!!wrong.length && <><p className="kp-eyebrow">Vote on your phone · {voteSeconds(view, nowMs)}s</p><ul>{[...wrong].sort((a, b) => b.laughs - a.laughs || a.n - b.n).slice(0, 3).map(item => <li key={item.n} data-liked={item.laughs > 0}><span>“{item.text}”</span><b>{nameOf(view, item.by)}</b>{item.laughs > 0 && <em>ha ×{item.laughs}</em>}</li>)}</ul></>}
+      <p className="ta-next">{view.index + 1 < view.turns ? <>{wearer} draws again: <b>drawing {view.index + 2} of {view.turns}</b></> : 'That was the last drawing'}</p></div>}
     {view.lastCall && view.phase === 'live' && <p className="ta-lastcall">Last call!</p>}
     {card}
   </div>;

@@ -3,13 +3,12 @@
  * chefs, the shape of a turn (lesson, warm-up, frenzy with volleys, shifts at the counter, the kitchen's gadget, the big one),
  * scores, the tuning table and the turn director's events. Pure state plus functions; `server.ts` adapts it to GameRules.
  */
-import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
 import type { Outcome, RoundContext } from '../../../party-contract/src/index';
-import { PoseHistory, XR_TURN_DEFAULTS, computerPlayers, createXrTurns, finishXrTurn, forward, restartXrTurns, rotate, skipXrTurn, splitXrSeats, startXrTurn, stepXrTurns, unpackPose, xrNextWearer, xrRemainingMs, xrTurnOrder, xrWearer, type Quat, type Vec3, type XrPose, type XrTurnConfig, type XrTurnPhase, type XrTurns } from '../../../party-xr/src/index';
+import { PoseHistory, XR_TURN_DEFAULTS, computerPlayers, createXrTurns, finishXrTurn, forward, restartXrTurns, rotate, roundXrSeats, skipXrTurn, stepXrTurns, unpackPose, xrRemainingMs, xrWearer, xrWearerOrder, type Quat, type Vec3, type XrPose, type XrTurnConfig, type XrTurnPhase, type XrTurns } from '../../../party-xr/src/index';
 import { botStep, botTaps, botVolley, newBot, type Bot } from './bot';
 import { HEAD_PAD, clearance, closestPass, goneBy, shotAt, shotEnds } from './flight';
 import { AMMO, ARENA, CAKE, CALIB, CREAMED, FLAG, GADGET, HOUSE, KINDS, KITCHENS, KITCHEN_IDS, LESSON_MAX_MS, LESSON_STEPS, LINE, MIN_THROWERS, NET, POINTS, SHIFT, SHOW, STARS, SWING_MS, TUNE_SPEC, VISOR, VOLLEY_MS, WEARER, aimOf, aimPoint, clampAim, fanOf, foodsOf, lineOf, packCards, place, placeAngles, planOf, reloadScale, shiftStep, shiftsOf, showMs, snapTune, standings, tuned, turnMsOf, type Action, type Base, type Clip, type Gadget, type Input, type Kind, type KitchenId, type Person, type PhoneInput, type Reach, type Replay, type Result, type Settings, type Shot, type Show, type Stage, type Tally, type Tune, type Verdict, type View } from './model';
-import { CLIP, awardsOf, bestClips, cutClip, houseCredit, median, newStat, newTape, tapePose, type Stat, type Tape } from './show.server';
+import { CLIP, awardsOf, bestClips, cutClip, median, newStat, newTape, tapePose, type Stat, type Tape } from './show.server';
 import { coverage, drip, dripRate, packBlobs, splat, wipe, type Blob } from './visor';
 
 type Side = 'left' | 'right';
@@ -38,11 +37,11 @@ export type State = {
   headset: string; roster: Person[]; people: number; connected: Set<string>;
   turns: XrTurns; config: XrTurnConfig; phase: XrTurnPhase;
   rev: number; throwers: number[]; wearer: number;
-  /** When this turn's wearer was named. */
+  /** When this turn began to wait for the wearer to start it. */
   namedAt: number;
-  /** Everybody, in wearing order: an evening takes as many from the front as the settings allow, then the queue moves round. */
-  rotation: XrRotation; turnNo: number; kitchen: KitchenId;
-  gentle: boolean; gentleBy: Set<number>; taught: Set<number>; wore: Set<number>; tune: Tune;
+  turnNo: number; kitchen: KitchenId;
+  /** This turn is gentle; the wearer chose gentle turns; the wearer has had the lesson, or said they know how. */
+  gentle: boolean; ownGentle: boolean; taught: boolean; tune: Tune;
   packed: number[] | null; lastInput: Input | null; presence: { worn: boolean; selects: number } | null; busy: boolean;
   /** A second of stamped poses: flights are judged against where the head was, not where it was last heard. */
   history: PoseHistory;
@@ -74,46 +73,36 @@ export type State = {
   /** The turn's best moment, and its best that is not the big one (the show wants both): each is cut from the tape once the moment has played out. */
   best: Moment1 | null; side: Moment1 | null;
   tape: Tape; clips: (Clip & { rate: number })[]; show: Show | null;
-  /** Each turn's wearer score, and the mean of the people who threw in it: what the house credit is worked out from. */
-  pots: number[]; shares: number[];
 };
 const emptyTally = (): Tally => ({ taken: 0, shaves: 0, backs: 0, creamed: 0, cake: 0 }), never = (): Record<Side, number> => ({ left: -1e9, right: -1e9 });
-/** How long the room waits for a named wearer before anyone may skip them. */
-export const SKIP_AFTER_MS = 12000;
+/** How long the glasses must be off a head, before a turn starts, for a phone to be able to skip it. Never while they are on. */
+export const SKIP_AFTER_MS = 60000;
+const skipAt = (state: Pick<State, 'turns' | 'namedAt'>) => Math.max(state.namedAt, state.turns.phaseAt) + SKIP_AFTER_MS;
 export const random = (state: { random: number }) => { state.random = (Math.imul(state.random, 1664525) + 1013904223) >>> 0; return state.random / 4294967296; };
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const round3 = (v: Vec3) => v.map(n => Math.round(n * 1000) / 1000) as Vec3;
 const newChef = (bot: Bot | null): Chef => ({ readyAt: 0, tray: [], deck: [], n: 0, m: 0, w: 0, s: 0, o: 0, aim: null, windAt: 0, fire: null, creamedAt: 0, wiped: false, refusal: 0, pumps: 0, credit: 0, soak: 0, bot, hosed: false, stars: 0, cards: [], stat: newStat() });
-const rotations = createXrRotationStore();
-function evening({ rotation, connected, settings }: Pick<State, 'rotation' | 'connected' | 'settings'>) {
-  const available = rotation.order.filter(id => connected.has(id));
-  return (available.length ? available : rotation.order).slice(0, settings.wearers || rotation.order.length);
-}
 
 export function createState(ctx: RoundContext, settings: Settings): State {
-  // The contract test creates rounds with no lobby choices: then the first seat stands for the glasses.
-  const split = splitXrSeats(ctx.players), headset = split.headset ?? ctx.players[0], people = ctx.players.filter(player => player.id !== headset.id);
-  const seated: Person[] = (people.length ? people : [headset]).map(({ id, name, color }) => ({ id, name, color }));
-  // Each turn one person wears, so the most chefs any turn has is everyone else.
-  const bots = settings.bots === 'auto' ? computerPlayers(Math.max(0, MIN_THROWERS - Math.max(0, people.length - 1))) : [];
-  const roster: Person[] = [...seated, ...bots.map(({ id, name, color }) => ({ id, name, color, bot: true as const }))];
-  const rotation = rotations.start(ctx, xrTurnOrder(seated.map(person => person.id), ctx.seed)), connected = new Set(ctx.players.map(player => player.id));
+  // Whoever joined as the glasses wears them every turn and comes first. Everyone on a phone is a chef, and computer chefs make up the number.
+  const { headset, people } = roundXrSeats(ctx.players), bots = settings.bots === 'auto' ? computerPlayers(Math.max(0, MIN_THROWERS - people.length)) : [];
+  const roster: Person[] = [...[headset, ...people].map(({ id, name, color }) => ({ id, name, color })), ...bots.map(({ id, name, color }) => ({ id, name, color, bot: true as const }))];
   const state: State = {
-    settings, random: ctx.seed >>> 0 || 1, now: ctx.nowMs, headset: headset.id, roster, people: seated.length, connected,
-    turns: createXrTurns(evening({ rotation, connected, settings }), ctx.nowMs), phase: 'handoff',
+    settings, random: ctx.seed >>> 0 || 1, now: ctx.nowMs, headset: headset.id, roster, people: people.length + 1, connected: new Set(ctx.players.map(player => player.id)),
+    turns: createXrTurns(xrWearerOrder(headset.id, settings.turns), ctx.nowMs), phase: 'handoff',
     // The turn ends itself when the big one has landed; the director's own clock is only the backstop, and leaves room for a lesson.
-    config: { ...XR_TURN_DEFAULTS, turnMs: turnMsOf(settings) + LESSON_MAX_MS + 1500, recapMs: 12000, finaleMs: SHOW.scoresMs, readyMs: seated.length > 1 ? XR_TURN_DEFAULTS.readyMs : 0, graceMs: 1500, abandonMs: 90000 },
-    rev: 0, throwers: [], wearer: -1, namedAt: ctx.nowMs, rotation, turnNo: 0, kitchen: 'bakery', gentle: false, gentleBy: new Set(), taught: new Set(), wore: new Set(), tune: tuned(settings.tune),
+    config: { ...XR_TURN_DEFAULTS, turnMs: turnMsOf(settings) + LESSON_MAX_MS + 1500, recapMs: 12000, finaleMs: SHOW.scoresMs, readyMs: people.length ? XR_TURN_DEFAULTS.readyMs : 0, graceMs: 1500, abandonMs: 90000 },
+    rev: 0, throwers: roster.map((_, index) => index).slice(1), wearer: 0, namedAt: ctx.nowMs, turnNo: 0, kitchen: 'bakery', gentle: false, ownGentle: false, taught: false, tune: tuned(settings.tune),
     packed: null, lastInput: null, presence: null, busy: false, history: new PoseHistory(NET.historyMs, NET.trustMs), seen: {}, handsSeen: false, flights: [], nextId: 1, results: [],
-    th: roster.map((person, index) => newChef(person.bot ? newBot(index - seated.length) : null)), line: [], next: [], shift: 0, shiftTimes: [], shiftAt: 0, rota: 0, pass: [],
+    th: roster.map((person, index) => newChef(person.bot ? newBot(index - people.length - 1) : null)), line: [], next: [], shift: 0, shiftTimes: [], shiftAt: 0, rota: 0, pass: [],
     scores: roster.map(() => 0), turnScores: roster.map(() => 0), tally: emptyTally(), stage: 'warm', stand: 1.6, liveAt: 0, lessonMs: 0, lesson: null, calib: null, cream: [], marks: [], clean: 0, fire: null, palms: {},
     volleys: [], volleyAt: 0, gadgetDue: false, gadget: null, spray: -1, cake: { charge: 0, tiers: 1, id: 0, finishAt: 0 }, thrust: never(), punch: never(), swatAt: never(), stuck: never(), cakeSelects: null, best: null, side: null,
-    tape: newTape(), clips: [], show: null, pots: [], shares: [],
+    tape: newTape(), clips: [], show: null,
   };
   seatTurn(state); return state;
 }
 const present = (state: Pick<State, 'roster' | 'connected'>, index: number) => !!state.roster[index].bot || state.connected.has(state.roster[index].id);
-/** The next shift starts at a room seat. Its position in the shorter list changes when the glasses move. */
+/** The next shift starts at a room seat. Its position in the shorter list changes when a phone leaves. */
 export function counterPlan(pool: number[], shift: number, resumeAt: number) {
   const start = Math.max(0, pool.findIndex(index => index >= resumeAt)), step = shiftStep(pool.length);
   const seats = lineOf(pool.length, shift, start).map(position => pool[position]);
@@ -129,15 +118,12 @@ function lineFor(state: State, shift: number): number[] {
   if (!shift || wanted.length !== state.line.length) return wanted;
   const fresh = wanted.filter(index => !state.line.includes(index)); return state.line.map(index => wanted.includes(index) ? index : fresh.shift()!);
 }
-/** Work out who stands where for the current turn, and wipe the slate. */
+/** Wipe the slate for the wearer's next turn or, after their last, for the show. */
 function seatTurn(state: State) {
-  const wearerId = xrWearer(state.turns); state.wearer = wearerId ? state.roster.findIndex(person => person.id === wearerId) : -1;
-  if (wearerId) offerXrTurn(state.rotation, wearerId);
-  // Everyone but the wearer throws. Alone, the glasses' seat is the player and never a chef, not even in the finale.
-  state.throwers = state.roster.map((_, index) => index).filter(index => index !== state.wearer && state.roster[index].id !== state.headset);
+  state.wearer = xrWearer(state.turns) ? 0 : -1;
   // A tour moves on a kitchen every turn, and carries on where it was after "Same again".
   if (state.wearer >= 0) state.kitchen = state.settings.kitchen === 'tour' ? KITCHEN_IDS[state.turnNo++ % KITCHEN_IDS.length] : state.settings.kitchen;
-  state.gentle = state.settings.gentle || state.gentleBy.has(state.wearer);
+  state.gentle = state.settings.gentle || state.ownGentle;
   for (const [index, chef] of state.th.entries()) state.th[index] = { ...newChef(chef.bot && newBot(index - state.people)), n: chef.n, m: chef.m, w: chef.w, s: chef.s, o: chef.o, stars: chef.stars, stat: chef.stat };
   Object.assign(state, { turnScores: state.roster.map(() => 0), tally: emptyTally(), flights: [], results: [], stage: 'warm', lessonMs: 0, lesson: null, calib: null, cream: [], marks: [], clean: 0, fire: null, palms: {}, seen: {}, handsSeen: false, volleys: [], volleyAt: 0, gadgetDue: false, gadget: null, spray: -1, cake: { charge: 0, tiers: 1, id: 0, finishAt: 0 }, thrust: never(), punch: never(), swatAt: never(), stuck: never(), cakeSelects: null, best: null, side: null, tape: newTape(), next: [], shift: 0, shiftTimes: [], shiftAt: 0, pass: [], namedAt: state.now });
   state.line = lineFor(state, 0); state.rev++;
@@ -169,7 +155,7 @@ function beginLive(state: State, now: number) {
   for (const flight of state.flights.slice()) conclude(state, flight, 'void', now);
   const eye = wearerNow(state)?.eye[1], { frenzy, volleys, clean } = plan(state);
   state.stand = Math.round(clamp(eye ?? 1.6, state.gentle ? ARENA.sitMin : ARENA.standMin, ARENA.standMax) * 100) / 100; state.liveAt = now; state.calib = null; state.results = [];
-  state.gadgetDue = true; state.wore.add(state.wearer);
+  state.gadgetDue = true;
   // Spotless to begin with: every splat taken costs one of these.
   state.clean = clean; award(state, state.wearer, clean);
   // More chefs than places: the counter is worked in shifts, changed between volleys and never during one.
@@ -183,7 +169,7 @@ function beginLive(state: State, now: number) {
     }
     return at;
   });
-  const lesson = state.settings.lesson && !state.taught.has(state.wearer);
+  const lesson = state.settings.lesson && !state.taught;
   state.stage = lesson ? 'lesson' : 'warm'; state.lesson = lesson ? { step: 0, passed: 0, tries: 0, at: now + 900, since: now, id: 0 } : null; state.lessonMs = 0;
   // A breath before the first throw, staggered so a room of phones does not fire as one.
   for (const index of state.throwers) { Object.assign(state.th[index], { readyAt: now + 1200 + random(state) * 800, tray: [], deck: [] }); dealCards(state, index); }
@@ -353,7 +339,7 @@ const airborne = (state: State) => state.flights.filter(flight => flight.by >= 0
 /** A chef asks to throw. Returns the reason it is refused, or null: the throw then leaves the hand after the swing. */
 export function request(state: State, by: number, u: number, v: number, now: number): string | null {
   if (state.turns.phase !== 'live') return state.turns.phase === 'paused' ? 'Paused: the glasses dropped out.' : 'Wait for the turn to start.';
-  if (!state.throwers.includes(by)) return by === state.wearer ? 'You are wearing the glasses this turn.' : 'You are not throwing this turn.';
+  if (!state.throwers.includes(by)) return 'Only chefs throw.';
   if (!Number.isFinite(u) || !Number.isFinite(v)) return 'Bad aim.';
   if (state.stage === 'lesson') return 'They are learning the ropes. Hold fire.';
   if (state.stage !== 'warm' && state.stage !== 'frenzy') return 'The big one is coming. Tap to charge it!';
@@ -401,7 +387,7 @@ function ring(state: State, now: number) {
   award(state, state.wearer, POINTS.bell); note(state, { id: state.nextId++, kind: 'bell', by: WEARER, verdict: 'creamed', at: Math.round(now), p: [0, 0, -1], thrower: 0, wearer: POINTS.bell, on: -1 });
   moments(state, 50, { at: Math.round(now), id: 0, verdict: 'creamed', kind: 'bell', by: state.line[0] ?? -1 });
 }
-/** A first-time wearer learns by doing, off the clock: lean out of the way of a slow bun, wipe the cream off, swat one back, punch a small one away. */
+/** Before their first turn the wearer learns by doing, off the clock: lean out of the way of a slow bun, wipe the cream off, swat one back, punch a small one away. */
 /** Where the house lobs a practice pie from: over the hearth, and no more than a metre above the head it is for, so a seated or small wearer is not lobbed at from on high. */
 export const lobFrom = (head: Vec3): Vec3 => [ARENA.house[0], clamp(head[1] + .95, 1.9, ARENA.house[1]), ARENA.house[2]];
 function teach(state: State, now: number) {
@@ -411,7 +397,7 @@ function teach(state: State, now: number) {
     if (spent < LESSON_MAX_MS && now < lesson.at) return;
     // Class dismissed: the clock starts now.
     for (const flight of state.flights.slice()) conclude(state, flight, 'void', now);
-    state.lesson = null; state.taught.add(state.wearer); state.stage = 'warm'; state.cream = []; state.results = [];
+    state.lesson = null; state.taught = true; state.stage = 'warm'; state.cream = []; state.results = [];
     for (const index of state.throwers) state.th[index].readyAt = now + 1000 + random(state) * 800;
     return;
   }
@@ -487,7 +473,7 @@ function direct(state: State, now: number, dt: number) {
     note(state, { id: state.nextId++, kind: 'can', by: WEARER, verdict: 'creamed', at: Math.round(now), p: [0, 0, -1], thrower: 0, wearer: points, on: index }); moments(state, 45, { at: Math.round(now), id: 0, verdict: 'creamed', kind: 'can', by: index });
   }
   // Nobody stays creamed for ever: a computer chef wipes after a moment, and a person who never does is let back in.
-  for (const index of state.throwers) { const chef = state.th[index]; if (chef.creamedAt && state.stage !== 'over' && now - chef.creamedAt >= (chef.bot ? CREAMED.botMs : chef.wiped ? CREAMED.minMs : CREAMED.maxMs)) chef.creamedAt = 0; }
+  for (const index of state.throwers) { const chef = state.th[index]; if (chef.creamedAt && now - chef.creamedAt >= (chef.bot ? CREAMED.botMs : chef.wiped ? CREAMED.minMs : CREAMED.maxMs)) chef.creamedAt = 0; }
   // A chili nobody fanned out burns on: one more spotless point, and one for whoever threw it. Not when no hand has been seen all turn.
   if (state.fire && now >= state.fire.until) {
     const { by } = state.fire; state.fire = null;
@@ -525,7 +511,7 @@ function runBots(state: State, now: number) {
 /** One phone's held state: counters for throws, taps, wipes, swaps and orders, and the aim while a finger is down. */
 function phone(state: State, index: number, input: PhoneInput, now: number, dt: number) {
   const chef = state.th[index], live = state.turns.phase === 'live', throwing = live && (state.stage === 'warm' || state.stage === 'frenzy'), counter = state.line.includes(index);
-  // A fresh phone counts from zero. It can act before a neutral packet arrives, including after wearing the glasses.
+  // A fresh phone counts from zero. It can act before a neutral packet arrives.
   if (input.w !== chef.w) {
     const next = input.w === chef.w + 1; chef.w = input.w;
     // A fast rub finishes once. Remember it until the minimum time has elapsed.
@@ -556,8 +542,7 @@ function phone(state: State, index: number, input: PhoneInput, now: number, dt: 
 function endTurn(state: State) {
   if (state.wearer < 0) return;
   for (const moment of new Set([state.best, state.side])) if (moment) state.clips.push({ ...cut(state, moment), rate: moment.rate });
-  const people = state.throwers.filter(index => index < state.people), stat = state.th[state.wearer].stat;
-  state.pots.push(state.turnScores[state.wearer]); state.shares.push(people.reduce((sum, index) => sum + state.turnScores[index], 0) / Math.max(1, people.length));
+  const stat = state.th[state.wearer].stat;
   stat.taken.push(state.tally.taken); stat.backs += state.tally.backs;
   state.rota = counterPlan(staff(state), state.shift, state.rota).resumeAt;
 }
@@ -565,11 +550,9 @@ function cut(state: State, moment: Moment1) {
   const { rate: _rate, clip: _clip, ...replay } = moment;
   return moment.clip ??= cutClip(state.tape, replay, { turn: state.turns.turn, wearer: state.wearer, kitchen: state.kitchen, stand: state.stand, live: Math.round(state.liveAt), marks: [...state.marks], line: [...state.line] });
 }
-/** The evening is over: the best splats again, the awards, and the house evening things out between those who wore the glasses and those who never did. */
+/** The game is over: the best splats again, then the awards. */
 function curtain(state: State) {
-  const house = state.wore.size < state.people ? houseCredit(state.pots, state.shares) : 0;
-  for (let index = 0; index < state.people; index++) if (state.wore.has(index) ? house < 0 : house > 0) state.scores[index] += Math.abs(house);
-  state.show = { clips: bestClips(state.clips), awards: awardsOf(state.th.slice(0, state.people).map(chef => chef.stat)), house };
+  state.show = { clips: bestClips(state.clips), awards: awardsOf(state.th.slice(0, state.people).map(chef => chef.stat)) };
   state.config.finaleMs = showMs(state.show) + SHOW.scoresMs;
 }
 
@@ -599,7 +582,7 @@ export function tick(state: State, inputs: ReadonlyMap<string, Input>, now: numb
     state.turns.phaseAt = state.namedAt = now;
     if (presence && (state.busy || !state.calib?.doneAt)) state.turns.selects = presence.selects;
   }
-  for (const event of stepXrTurns(state.turns, now, presence, state.config, id => state.connected.has(id))) {
+  for (const event of stepXrTurns(state.turns, now, presence, state.config)) {
     if (event === 'start') beginLive(state, now);
     else if (event === 'pause' || event === 'timeout' || event === 'abandon') { for (const flight of state.flights.slice()) conclude(state, flight, 'void', Math.min(now, flight.ends)); state.volleyAt = 0; for (const chef of state.th) { Object.assign(chef, { aim: null, fire: null, windAt: 0 }); if (chef.bot) chef.bot.windUntil = 0; } }
     else if (event === 'resume') { for (const index of state.line) state.th[index].readyAt = Math.max(state.th[index].readyAt, now + 800); if (state.lesson) state.lesson.at = Math.max(state.lesson.at, now + 600); }
@@ -619,8 +602,8 @@ export function tick(state: State, inputs: ReadonlyMap<string, Input>, now: numb
 }
 export function act(state: State, playerId: string, action: Action, now: number) {
   state.now = now;
-  const index = state.roster.findIndex(person => person.id === playerId && !person.bot), wearing = playerId === state.headset || index >= 0 && index === state.wearer;
-  // Tuning is for whoever wears the glasses, at any moment of the evening.
+  const wearing = playerId === state.headset;
+  // Tuning is for whoever wears the glasses, at any moment of the game.
   if (action.type === 'tune') {
     if (!wearing) throw new Error('Tuning is for whoever wears the glasses.');
     if (action.key === 'reset') state.tune = tuned(state.settings.tune); else state.tune[action.key] = snapTune(action.key, action.value);
@@ -628,39 +611,35 @@ export function act(state: State, playerId: string, action: Action, now: number)
   }
   if (action.turn !== state.turns.turn) throw new Error('That turn is over.');
   if (action.type === 'gentle' || action.type === 'taught' || action.type === 'calibrate') {
-    if (!wearing) throw new Error('That is for whoever wears the glasses this turn.');
+    if (!wearing) throw new Error('That is for whoever wears the glasses.');
     if (state.turns.phase !== 'handoff' && state.turns.phase !== 'ready') throw new Error('The turn has already started.');
     if (action.type === 'gentle' && state.settings.gentle) throw new Error('Gentle turns are on for everyone.');
     if (action.type === 'calibrate') {
       if (state.turns.phase !== 'ready') throw new Error('Put the glasses on first.');
       for (const flight of state.flights.slice()) conclude(state, flight, 'void', now);
       state.calib = state.calib && !state.calib.doneAt ? null : { got: [], lobs: 0, at: now + 900, id: 0, peak: 0, speed: 0, doneAt: 0 };
-    } else { const who = action.type === 'gentle' ? state.gentleBy : state.taught; if (!who.delete(state.wearer)) who.add(state.wearer); state.gentle = state.settings.gentle || state.gentleBy.has(state.wearer); }
+    } else { if (action.type === 'gentle') state.ownGentle = !state.ownGentle; else state.taught = !state.taught; state.gentle = state.settings.gentle || state.ownGentle; }
     state.rev++; return;
   }
-  if (action.type === 'start') {
-    // The wearer's own phone can start the turn if a pinch is not being recognised.
-    if (!wearing) throw new Error('Only the person wearing the glasses starts the turn.');
-    if (!startXrTurn(state.turns, now, state.config)) throw new Error(state.turns.phase === 'handoff' ? 'Put the glasses on first.' : 'The turn has already started.');
-    beginLive(state, now); return;
-  }
   if (action.type === 'skip') {
-    // The person named can pass; anyone can move things on once the room has waited a while for them.
-    if (index !== state.wearer && now - state.namedAt < SKIP_AFTER_MS) throw new Error('Give them a moment to put the glasses on.');
-    if (state.people < 2 || !skipXrTurn(state.turns, now, id => state.connected.has(id))) throw new Error('This turn cannot be skipped now.');
+    // Glasses left off a head must not hold the room: after a minute a phone moves on to the wearer's next turn or to the scores. Nobody else gets the glasses, and nobody skips a wearer who has them on.
+    if (state.turns.phase !== 'handoff') throw new Error('This turn cannot be skipped now.');
+    if (now < skipAt(state)) throw new Error('Give them a moment to put the glasses on.');
+    skipXrTurn(state.turns, now);
     seatTurn(state); return;
   }
   if (state.turns.phase !== 'finale') throw new Error('Wait for the final scores.');
-  restartXrTurns(state.turns, evening(state), now);
+  // Same again: the same wearer, from nothing.
+  restartXrTurns(state.turns, xrWearerOrder(state.headset, state.settings.turns), now);
   for (const chef of state.th) { chef.stat = newStat(); chef.stars = 0; }
-  Object.assign(state, { scores: state.roster.map(() => 0), clips: [], show: null, pots: [], shares: [], wore: new Set() }); state.config.finaleMs = SHOW.scoresMs; random(state); seatTurn(state);
+  Object.assign(state, { scores: state.roster.map(() => 0), clips: [], show: null }); state.config.finaleMs = SHOW.scoresMs; random(state); seatTurn(state);
 }
 
 export function view(state: State, now: number): View {
-  const order = state.turns.order.map(id => state.roster.findIndex(person => person.id === id)), { frenzy, charge } = plan(state), at = played(state, now), phase = state.turns.phase, live = phase === 'live' || phase === 'paused', counter = new Set(state.line);
+  const { frenzy, charge } = plan(state), at = played(state, now), phase = state.turns.phase, live = phase === 'live' || phase === 'paused', counter = new Set(state.line);
   const base: Base = {
-    roster: state.roster.map(person => ({ ...person })), throwers: [...state.throwers], line: [...state.line], next: [...state.next], wearer: state.wearer, order,
-    length: state.settings.length, rule: state.settings.rule, kitchen: state.kitchen, music: state.settings.music, gentle: state.gentle, ...(state.settings.gentle && { gentleForAll: true }), teach: state.settings.lesson && state.wearer >= 0 && !state.taught.has(state.wearer), headset: state.headset, tune: { ...state.tune },
+    roster: state.roster.map(person => ({ ...person })), throwers: [...state.throwers], line: [...state.line], next: [...state.next], wearer: state.wearer, turnOf: [Math.min(state.turns.index + 1, state.turns.order.length), state.turns.order.length],
+    length: state.settings.length, rule: state.settings.rule, kitchen: state.kitchen, music: state.settings.music, gentle: state.gentle, ...(state.settings.gentle && { gentleForAll: true }), teach: state.settings.lesson && state.wearer >= 0 && !state.taught, headset: state.headset, tune: { ...state.tune },
     clip: phase === 'recap' ? state.best?.clip ?? null : null, show: phase === 'finale' || phase === 'done' ? state.show : null,
   };
   // Where somebody's order has got to: on the pass, on a chef's tray, or in the air.
@@ -670,7 +649,6 @@ export function view(state: State, now: number): View {
     const flying = state.flights.find(flight => flight.o === index); return flying ? [KINDS.indexOf(flying.kind) + 1, -2] : [0, -1];
   };
   const air = airborne(state);
-  const next = phase === 'recap' ? xrNextWearer(state.turns, id => state.connected.has(id)) : null;
   const flags = (chef: Chef) => {
     const [item, next] = chef.tray;
     const swap = item && next && (item.kind !== next.kind || item.g !== next.g || item.o !== next.o);
@@ -695,11 +673,10 @@ export function view(state: State, now: number): View {
     lesson: lesson && [lesson.step, lesson.passed, lesson.tries], calib: calib && [calib.got.length, CALIB.want, calib.speed],
     scores: [...state.scores], turnScores: [...state.turnScores], tally: { ...state.tally },
     ...(phase === 'ready' && state.config.readyMs > 0 && !state.calib && !state.busy && state.presence?.worn && { autoStartAt: Math.round(state.turns.phaseAt + state.config.readyMs) }),
-    ...(next && { nextWearer: state.roster.findIndex(person => person.id === next) }),
-    skipAt: state.people > 1 && (phase === 'handoff' || phase === 'ready') ? Math.round(state.namedAt + SKIP_AFTER_MS) : 0,
+    skipAt: state.people > 1 && phase === 'handoff' ? Math.round(skipAt(state)) : 0,
   };
 }
-/** People only: the glasses are a device and computer chefs never win. */
+/** The wearer and the people on phones: computer chefs never win. */
 export function outcome(state: State): Outcome {
   const rows = standings(state.roster, state.scores).map(({ person, score, rank }) => ({ playerId: person.id, score, rank }));
   return { complete: state.turns.phase === 'done', winners: rows.filter(row => row.rank === 1).map(row => row.playerId), rows };

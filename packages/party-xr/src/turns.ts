@@ -1,8 +1,8 @@
 /**
- * Turn director for a whole evening inside one platform round. One person at a time wears the glasses: the director
- * names them, waits until the device is really on a head, lets them start with a select, runs the clock, pauses it when
- * the headset drops, shows a recap, and moves to the next person until a finale. Pure state plus a step function, so a
- * game keeps it inside its state and tests drive it with a fake clock. The game owns everything else about a turn.
+ * Turn director for a whole game inside one platform round. One player wears the glasses throughout: whoever joined as
+ * the glasses. Each turn the director waits until the device is really on a head, lets them start with a select, runs
+ * the clock, pauses it when the headset drops, shows a recap, and moves to their next turn until a finale. Pure state plus
+ * a step function, so a game keeps it inside its state and tests drive it with a fake clock. The game owns everything else.
  */
 export type XrTurnPhase = 'handoff' | 'ready' | 'live' | 'paused' | 'recap' | 'finale' | 'done';
 export type XrTurnConfig = {
@@ -23,7 +23,7 @@ export type XrTurnConfig = {
 };
 export const XR_TURN_DEFAULTS: XrTurnConfig = { turnMs: 150000, recapMs: 9000, finaleMs: 25000, readyMs: 30000, settleMs: 800, graceMs: 2000, abandonMs: 120000 };
 export type XrTurns = {
-  /** Who wears the glasses, in order. Person ids; a solo game lists the headset seat itself. */
+  /** Who wears the glasses each turn: the headset seat's id, once per turn (`xrWearerOrder`). */
   order: string[];
   index: number;
   /** Game-owned turn id carried by every action, unique within the round even after a rematch. */
@@ -43,7 +43,12 @@ export type XrTurnEvent = 'ready' | 'start' | 'pause' | 'resume' | 'timeout' | '
 /** What the director needs from the headset each tick: `null` while its seat is disconnected or silent. */
 export type XrPresence = { worn: boolean; selects: number } | null;
 
-/** Wearing order: a seeded shuffle of the people, repeated `laps` times. An empty room (solo) passes the headset seat's id. */
+/**
+ * Wearing order. The glasses belong to one player for a whole game: the seat that joined as the glasses wears them every
+ * turn, and nobody on a phone is ever offered them. People decide who that is before they start the game.
+ */
+export const xrWearerOrder = (headsetId: string, turns = 1): string[] => Array.from({ length: Math.max(1, Math.floor(turns)) }, () => headsetId);
+/** A seeded shuffle of ids, repeated `laps` times: for dealing phone-side parts, never for the glasses. */
 export function xrTurnOrder(people: readonly string[], seed: number, laps = 1): string[] {
   const order = [...people]; let state = seed >>> 0 || 1;
   const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
@@ -65,38 +70,28 @@ export function finishXrTurn(turns: XrTurns, nowMs: number) {
   if (turns.phase !== 'live' && turns.phase !== 'paused') return false;
   turns.remainingMs = xrRemainingMs(turns, nowMs, XR_TURN_DEFAULTS); enter(turns, 'recap', nowMs); return true;
 }
-/** Start a `ready` turn without the wearer's select: the wearer's own phone can do it if a pinch is not being recognised. */
+/** Start a `ready` turn without the wearer's select: wire it to an action only the glasses seat may send, in case a pinch is not being recognised. */
 export function startXrTurn(turns: XrTurns, nowMs: number, config: XrTurnConfig = XR_TURN_DEFAULTS) {
   if (turns.phase !== 'ready') return false;
   enter(turns, 'live', nowMs); turns.endsAt = nowMs + config.turnMs; return true;
 }
-/** Skip missing phones when another wearer is waiting. Otherwise give the next phone time to rejoin. */
-function nextIndex(turns: XrTurns, present: (id: string) => boolean) {
-  for (let i = turns.index + 1; i < turns.order.length; i++) if (present(turns.order[i])) return i;
-  return turns.index + 1;
-}
-/** Announce the same next wearer the director will choose if nobody joins or leaves before the handoff. */
-export function xrNextWearer(turns: XrTurns, present: (id: string) => boolean = () => true): string | null {
-  return turns.phase === 'finale' || turns.phase === 'done' ? null : turns.order[nextIndex(turns, present)] ?? null;
-}
 /**
- * Somebody does not want the glasses: move on from `handoff` or `ready` to the next person with no recap. Returns `'next'`,
- * or `'finale'` when they were the last, or null outside those phases. Handle the result as you handle the step's events.
+ * The glasses have been left off: drop the turn that is waiting in `handoff` or `ready`, with no recap, and move on to the
+ * wearer's next one. Returns `'next'`, or `'finale'` when it was the last, or null outside those phases. Handle the result
+ * as you handle the step's events. Never offer this while the glasses are on a head, and it never hands them to anybody.
  */
-export function skipXrTurn(turns: XrTurns, nowMs: number, present: (id: string) => boolean = () => true): 'next' | 'finale' | null {
+export function skipXrTurn(turns: XrTurns, nowMs: number): 'next' | 'finale' | null {
   if (turns.phase !== 'handoff' && turns.phase !== 'ready') return null;
-  turns.index = nextIndex(turns, present);
-  if (turns.index >= turns.order.length) { enter(turns, 'finale', nowMs); return 'finale'; }
+  if (++turns.index >= turns.order.length) { enter(turns, 'finale', nowMs); return 'finale'; }
   turns.turn++; enter(turns, 'handoff', nowMs); return 'next';
 }
-/** Start another evening inside the same round, so the wearer never leaves XR. Turn ids keep counting up. */
+/** Play again inside the same round with the same wearer, so they never leave XR. Turn ids keep counting up. */
 export function restartXrTurns(turns: XrTurns, order: readonly string[], nowMs: number) { Object.assign(turns, createXrTurns(order, nowMs, turns.turn + 1)); }
 /**
  * Advance the director. Call once per `rules.tick` with the headset's presence. Returns what happened, in order; the game
  * reacts (build the next level on `next`, start its own clocks on `start`, complete its outcome on `done`).
- * `present` lets the director skip people whose phones are gone when it picks the next wearer.
  */
-export function stepXrTurns(turns: XrTurns, nowMs: number, headset: XrPresence, config: XrTurnConfig = XR_TURN_DEFAULTS, present: (id: string) => boolean = () => true): XrTurnEvent[] {
+export function stepXrTurns(turns: XrTurns, nowMs: number, headset: XrPresence, config: XrTurnConfig = XR_TURN_DEFAULTS): XrTurnEvent[] {
   const events: XrTurnEvent[] = [], worn = !!headset?.worn;
   const held = (since: 'wornSince' | 'lostSince', active: boolean, ms: number) => { if (!active) { turns[since] = null; return false; } turns[since] ??= nowMs; return nowMs - turns[since]! >= ms; };
   switch (turns.phase) {
@@ -118,8 +113,7 @@ export function stepXrTurns(turns: XrTurns, nowMs: number, headset: XrPresence, 
       break;
     case 'recap':
       if (nowMs - turns.phaseAt < config.recapMs) break;
-      turns.index = nextIndex(turns, present);
-      if (turns.index >= turns.order.length) { enter(turns, 'finale', nowMs); events.push('finale'); }
+      if (++turns.index >= turns.order.length) { enter(turns, 'finale', nowMs); events.push('finale'); }
       else { turns.turn++; enter(turns, 'handoff', nowMs); events.push('next'); }
       break;
     case 'finale':

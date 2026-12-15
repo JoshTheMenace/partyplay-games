@@ -35,7 +35,7 @@ const log = (...parts) => console.log(new Date().toISOString().slice(11, 19), ..
 
 /**
  * Open a room and freeze it at "everyone is ready" in the lobby.
- *   people   names of the people on phones, in joining order (the first wears the glasses first)
+ *   people   names of the people on phones, in joining order; the first is in the room and Ready before the glasses join
  *   film     a directory to film into, or null to only play; `shown` names the two phones that get a pane
  *   lobby    async (ctx) => {} run in real time before the freeze, to change settings through the real UI
  */
@@ -64,8 +64,9 @@ export async function openStage({ build = 'wall-gremlins', port, people = ['Sam'
   const close = async () => { await browser.close().catch(() => {}); await app.close().catch(() => {}); if (!film) rmSync(work, { recursive: true, force: true }); };
   try {
     const code = await hostGame(tv, base, 'wall-gremlins'); log('room', code);
-    await joinSeat(headset, base, code, 'Glasses'); for (const phone of phones) await joinSeat(phone.page, base, code, phone.name);
-    await claimHeadset(headset, { standIn: true }); for (const phone of phones) await readyPhone(phone.page);
+    // A phone first, then the glasses: who joined first must never decide who wears them.
+    for (const phone of phones) await joinSeat(phone.page, base, code, phone.name); if (phones[0]) await readyPhone(phones[0].page);
+    await joinSeat(headset, base, code, 'Glasses'); await claimHeadset(headset, { standIn: true }); for (const phone of phones.slice(1)) await readyPhone(phone.page);
     await tv.getByText('Everyone is ready').waitFor();
     const ctx = { tv, headset, phones, code, base, fps, click, sleep, readyPhone, named };
     if (lobby) { await lobby(ctx); await tv.getByText('Everyone is ready').waitFor(); }

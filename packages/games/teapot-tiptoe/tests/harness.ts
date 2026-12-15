@@ -22,11 +22,11 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
     view: (): View => rules.publicView(state, { nowMs: now, phase: 'playing' }),
     /** A phone keeps the props it was last sent: they come about once a second. */
     own: (id: string): Own | null => { const own = rules.playerView(state, id, { nowMs: now, phase: 'playing' }); if (own?.props) kept.set(id, own.props); return own && { ...own, props: kept.get(id) ?? [] }; },
-    /** Put the head somewhere in the house's frame and point it at a spot. `null` takes the glasses off (the seat releases its input). */
-    look(head: Vec3 | null, at: Vec3 = [0, 0, 0], worn = true, scale = .45) {
+    /** Put the head somewhere in the house's frame and point it at a spot. `null` takes the glasses off (the seat releases its input). `on` with `worn` false: on a head, the house not yet put down. */
+    look(head: Vec3 | null, at: Vec3 = [0, 0, 0], worn = true, scale = .45, on = false) {
       const packed = head && packPose({ ...restPose(), worn, head: { p: head, q: lookAt(head, at) }, ray: { o: head, d: [0, 0, -1] } });
       // The wire carries whole millimetres: the eye the server sees is the rounded one.
-      eye = packed && worn ? unpackPose(packed).head : null; inputs.set(SPECS, packed ? rules.parseInput({ pose: packed, scale }) : rules.neutralInput());
+      eye = packed && worn ? unpackPose(packed).head : null; inputs.set(SPECS, packed ? rules.parseInput({ pose: packed, scale, on }) : rules.neutralInput());
     },
     stick(id: string, x: number, y: number) { inputs.set(id, rules.parseInput({ x, y })); },
     act(id: string, action: unknown) { rules.applyAction(state, id, rules.parseAction(action), now); },
@@ -41,8 +41,9 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
     /** Every screen's data is transportable, and the seeker's screens are never told where anything the head cannot see is: a mouse, a prop, a crumb or dust. A ghost is never sent at all, and with the lights out nothing beyond the torch is. */
     check() {
       const view = g.view(); assertSerializable(view); assertSerializable(rules.outcome(state));
-      for (const player of players) assertSerializable(g.own(player.id));
-      const wearer = view.wearer && g.own(view.wearer); if (wearer) assert.deepEqual(wearer, { role: 'seek', me: null, mice: [], props: [], crumbs: [] }, 'the wearer’s phone is a seeker’s screen');
+      // Whoever joined as the glasses is the giant until the final standings; nobody on a phone ever is, on any screen.
+      assert.equal(view.wearer, view.phase === 'finale' || view.phase === 'done' ? null : state.headset); assert.deepEqual(players.filter(player => player.id !== state.headset && view.tally[state.cast.findIndex(person => person.id === player.id) * 4 + 2] & 2), [], 'a phone is shown as the seeker');
+      for (const player of players) { const own = g.own(player.id); assertSerializable(own); assert.equal(own === null, player.id === state.headset, 'the glasses alone have no private view'); assert.notEqual(own?.role, 'seek', 'a phone was told it seeks'); }
       if (view.sub === 'over') return;
       if (view.sub !== 'hunt') return assert.deepEqual([view.props, view.mice, view.crumbs, view.dust], [[], [], [], []], 'nothing about the house before the hunt');
       assert.deepEqual(view.drill, [], 'the warm-up is over');

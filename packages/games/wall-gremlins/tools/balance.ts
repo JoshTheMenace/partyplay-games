@@ -31,7 +31,7 @@ const tally = (): Tally => ({ turns: 0, out: [], cogs: [], wearer: [], gremlin: 
 function play(people: number, skill: Skill, settings: Record<string, unknown>, turns: number, into: Tally) {
   const me = WEARERS[skill], players = [{ id: 'hs', name: 'Glasses', color: '#fff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: people }, (_, i) => ({ id: `p${i + 1}`, name: `P${i + 1}`, color: '#28c6e7' }))];
   while (into.turns < turns) {
-    const state: State = rules.create({ roomId: `balance-${random()}`, roundId: 'r', players, seed: Math.floor(random() * 2 ** 31), nowMs: 0 }, rules.validateSettings({ seconds: 150, wearers: 4, ...settings }));
+    const state: State = rules.create({ roomId: `balance-${random()}`, roundId: 'r', players, seed: Math.floor(random() * 2 ** 31), nowMs: 0 }, rules.validateSettings({ seconds: 150, turns: 3, ...settings }));
     // Only a first-timer gets the first-timer's allowance: everyone else has played a turn in this room before.
     if (skill !== 'first-timer') for (const player of players) { state.memory.seasoned.add(player.id); state.memory.taught.add(player.id); }
     let now = 0, seen = 0, moveAt = 0, kick = { at: -1e9, tip: 0, recoil: 0 }, look: { until: number; x: number; y: number; z: number } | null = null; const inputs = new Map<string, Held>(), thinkAt = new Map<string, number>();
@@ -100,7 +100,7 @@ const TURNS = Number(process.argv[2]) || 60, HEAD = `${''.padEnd(34)} out   medi
 console.log(`Wall Gremlins balance, ${TURNS} turns a row, 150-second turns (a first-timer's is 180, and their gremlins refill a quarter slower). "out" is the share of turns that end through the Great Door.\n`);
 for (const house of HOUSES) {
   console.log(`${house.name}\n${HEAD}`);
-  for (const people of [1, 2, 3, 4, 6, 8, 9, 20, 63]) { const t = tally(); play(people, 'regular', { house: house.id }, TURNS, t); console.log(row(`${people} ${people === 1 ? 'person ' : 'people'} (${people < 3 ? 2 : Math.min(8, people - 1)} gremlins${people > 9 ? ' in packs' : ''}), regular`, t)); for (const key of Object.keys(t.paid)) all.paid[key] = (all.paid[key] ?? 0) + t.paid[key]; for (const key of Object.keys(t.used)) all.used[key] = (all.used[key] ?? 0) + t.used[key]; all.turns += t.turns; }
+  for (const people of [1, 2, 3, 4, 6, 8, 9, 20, 63]) { const t = tally(); play(people, 'regular', { house: house.id }, TURNS, t); console.log(row(`${people} ${people === 1 ? 'person ' : 'people'} (${people < 2 ? 2 : Math.min(8, people)} gremlins${people > 8 ? ' in packs' : ''}), regular`, t)); for (const key of Object.keys(t.paid)) all.paid[key] = (all.paid[key] ?? 0) + t.paid[key]; for (const key of Object.keys(t.used)) all.used[key] = (all.used[key] ?? 0) + t.used[key]; all.turns += t.turns; }
   for (const skill of ['first-timer', 'sharp'] as const) { const t = tally(); play(5, skill, { house: house.id }, TURNS, t); console.log(row(`5 people, ${skill}`, t)); }
   const gentle = tally(); play(5, 'regular', { house: house.id, scares: false }, TURNS, gentle); console.log(row('5 people, regular, gentle rules', gentle)); console.log();
 }

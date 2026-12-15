@@ -6,15 +6,16 @@ History: the first version was a 7 × 7 grid maze (`demo-v1.mp4`); the owner's v
 
 ## The game in one paragraph
 
-One of you wears the glasses and is let into a crooked old house. Find three cogs to wake the Great Door, then get out through it before the clock runs down. Everyone else is a gremlin in the heating ducts. A gremlin's phone looks down into the room it is hiding above. From there it drags traps into the room, works the room's machine to change the way through the house, cuts the lights, bursts out of its vent, drives a clockwork bug at the wearer by thumb, or picks a cog out of their pocket. Every trick makes the gremlin lean out of its vent for a moment, and the wearer carries a boxing glove on a spring: spot a gremlin and it gets bonked, and that phone sees stars. The TV shows the wearer's view, the house with its lid off, and how hard the wearer flinched. Then the glasses pass on, and the next person gets a different house.
+One of you wears the glasses and is let into a crooked old house. Find three cogs to wake the Great Door, then get out through it before the clock runs down. Everyone else is a gremlin in the heating ducts. A gremlin's phone looks down into the room it is hiding above. From there it drags traps into the room, works the room's machine to change the way through the house, cuts the lights, bursts out of its vent, drives a clockwork bug at the wearer by thumb, or picks a cog out of their pocket. Every trick makes the gremlin lean out of its vent for a moment, and the wearer carries a boxing glove on a spring: spot a gremlin and it gets bonked, and that phone sees stars. The TV shows the wearer's view, the house with its lid off, and how hard the wearer flinched. The same player wears the glasses all game, and each turn is a different house.
 
 ## Seats and roster
 
+**One wearer (2026-12-14).** Whoever joins as the glasses is the player who wears them, for every turn of every game in the room. Nobody on a phone is ever offered the glasses, told they are next, or given a control that starts, skips or passes a turn of their own. Earlier versions passed the glasses round the phones; test records and films from before this date show that flow.
+
 | Seat | What it is | What it does |
 | --- | --- | --- |
-| The glasses | A device seat (lobby choice `{ xr: 'headset' }`), real or a stand-in. Never in the results. | Holds its pose as input; sends `hop`, `bonk`, and the buttons on its own cards. |
-| The wearer | The person whose turn it is: a phone seat. | Wears the glasses. Their phone rests, except **Start my turn**, **Gentle turn for me** and **Pass the glasses on**. |
-| Gremlins | Every other phone, plus two computer gremlins when fewer than two people are free. | `go` (run to a vent), `play` `wind` and `signal` from the phone, a held stick while their bug is out. |
+| The glasses (the wearer) | The seat with the lobby choice `{ xr: 'headset' }`, real or a stand-in. A player: a name and a colour, a score, a row in the standings and the results. | Holds its pose as input; sends `hop`, `bonk`, and the buttons on its own cards: the charms that start a turn, **Skip lesson**, **Gentle turn**, **Tune the glasses**, **Play again**. |
+| Gremlins | Every phone, every turn, plus computer gremlins to make two when fewer than two people are on phones. | `go` (run to a vent), `play` `wind` and `signal` from the phone, a held stick while their bug is out. |
 | The TV | The host display. | Mirror, cutaway, clock, scores, feed, the flinch moment, the recap. |
 
 **The roster is the platform's ceiling: 64 seats, the glasses and 63 phones.** The rules never needed a smaller number once two questions were answered.
@@ -23,7 +24,7 @@ One of you wears the glasses and is let into a crooked old house. Find three cog
 
 *Is the wearer buried?* No more than with eight phones. The room's total energy is the same from two gremlins to eight (the refill is per gremlin and slows as they multiply), a full house starts with less each, and only one scare is on stage at a time. Measured escape rates by room size are in the README.
 
-*How long is an evening?* The host picks **4 or 8 wearers an evening**. A bigger room gets round everybody over several evenings; the rota carries on where it stopped when **Play again** starts the next one, and people who have not worn yet go first.
+*How long is a game?* The host picks **1, 2 or 3 turns** for the wearer (2 by default: about five minutes in the glasses at 2½-minute turns). The number of phones does not change it. Nothing is remembered about who wore: **Play again** starts another game with the same wearer.
 
 Alone (no phones) the headset seat stands for the one person and two computer gremlins fill in.
 
@@ -49,19 +50,19 @@ Rooms differ on purpose in outline, height, floor, colour and light, so a wearer
 
 ## A turn
 
-The [turn director](../../party-xr/README.md#turns) runs it: `handoff` (the TV and that person's phone say who is up) → `ready` → `live` → `recap` (9 s) → the next person → `finale` (a minute, or **Play again**) → the platform's results. Taking the glasses off pauses the clock.
+The [turn director](../../party-xr/README.md#turns) runs it: `handoff` (the TV and the glasses say the wearer is up, or goes again) → `ready` → `live` → `recap` (9 s) → the same wearer's next turn → `finale` (a minute, or **Play again**) → the platform's results. Taking the glasses off pauses the clock.
 
 **Ready is where a turn is made the wearer's own.** In the glasses, in this order:
 
-1. **The lesson** plays the first time a person wears the glasses in this room. Keep your feet still. Follow the arrow, point at a glowing wisp and pinch thumb to index finger to blink there. Aim and pinch to bonk the straw gremlin, then look at the cog and pinch to pop the fake. Only the current target type is active. The practice lantern reaches the fake from either landing spot. **Skip lesson**, beside the prompt above the aiming area, takes the wearer to the charms. **Start my turn** on their own phone skips ahead to play.
+1. **The lesson** plays on the wearer's first turn in this room. Keep your feet still. Follow the arrow, point at a glowing wisp and pinch thumb to index finger to blink there. Aim and pinch to bonk the straw gremlin, then look at the cog and pinch to pop the fake. Only the current target type is active. The practice lantern reaches the fake from either landing spot. **Skip lesson**, beside the prompt above the aiming area, takes the wearer to the charms.
 2. **A charm**: one of three, pinched from a card. **Galoshes** (goo and tied laces hold half as long), **Long wick** (the lantern gives things away from much further), **Quick glove** (winds back twice as fast, gremlins see stars longer). Pinching one starts the clock. A second turn is a reason to try another.
 3. **Tune the glasses** is on the same card (see below). Opening it holds the turn.
 
-The turn starts automatically after 90 s for an unfinished lesson, 12 s after finishing or skipping the lesson, or 30 s on a returning wearer's charm card, so a wearer who cannot find the button is not stuck. Anyone can refuse from their own phone (**Pass the glasses on**): they stay a gremlin all evening. If the person who is up has left the room (their phone has gone), the room passes them over by itself after 20 s. If they are there but have left the glasses lying for 75 s, every other phone gets **Move on without them**.
+The turn starts automatically after 90 s for an unfinished lesson, 12 s after finishing or skipping the lesson, or 30 s on a returning wearer's charm card, so a wearer who cannot find the button is not stuck. Only the glasses start a turn. If the glasses have been off for 75 s before a turn starts, every phone gets **Skip this turn** (never while the wearer has them on): the room moves to the same wearer's next turn, or to the scores after the last one. It never hands the glasses to anybody.
 
-**First turns are kinder.** A person's first turn in a room is 30 s longer, and gremlins refill a quarter slower than they do for someone who has worn before.
+**First turns are kinder.** The wearer's first turn in a room is 30 s longer, and gremlins refill a quarter slower than they do on later turns.
 
-**Gentle rules for one.** The host setting turns jump scares off for everybody. The wearer can choose Gentle in the glasses or on their own phone. Gentle also stops calibration and hides Set flinch. Gentle is a complete game: no boo traps, no pouncing, a clatterbug that only ties laces, no flinch meter; goo, fake cogs, levers, lights out, rattles and pocket-picking remain, and every gremlin starts with at least enough energy for goo.
+**Gentle rules for one.** The host setting turns jump scares off for everybody. The wearer can choose Gentle in the glasses. Gentle also stops calibration and hides Set flinch. Gentle is a complete game: no boo traps, no pouncing, a clatterbug that only ties laces, no flinch meter; goo, fake cogs, levers, lights out, rattles and pocket-picking remain, and every gremlin starts with at least enough energy for goo.
 
 The third cog wakes the house: the lamps pulse red, the door's sockets are full, gremlins refill 1.6 times as fast, the music lifts, and the wearer runs for the door.
 
@@ -110,7 +111,7 @@ Every play except lights out is done with a paw through the grille, so the greml
 
 ## Scoring and awards
 
-The wearer: 8 a cog, 3 a bonk, 4 for a trap set off or a fake popped, 5 for catching a thief, and 20 plus a point for every 3 s left for getting out. A gremlin: the points above, summed over the turns they were not wearing. A clean escape is worth about two good turns as a gremlin, so the evening is not decided by one turn in the glasses. The highest combined score wins. A faster escape breaks a tie. Players still tied share the rank, and an evening with no points has no winner. A scare that springs before time runs out still pays when the flinch meter finishes during the recap, including combo points for both packs.
+The wearer: 8 a cog, 3 a bonk, 4 for a trap set off or a fake popped, 5 for catching a thief, and 20 plus a point for every 3 s left for getting out. A gremlin: the points above, summed over every turn. The wearer's turns are summed too. A clean escape is worth about two good turns as a gremlin, a ratio set when everybody wore once and not re-tuned for one wearer: by `tools/balance.ts` a regular wearer makes about 90 a turn against 35 to 50 for each of two to four gremlins and 15 to 20 for each of six or more, so the wearer usually tops the table and the phones race each other. The highest score wins. A faster escape breaks a tie. Players still tied share the rank, and an evening with no points has no winner. A scare that springs before time runs out still pays when the flinch meter finishes during the recap, including combo points for both packs.
 
 The finale gives up to five awards, funny before worthy: **Biggest jump** (with whose trap it was), **Fastest out**, **Chief gremlin**, **Light fingers**, **Most bonked**, **Glove of the night**.
 
@@ -137,10 +138,10 @@ The music is two tracks already in this repository (copied from Hijinks; no musi
 ## Surviving a party
 
 - **A phone that locks, sleeps, reloads or drops** comes back to the same gremlin, energy and paw; its traps stay where they were. A pack's paw moves on if its holder is gone.
-- **A late joiner** watches this round and their phone says so: the roster of a platform round is fixed, so they are dealt in when the host plays again from the results. **A leaver's** traps stay where they are; a pack's paw skips them; when their turn in the glasses comes the room waits 20 s for them and then passes them over by itself, last in line or not. Before the next evening the platform's lobby asks the host to remove their seat (**Remove** beside their name); it will not start with a disconnected seat at the table.
+- **A late joiner** watches this round and their phone says so: the roster of a platform round is fixed, so they are dealt in when the host plays again from the results. **A leaver's** traps stay where they are; a pack's paw skips them. Before the next game the platform's lobby asks the host to remove their seat (**Remove** beside their name); it will not start with a disconnected seat at the table.
 - **Glasses off** pauses the clock. **Session ended and re-entered**, or the glasses' page reloaded, resumes the same turn. **A hand lost mid-pinch** releases cleanly.
-- **Refusing a turn, gentle for one, an idle wearer**: see *A turn*.
-- **Host changes rules between rounds**; **Play again** in the finale (from the TV, a phone or inside the glasses) starts a new evening in the same round, so the wearer stays in XR.
+- **Gentle for one, an idle wearer**: see *A turn*.
+- **Host changes rules between rounds**; **Play again** in the finale (from the TV, a phone or inside the glasses) starts a new game in the same round with the same wearer, who stays in XR.
 
 ## Module map
 

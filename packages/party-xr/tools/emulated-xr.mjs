@@ -91,7 +91,8 @@ try {
   async function liveGiant() {
     const status = () => glasses.evaluate(() => { const v = window.__tttView; return v && { phase: v.phase, left: v.remainingMs, turn: v.turn }; });
     const ready = await until('giant ready for a gameplay pinch', status, v => v.phase === 'ready' || v.phase === 'live' && v.left > 20000, 50000);
-    if (ready.phase === 'ready') await click(phone, 'Start my turn');
+    // The glasses start their own turn, without a pinch that the town would count as a pat. No phone can.
+    if (ready.phase === 'ready') await glasses.evaluate(() => window.__tttStart());
     await phone.locator('.ttt-phone[data-phase="live"]').waitFor();
     await until('giant sees the live turn', status, v => v.phase === 'live');
     await until('hands open in town', headset, value => !!value.input.hands.right && !value.input.select);

@@ -13,7 +13,7 @@ const count = (value: unknown): number => { const n = finite(value, 1e9); if (!N
 const aim = (value: unknown): [number, number] => { if (!Array.isArray(value) || value.length !== 2) throw new Error('Invalid aim.'); return [finite(value[0], 5), finite(value[1], 5)]; };
 const among = <T,>(value: unknown, options: readonly T[], what: string): T => { if (!options.includes(value as T)) throw new Error(`Choose ${what}.`); return value as T; };
 const isTuneKey = (key: unknown): key is TuneKey => TUNE_KEYS.includes(key as TuneKey);
-const ACTIONS = ['start', 'again', 'skip', 'gentle', 'calibrate', 'taught'] as const, YES_NO = [true, false] as const;
+const ACTIONS = ['again', 'skip', 'gentle', 'calibrate', 'taught'] as const, YES_NO = [true, false] as const;
 
 export const rules: GameRules<State, Input, Action, Settings, View, null> = {
   validateSettings(raw) {
@@ -21,14 +21,14 @@ export const rules: GameRules<State, Input, Action, Settings, View, null> = {
     for (const [key, amount] of Object.entries(record(value.tune ?? {}, TUNE_KEYS))) tune[key as TuneKey] = snapTune(key as TuneKey, finite(amount, 1e6));
     return {
       length: among(pick('length'), ['full', 'quick'] as const, 'a turn length'), kitchen: among(pick('kitchen'), ['tour', ...KITCHEN_IDS] as const, 'a kitchen'), rule: among(pick('rule'), ['classic', 'rush', 'golden'] as const, 'the house rules'),
-      wearers: among(pick('wearers'), [0, 4, 8] as const, 'how many wear the glasses'), bots: among(pick('bots'), ['auto', 'none'] as const, 'whether computer chefs join in'), world: among(pick('world'), ['ar', 'vr'] as const, 'where the glasses play'),
+      turns: among(pick('turns'), [1, 3, 5] as const, 'how many turns the wearer plays'), bots: among(pick('bots'), ['auto', 'none'] as const, 'whether computer chefs join in'), world: among(pick('world'), ['ar', 'vr'] as const, 'where the glasses play'),
       gentle: among(pick('gentle'), YES_NO, 'gentle turns on or off'), lesson: among(pick('lesson'), YES_NO, 'the lesson on or off'), music: among(pick('music'), YES_NO, 'music on or off'), tune,
     };
   },
   parseLobbyChoice: raw => parseXrSeat(raw),
   validateStart(players, settings) {
     validateXrStart(players, { maxPeople: MAX_PEOPLE });
-    if (settings.bots === 'none' && players.filter(player => !isHeadsetSeat(player)).length < 2) throw new Error('With computer chefs off, at least two people need phones: one wears the glasses and one throws.');
+    if (settings.bots === 'none' && !players.some(player => !isHeadsetSeat(player))) throw new Error('With computer chefs off, somebody has to join on a phone to throw.');
   },
   neutralInput: () => ({ k: 'n' }),
   parseInput(raw) {

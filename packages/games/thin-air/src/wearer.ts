@@ -60,10 +60,10 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   const ui = headset.ui, preview = !!standInPalette, reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   let lastBeat: FinaleBeat | null = null;
   const send = (action: Action) => void props().sendAction(action);
-  const act = (action: { kind: 'here' | 'taught' | 'again' } | { kind: 'pick'; index: number } | { kind: 'tool'; tool: Tool }) => { const view = props().publicView; sfx.play('press'); if (view) send({ ...action, turn: view.turn } as Action); };
+  const act = (action: { kind: 'taught' | 'again' } | { kind: 'pick'; index: number } | { kind: 'tool'; tool: Tool }) => { const view = props().publicView; sfx.play('press'); if (view) send({ ...action, turn: view.turn } as Action); };
   // The cards: head level, straight ahead, one thing at a time. The shared HUD is left alone; this one's distance is tunable.
   const cards = new XrHud(), hud = cards.group; ui.root.add(hud);
-  const notice = ui.panel(.72, .26), unlock = ui.button(.72, .3, {}, () => act({ kind: 'here' })), status = ui.panel(.66, .15), banner = new XrBanner(ui.panel(.72, .13));
+  const notice = ui.panel(.72, .26), status = ui.panel(.66, .15), banner = new XrBanner(ui.panel(.72, .13));
   let shown = 0, deck = 0, stale = true;
   const card = ui.button(.72, .3, {}, () => act({ kind: 'pick', index: shown })), other = ui.button(.72, .13, { title: 'Show me another card', tone: 'cream' }, () => { shown = (shown + 1) % Math.max(1, deck); stale = true; sfx.play('press'); });
   const again = ui.button(.5, .15, {}, () => act({ kind: 'again' })), skip = ui.button(.4, .1, { title: 'Skip the lesson', tone: 'cream' }, () => act({ kind: 'taught' }));
@@ -74,12 +74,12 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   const turnTo = (sign: number) => press(() => { tuneAt = (tuneAt + sign + TUNABLES.length) % TUNABLES.length; });
   const tuneOpen = ui.button(.4, .1, { title: 'Tune the glasses', tone: 'sky' }, press(() => { tuneOn = true; })), tunePanel = ui.panel(.74, .34);
   const tuneKeys = [ui.button(.22, .14, { title: '−', tone: 'coral' }, nudge(-1)), ui.button(.22, .14, { title: '+', tone: 'lime' }, nudge(1)), ui.button(.2, .11, { title: 'Back', tone: 'cream' }, turnTo(-1)), ui.button(.2, .11, { title: 'Next', tone: 'cream' }, turnTo(1)), ui.button(.22, .11, { title: 'Close', tone: 'sky' }, press(() => { tuneOn = false; }))];
-  unlock.mesh.position.set(0, .02, 0); status.mesh.position.set(0, .31, 0); banner.panel.mesh.position.set(0, .46, 0);
-  card.mesh.position.set(0, .06, 0); other.mesh.position.set(0, -.21, 0); again.mesh.position.set(0, -.32, 0); skip.mesh.position.set(0, .56, 0); tuneOpen.mesh.position.set(0, -.3, 0);
+  status.mesh.position.set(0, .31, 0); banner.panel.mesh.position.set(0, .46, 0);
+  card.mesh.position.set(0, .06, 0); other.mesh.position.set(0, -.21, 0); again.mesh.position.set(0, -.32, 0); skip.mesh.position.set(0, .56, 0); tuneOpen.mesh.position.set(0, -.36, 0);
   tunePanel.mesh.position.set(0, .36, 0); [[-.25, .08], [.25, .08], [-.26, -.1], [.26, -.1], [0, -.1]].forEach(([x, y], index) => tuneKeys[index].mesh.position.set(x, y, 0));
   // What sits above the middle rises a little while the wearer looks down at the palette, so the two never overlap.
   const rise = new Group(); rise.add(notice.mesh, status.mesh, banner.panel.mesh, skip.mesh);
-  hud.add(rise, unlock.mesh, card.mesh, other.mesh, again.mesh, tuneOpen.mesh, tunePanel.mesh, ...tuneKeys.map(key => key.mesh));
+  hud.add(rise, card.mesh, other.mesh, again.mesh, tuneOpen.mesh, tunePanel.mesh, ...tuneKeys.map(key => key.mesh));
   // The desk: palette and tools at the waist, below where anybody draws, tilted up at the eyes. Big targets, well apart, so a wobbly pinch cannot land on a neighbour.
   const desk = new XrHud(), tilt = new Group(); desk.group.add(tilt); ui.root.add(desk.group);
   let color = 1, lessonStep = 0, lessonTurn = -1, dirty = false;
@@ -120,30 +120,28 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
   const reach = (metres: number) => { standDepth = Math.max(.25, Math.min(.95, metres)); };
   scope.listen(window, 'wheel', event => reach(standDepth - Math.sign((event as WheelEvent).deltaY) * .03));
   // For QA scripts and the demo: where each control is on the stand-in's view (−1…1, y up), to aim the pointer at, and what this seat has been told.
-  const secret = () => { const mine = props().privateView; return mine?.seat === 'headset' ? { word: mine.word, choices: mine.choices?.map(choice => choice.word) ?? null, fresh: mine.fresh, locked: mine.locked } : { word: null, choices: null, fresh: false, locked: true }; };
+  const secret = () => { const mine = props().privateView; return mine?.seat === 'headset' ? { word: mine.word, choices: mine.choices?.map(choice => choice.word) ?? null, fresh: mine.fresh } : { word: null, choices: null, fresh: false }; };
   const spot = (panel: XrPanel) => { let visible = panel.mesh.visible; panel.mesh.traverseAncestors(parent => { visible &&= parent.visible; }); const p = panel.mesh.getWorldPosition(new Vector3()).project(headset.camera); return visible ? [p.x, p.y] : null; };
-  const targets = () => ({ ...secret(), finale: lastBeat?.part, galleryPoints: lastBeat?.part === 'gallery' ? ink.closed.points : 0, desk: deskOn, shown, lesson: lesson ? lessonStep : null, tuning: tuneOn ? TUNABLES[tuneAt].key : null, unlock: spot(unlock), card: spot(card), other: spot(other), colors: swatches.map(item => spot(item.button)), undo: spot(tools[0]), clear: spot(tools[1]), done: spot(tools[2]), skip: spot(skip), again: spot(again), tune: spot(tuneOpen), tuneKeys: tuneKeys.map(spot) });
+  const targets = () => ({ ...secret(), finale: lastBeat?.part, galleryPoints: lastBeat?.part === 'gallery' ? ink.closed.points : 0, desk: deskOn, shown, lesson: lesson ? lessonStep : null, tuning: tuneOn ? TUNABLES[tuneAt].key : null, card: spot(card), other: spot(other), colors: swatches.map(item => spot(item.button)), undo: spot(tools[0]), clear: spot(tools[1]), done: spot(tools[2]), skip: spot(skip), again: spot(again), tune: spot(tuneOpen), tuneKeys: tuneKeys.map(spot) });
   const hooks = { depth: reach };
   Object.assign(window, { __thinAirTargets: targets, __thinAirPen: hooks });
   scope.defer(() => { const page = window as { __thinAirTargets?: unknown; __thinAirPen?: unknown }; if (page.__thinAirTargets === targets) delete page.__thinAirTargets; if (page.__thinAirPen === hooks) delete page.__thinAirPen; });
 
   /** What the wearer reads: one thing at a time, in the middle. Redrawn when the room or a button changed something, not every frame. */
   const refresh = (pub: PublicView, mine: HeadsetView | null, beat: FinaleBeat | null) => {
-    const name = pub.roster.find(seat => seat.id === pub.wearer)?.name ?? '', solo = pub.wearer === pub.headsetId, me = pub.roster.findIndex(seat => seat.id === pub.wearer);
-    const choices = pub.phase === 'ready' && !lesson ? mine?.choices ?? null : null, order = `Drawing ${pub.index + 1} of ${pub.turns}`, twist = pub.twist ? TWISTS[pub.twist] : null, next = pub.next === undefined ? '' : pub.roster[pub.next]?.name ?? '';
+    const me = pub.roster.findIndex(seat => seat.id === pub.headsetId);
+    const choices = pub.phase === 'ready' && !lesson && !tuneOn ? mine?.choices ?? null : null, order = `Drawing ${pub.index + 1} of ${pub.turns}`, twist = pub.twist ? TWISTS[pub.twist] : null;
     show(notice, tuneOn ? null
       : lesson ? { eyebrow: `Lesson ${Math.min(4, lessonStep + 1)} of 4`, ...(preview ? PREVIEW_LESSON : LESSON)[Math.min(3, lessonStep)], tone: 'sky' }
       : choices ? twist && { eyebrow: 'Twist this turn', title: twist[0], footer: twist[1], tone: 'grape' }
-      : pub.phase === 'handoff' ? { eyebrow: order, title: solo ? 'Get ready to draw' : `${name} wears the glasses next`, ...(twist ? { footer: `Twist: ${twist[0]}` } : {}) }
-      : pub.phase === 'recap' ? { eyebrow: `It was ${pub.word ?? ''}`, title: pub.got.length ? `${pub.got.length} of ${pub.of} got it` : 'Nobody got it', footer: `+${pub.gains?.[me] ?? 0} for the drawing${next && !solo ? ` · pass the glasses to ${next}` : ''}`, tone: pub.got.length ? 'lime' : 'coral' }
+      : pub.phase === 'handoff' ? { eyebrow: order, title: 'Get ready to draw', ...(twist ? { footer: `Twist: ${twist[0]}` } : {}) }
+      : pub.phase === 'recap' ? { eyebrow: `It was ${pub.word ?? ''}`, title: pub.got.length ? `${pub.got.length} of ${pub.of} got it` : 'Nobody got it', footer: `+${pub.gains?.[me] ?? 0} for the drawing · ${pub.index + 1 < pub.turns ? `drawing ${pub.index + 2} of ${pub.turns} is next` : 'that was the last one'}`, tone: pub.got.length ? 'lime' : 'coral' }
       : beat && finalePanel(pub, beat));
     notice.mesh.position.y = pub.phase === 'recap' || pub.phase === 'finale' ? .08 : pub.phase === 'handoff' ? .1 : .37;
-    show(unlock, pub.phase === 'ready' && mine?.locked && !tuneOn && { eyebrow: order, title: solo ? preview ? 'Start drawing' : 'Pinch to begin' : `I am ${name}`, footer: preview ? 'Click or tap here to begin' : solo ? 'Aim here and pinch' : 'Pinch here when the glasses are on your head', tone: 'lime' });
     deck = choices?.length ?? 0; if (shown >= deck) shown = 0;
     const choice = choices?.[shown];
     show(card, choice && { eyebrow: `Card ${shown + 1} of ${deck} · ${choice.pack === 'hat' ? 'written by the room' : LEVELS[choice.level]}`, title: choice.word, footer: `${packName(choice.pack)} · ${preview ? 'Choose this card' : 'Pinch to draw'}`, tone: choice.pack === 'hat' ? 'grape' : CARD_TONES[choice.level] });
-    again.enabled = !pub.needsArtist;
-    show(again, pub.phase === 'finale' && (pub.needsArtist ? { title: 'Need an artist', footer: 'Opt in on a phone', tone: 'sun' } : { title: 'Play again', tone: 'lime' }));
+    show(again, pub.phase === 'finale' && { title: 'Play again', tone: 'lime' });
     other.mesh.visible = !!choice; skip.mesh.visible = lesson && !tuneOn; tuneOpen.mesh.visible = waiting && !tuneOn;
     const item = TUNABLES[tuneAt];
     show(tunePanel, tuneOn && { eyebrow: `Tuning ${tuneAt + 1} of ${TUNABLES.length}`, title: `${item.label}: ${formatTuning(item, tuning()[item.key])}`, lines: [`Raise it if ${item.raise}.`, `Lower it if ${item.lower}.`], footer: preview ? 'Drag to try the pen' : 'Pinch and draw to feel the change', tone: 'sky' });
@@ -182,7 +180,7 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
         lift(); latch.reset(); filter.reset(); snap = true;
       }
       banner.update(view.nowMs); cards.update(input.head.p, yaw, view.dtSeconds, snap, pitch); desk.update(input.head.p, yaw, view.dtSeconds, snap); snap = false; sparks.update(view.dtSeconds);
-      if (!pub) { for (const panel of [notice, unlock, card, other, status, again, skip, tuneOpen, tunePanel, ...tuneKeys]) panel.mesh.visible = false; desk.group.visible = tip.visible = false; return; }
+      if (!pub) { for (const panel of [notice, card, other, status, again, skip, tuneOpen, tunePanel, ...tuneKeys]) panel.mesh.visible = false; desk.group.visible = tip.visible = false; return; }
       const live = pub.phase === 'live';
       if (pub.turn !== turn) { turn = pub.turn; k = 0; seen = 0; pending.length = 0; practice.length = 0; lift(); latch.reset(); dirty = true; lastCall = false; shown = 0; }
       if (pub.phase !== phase) {
@@ -190,8 +188,8 @@ export function mountWearer(scope: ResourceScope, headset: XrHeadset, stage: XrS
         if (pub.phase === 'paused') { banner.hold({ title: 'Paused', footer: 'Put the glasses back on', tone: 'coral' }); sfx.play('pause'); } else if (phase === 'paused') { banner.hide(); sfx.play('resume'); }
         phase = pub.phase;
       }
-      // The lesson belongs to one wearer's wait: it starts when the rules say this wearer is new, and ends when they say otherwise.
-      running = live || pub.phase === 'paused'; waiting = pub.phase === 'handoff' || pub.phase === 'ready' && !!mine?.locked; lesson = pub.phase === 'ready' && !!mine && !mine.locked && mine.fresh;
+      // The lesson starts when the rules say the wearer is new, and ends when they say otherwise. The glasses can be tuned while the cards are up.
+      running = live || pub.phase === 'paused'; lesson = pub.phase === 'ready' && !!mine?.fresh; waiting = pub.phase === 'handoff' || pub.phase === 'ready' && !lesson;
       if (lesson && lessonTurn !== pub.turn) { lessonTurn = pub.turn; lessonStep = 0; practice.length = 0; dirty = stale = true; } else if (!lesson && lessonTurn === pub.turn) { lessonTurn = -1; practice.length = 0; dirty = stale = true; }
       if (tuneOn && !waiting) { tuneOn = false; practice.length = 0; dirty = stale = true; }
       if (lesson && lessonStep === 0 && practice.some(line => line.done && line.pts.length >= 8)) learned(0);

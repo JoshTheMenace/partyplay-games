@@ -14,11 +14,11 @@ export const LEVELS = ['Easy', 'Medium', 'Tricky', 'Fiendish'] as const;
 export const LEVEL_FACTOR = [.7, 1, 1.5, 2.4] as const;
 export const GUESS_MAX = 32;
 export const LAST_CALL_MS = 10000;
-/** Words the room writes for each other: length, how many one person may have waiting, and the size of the hat. */
+/** Words the phones write for the artist: length, how many one person may have waiting, and the size of the hat. */
 const WORDS_PER_PHONE = 3;
 export const HAT = { min: 2, max: 28, mine: WORDS_PER_PHONE, size: (MAX_ROOM_PLAYERS - 1) * WORDS_PER_PHONE } as const;
-/** After this long without the turn starting, anyone may pass the glasses on. */
-export const NUDGE_MS = 40000;
+/** After this long with the glasses off before a turn starts, anyone on a phone may skip that drawing. */
+export const NUDGE_MS = 60000;
 /** Points for the wrong guess the room liked best. */
 export const LAUGH_POINTS = 150;
 /** A right guess: `base` plus up to `speed` for the time left, plus `first` for getting there before anyone else. */
@@ -52,22 +52,22 @@ export const TWIST_FACTOR = 1.5;
 
 export type Settings = {
   seconds: 45 | 70 | 90;
-  /** quick: six drawings. standard: everyone draws once, twelve at most. long: everyone twice, twenty-four at most. */
+  /** How many drawings the one artist makes: see `TURNS`. */
   length: 'quick' | 'standard' | 'long';
   /** 'hard' offers medium, tricky and fiendish; 'easy' offers easy, medium and tricky. */
   words: 'hard' | 'easy';
   pack: PackId;
-  /** Phones may write words for each other to draw. */
+  /** Phones may write words for the artist to draw. */
   hat: boolean;
   teams: boolean;
   twists: 'off' | 'some' | 'all';
-  /** First-time wearers get a short lesson by doing before their cards. */
+  /** A first-time wearer gets a short lesson by doing before their first cards. */
   tutorial: boolean;
   bots: 'auto' | 'off';
 };
 export const DEFAULT_SETTINGS: Settings = { seconds: 70, length: 'standard', words: 'hard', pack: 'mix', hat: true, teams: false, twists: 'some', tutorial: true, bots: 'auto' };
-/** Drawings in one evening for a room of `people` phones (a solo room counts as one). */
-export const turnCount = (length: Settings['length'], people: number) => { const n = Math.max(1, people); return length === 'quick' ? Math.max(3, Math.min(6, n)) : length === 'standard' ? Math.max(4, Math.min(12, n)) : Math.max(8, Math.min(24, n * 2)); };
+/** Drawings in one evening. Whoever joined as the glasses makes all of them, whatever the size of the room. */
+export const TURNS = { quick: 3, standard: 4, long: 8 } as const;
 export const TEAMS = [['Coral', '#ff5748'], ['Sky', '#28c6e7']] as const;
 /** The stroke being drawn: its turn, its number within the turn, colour, the index of the first point in `d`, a tail of packed points, and whether the pen is still down. */
 export type Pen = { t: number; k: number; c: number; i: number; d: string; on: boolean };
@@ -75,27 +75,21 @@ export type Pen = { t: number; k: number; c: number; i: number; d: string; on: b
 export type WireInput = { pose: number[]; tip: string; pen: Pen | null } | null;
 export type Tool = 'undo' | 'clear' | 'done';
 export type Action =
-  /** The new wearer has the glasses on: unlock their turn. */
-  | { kind: 'here'; turn: number }
   /** The wearer has finished (or skipped) the lesson: show them the words. */
   | { kind: 'taught'; turn: number }
   /** The wearer has got this many steps of the lesson right (1–3): the TV ticks them off for the room. */
   | { kind: 'step'; turn: number; step: number }
   | { kind: 'pick'; turn: number; index: number }
-  /** From the wearer's own phone when a pinch will not register: a surprise word, and the turn starts. */
-  | { kind: 'go'; turn: number }
-  /** Pass the glasses on: the wearer's own phone at any time before the turn starts, anyone once the room has waited long enough. */
+  /** From a phone, once the glasses have been off for a minute before a turn starts: skip this drawing. The same artist draws the next. */
   | { kind: 'skip'; turn: number }
   | { kind: 'guess'; turn: number; text: string }
   | { kind: 'tool'; turn: number; tool: Tool }
   /** During the reveal: this wrong guess (its feed number) made me laugh. */
   | { kind: 'laugh'; turn: number; n: number }
   | { kind: 'again'; turn: number }
-  /** A word for somebody else to draw, and taking one of your own back out. Not tied to a turn. */
+  /** A word for the artist to draw, and taking one of your own back out. Not tied to a turn. */
   | { kind: 'hat'; text: string }
   | { kind: 'unhat'; text: string }
-  /** "I would rather just guess": leave me out of the wearing order. */
-  | { kind: 'sit'; on: boolean }
   /** Change how the glasses feel (pen smoothing, card distance…): from the glasses themselves or from any phone. */
   | { kind: 'tune'; values: Partial<Tuning> };
 
@@ -113,7 +107,7 @@ export type PublicView = {
   rev: number;
   /** Closed strokes, each a colour digit followed by packed points. */
   ink: string[];
-  /** The people who score, then the computer guessers. */
+  /** The artist (whoever joined as the glasses), the people on phones, then the computer guessers. */
   roster: Seat[];
   /** The evening's best drawings, from the finale on; empty before. */
   gallery: GalleryItem[];
@@ -122,9 +116,9 @@ export type PublicView = {
   headsetId: string;
   turn: number; index: number; turns: number;
   phase: XrTurnPhase; phaseAt: number;
+  /** The glasses' seat while turns run; null from the finale on. */
   wearer: string | null;
-  /** Roster index of whoever wears the glasses after this turn, when somebody does. */
-  next?: number;
+  /** Server deadline for drawing during live play or voting during the reveal. */
   endsAt: number; remainingMs: number; turnMs: number;
   /** One character per letter of the word: `_` for a hidden letter, a space between words. For example `___ a_r _a__oo_`. */
   mask: string;
@@ -156,14 +150,12 @@ export type PublicView = {
   pen: Omit<Pen, 'on'> | null;
   /** Share of the ink budget already used, 0–1. */
   used: number;
-  /** Nobody in the rotation can take the glasses for a rematch yet. */
-  needsArtist?: true;
   lastCall: boolean;
   /** Words waiting in the hat. Absent when the room has switched the hat off. */
   hat?: number;
-  /** The room has waited long enough: anyone may pass the glasses on. */
+  /** The glasses have been off for a minute before a turn: anyone on a phone may skip this drawing. */
   nudge: boolean;
-  /** The wearer is in their first-time lesson. */
+  /** The wearer is in the first-time lesson. */
   lesson: boolean;
   /** Steps of that lesson done so far, 0–3. */
   step?: number;
@@ -174,9 +166,7 @@ export type PublicView = {
 export type Choice = { word: string; level: number; pack: string };
 export type HeadsetView = {
   seat: 'headset';
-  /** The glasses may still be on the last wearer's head: nothing is shown until the new wearer says so. */
-  locked: boolean;
-  /** This wearer has not had the lesson yet. */
+  /** The wearer has not had the lesson yet. */
   fresh: boolean;
   choices: Choice[] | null; word: string | null; closed: number;
 };
@@ -190,6 +180,5 @@ export type PhoneView = {
   authored: string | null;
   /** The wrong guess this phone laughed at this turn. */
   voted: number | null;
-  sit: boolean;
 };
 export type PrivateView = HeadsetView | PhoneView;

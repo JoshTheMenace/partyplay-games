@@ -1,6 +1,6 @@
 # Wall Gremlins
 
-One of you wears the glasses and is let into a crooked old house, hunting three cogs to open its Great Door. Everyone else is a gremlin in its walls: looking down into the rooms from the vents on a phone, leaving traps and jump scares, moving the house about, picking the wearer's pocket and driving a clockwork bug after them. The wearer has a lantern that shows a fake for what it is and a boxing glove for any gremlin caught leaning out. The TV shows the wearer's view, the house with its lid off, and how hard they flinched. Then the glasses pass on, to a different house.
+One of you wears the glasses and is let into a crooked old house, hunting three cogs to open its Great Door. Everyone else is a gremlin in its walls: looking down into the rooms from the vents on a phone, leaving traps and jump scares, moving the house about, picking the wearer's pocket and driving a clockwork bug after them. The wearer has a lantern that shows a fake for what it is and a boxing glove for any gremlin caught leaning out. The TV shows the wearer's view, the house with its lid off, and how hard they flinched. Whoever joins as the glasses wears them for the whole game: each turn is the same player in a different house, and nobody on a phone is ever offered the glasses.
 
 The tour includes **Moonwick Conservatory**. Turn one flower dial to change two gates, open the mist trap, fold the lily walk or send the wearer the long way round Moth Hall. In large rooms, tap the plan to scout through another vent. Signal it to your pack for a shortcut. Following the signal saves a quarter of the trip, down to a minimum of 0.4 seconds.
 
@@ -24,7 +24,7 @@ npm start -- --https          # http on 4317 for the TV and phones, https on 431
 - **No glasses:** join from another browser window and choose **This device is the glasses → Stand-in headset (no XR)**. Move the mouse to aim and click to pinch; right-drag or the arrow keys look around.
 - **Alone:** the TV page in one window and a stand-in headset in another is a whole game. Two computer gremlins play the phones.
 
-In the glasses, keep your feet still. Follow the arrow to a glowing wisp, point and pinch thumb to index finger to blink there. Aim and pinch to bonk the straw gremlin, then look at the cog and pinch to pop the fake. **Skip lesson** goes straight to the charms. On a phone, **Tap a glowing ring** places your first boo trap, or goo in Gentle. Dim rings are closed. Tap another vent on the plan if all rings are closed.
+In the glasses, keep your feet still. Follow the arrow to a glowing wisp, point and pinch thumb to index finger to blink there. Aim and pinch to bonk the straw gremlin, then look at the cog and pinch to pop the fake. **Skip lesson** goes straight to the charms. On a phone, **Tap a glowing ring** places your first boo trap, or goo in Gentle. Dim rings are closed. If all rings are closed, tap a room name to run to a vent there, or tap a dot to pick a specific vent.
 
 Each screen follows its own **Reduce motion** setting. In the glasses this keeps movement on instant blinks. A phone stays at its current grille while its gremlin travels and cuts to the new vent on arrival. The TV keeps a steady overhead map.
 
@@ -32,18 +32,18 @@ Each screen follows its own **Reduce motion** setting. In the glasses this keeps
 
 | Setting | Choices | Default |
 | --- | --- | --- |
-| Turn length | 1, 2, 2½ or 3 minutes (a person's first turn is 30 s longer) | 2½ |
+| Turn length | 1, 2, 2½ or 3 minutes (the wearer's first turn in a room is 30 s longer) | 2½ |
 | House | The tour (a different house each turn), Crookback House, Tatters Playhouse, Moonwick Conservatory | The tour |
-| Wearers in one evening | 4 or 8; a bigger room gets round everybody over several evenings | 8 |
-| Jump scares and the flinch meter | On, or off for the gentle game. The wearer's own phone can also ask for a gentle turn for them alone | On |
+| Turns for the wearer | 1, 2 or 3. The player who joined as the glasses plays all of them, however many phones are in the room; the default game is about five minutes in the glasses | 2 |
+| Jump scares and the flinch meter | On, or off for the gentle game. The wearer can also pinch **Gentle turn** in the glasses for a turn of their own | On |
 | How the wearer moves | Blink, or a short glide | Blink |
 | Gremlins and traps on the TV | Auto (hidden when the glasses are see-through, because the wearer can then see the TV), always, never | Auto |
-| Computer gremlins | Fill in when fewer than two people are free, or never | Fill in |
+| Computer gremlins | Fill in when fewer than two people are on phones, or never | Fill in |
 | Tune the glasses | The tuning panel (below) | |
 
 ## Roster
 
-**The glasses and up to 63 phones: the platform's ceiling of 64 seats.** There are never more than eight gremlins in the walls. With nine or more phones free they are dealt into eight packs that share a gremlin each: one member holds the paw and plays, for 12 to 20 seconds at a time, and the rest scout, rattle and wind the spring that refills the pack's energy. Hold **Wind** to keep refilling. The next driver sees a countdown before the paw changes hands. Each new deal gives the first shifts to the players with the least time driving so far, including previous evenings in that room. A rattle starts a 1.5-second wait for the whole pack. So the wearer faces the same house whether eight people or sixty are against them, and nobody's phone is idle. The 63-phone room was played end to end (see [What was tested](#what-was-tested-and-what-was-not)). Why this number and not a smaller one is in [DESIGN.md](DESIGN.md#seats-and-roster).
+**The glasses and up to 63 phones: the platform's ceiling of 64 seats.** The glasses seat is a player: it has a name and a colour in the lobby, scores its escapes and has a row in the standings. Everybody on a phone is a gremlin every turn. There are never more than eight gremlins in the walls. With nine or more phones they are dealt into eight packs that share a gremlin each: one member holds the paw and plays, for 12 to 20 seconds at a time, and the rest scout, rattle and wind the spring that refills the pack's energy. Hold **Wind** to keep refilling. The next driver sees a countdown before the paw changes hands. Each new deal gives the first shifts to the players with the least time driving so far, including previous evenings in that room. A rattle starts a 1.5-second wait for the whole pack. So the wearer faces the same house whether eight people or sixty are against them, and nobody's phone is idle. The 63-phone room was played end to end (see [What was tested](#what-was-tested-and-what-was-not)). Why this number and not a smaller one is in [DESIGN.md](DESIGN.md#seats-and-roster).
 
 ## First run on real glasses
 
@@ -51,7 +51,7 @@ Nothing here has met a real head, a real hand or a real display. Every number th
 
 - **On the host screen**: Settings → Game rules → **Tune the glasses**, between rounds.
 - **On any phone**, between turns: **Tune the glasses**. Use this one while somebody else wears the glasses and says what they see.
-- **Inside the glasses**, on the card before a turn starts: **Tune the glasses**. One number at a time with what to watch for, big **−** and **+**, **Last** and **Next**, **Done**. Outside Gentle, the wearer can choose **Set flinch** here or **Set my flinch meter** on their own phone. **Stop calibration** ends the exercise early. The turn waits while the panel is in use.
+- **Inside the glasses**, on the card before a turn starts: **Tune the glasses**. One number at a time with what to watch for, big **−** and **+**, **Last** and **Next**, **Done**. Outside Gentle, the wearer can choose **Set flinch** here. **Stop calibration** ends the exercise early. The turn waits while the panel is in use.
 
 A change applies to the room at once. The glasses remember the numbers between evenings.
 
@@ -88,10 +88,12 @@ Also watch for, with no control to turn (tell the developer):
 - **Pointing or looking.** With a hand up the ray comes from the hand; with none, from the head. Which one people reach for is unknown.
 - **The same sound twice.** The TV and the glasses both play the cues; whether that is pleasant in a room is unknown.
 - **Scare loudness on your TV.** The levels were measured, not heard.
-- **Handing over.** The glasses cannot tell whose head they are on.
+- **One wearer.** The glasses cannot tell whose head they are on: whoever joined as the glasses is the same player all game.
 - **Phones**: the perch camera is 3D. It was only ever drawn by software here; a phone that cannot draw it gets the plan and the buttons.
 
 ## Historical measurements
+
+2026-12-14: everything from here to the end of "Historical room checks and screenshots" predates the one-wearer change. Those runs passed the glasses from person to person and started turns from the wearer's own phone; neither exists any more. `output/one-wearer/wall-gremlins/` has the runs made after the change.
 
 Models and scripts, not people. They show whether the rules treat room sizes and houses evenly and what each trick is worth; the absolute numbers need players.
 
@@ -177,8 +179,8 @@ Not tested, because it cannot be here:
 ## Tests and tools
 
 ```sh
-node --import tsx --test packages/games/wall-gremlins/tests/*.test.ts    # rules, houses, flinch meter, packs, lesson cues and ring projection
-node --import tsx --test tests/xr-room.test.ts                           # the game through the real room server
+node --import tsx --test packages/games/wall-gremlins/tests/*.test.ts    # rules, houses, flinch meter, packs, lesson cues, ring projection, and a real room where a phone joins before the glasses
+node --import tsx --test tests/xr-room.test.ts                           # the platform's own room test of this game
 node --import tsx packages/games/wall-gremlins/tools/balance.ts 200      # the fairness tables above
 PLAYWRIGHT_CORE=<dir> node packages/games/wall-gremlins/tools/sound-check.mjs
 

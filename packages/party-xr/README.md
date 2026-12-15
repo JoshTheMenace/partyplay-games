@@ -68,7 +68,7 @@ Keep `client` out of anything a phone loads: import your scene with `lazy(() => 
 | --- | --- |
 | `pose.ts` | `XrPose`, `packPose` / `unpackPose`, `mixPose`, small vector and quaternion helpers |
 | `seats.ts` | `parseXrSeat`, `splitXrSeats`, `roundXrSeats`, `validateXrStart`, `isHeadsetSeat`, `isStandInSeat`, `computerPlayers`, `computerFill` |
-| `turns.ts` | The turn director: `createXrTurns`, `stepXrTurns`, `finishXrTurn`, `startXrTurn`, `skipXrTurn`, `restartXrTurns`, `xrTurnOrder`, `xrWearer`, `xrRemainingMs` |
+| `turns.ts` | The turn director: `createXrTurns`, `stepXrTurns`, `finishXrTurn`, `startXrTurn`, `skipXrTurn`, `restartXrTurns`, `xrWearerOrder`, `xrTurnOrder`, `xrWearer`, `xrRemainingMs` |
 | `flinch.ts` | `HeadMotion` (headset), `FlinchMeter` and `flinchScore` (server) |
 | `track.ts` | `PoseTrack`: interpolation of mirrored poses on the TV; `PoseHistory`: where the head was at time t, on the server |
 | `session.ts` | `xrSupport`, `XrLink`: starting and ending an immersive session |
@@ -121,10 +121,10 @@ Set `xrHeadset: true` on shared-display XR manifests. For eight player phones us
 
 ## Turns
 
-`turns.ts` is a pure state machine you keep inside your game state. It handles who wears the glasses and when the clock runs; your game handles everything else.
+`turns.ts` is a pure state machine you keep inside your game state. It handles when the wearer's clock runs; your game handles everything else. **One player wears the glasses for the whole game: the seat that joined as the glasses.** A game may give them several turns, but never offers the glasses to a phone player, names a next wearer or puts a start or skip control on a phone. People decide who wears them before they start the game.
 
 ```
-handoff ──worn for settleMs──▶ ready ──select, or the wearer's phone, or readyMs──▶ live ──time up / finishXrTurn──▶ recap ──recapMs──▶ handoff (next person) … ──▶ finale ──finaleMs──▶ done
+handoff ──worn for settleMs──▶ ready ──select, or startXrTurn, or readyMs──▶ live ──time up / finishXrTurn──▶ recap ──recapMs──▶ handoff (their next turn) … ──▶ finale ──finaleMs──▶ done
                                                                                     │  ▲
                                                              headset silent graceMs ▼  │ worn again for settleMs
                                                                                    paused ──abandonMs──▶ recap
@@ -133,26 +133,27 @@ handoff ──worn for settleMs──▶ ready ──select, or the wearer's pho
 ```ts
 // create
 const { headset, people } = roundXrSeats(ctx.players);
-const order = xrTurnOrder(people.length ? people.map(p => p.id) : [headset.id], ctx.seed);   // seeded shuffle; solo = the headset seat
-state.turns = createXrTurns(order, ctx.nowMs);
+state.turns = createXrTurns(xrWearerOrder(headset.id, TURNS), ctx.nowMs);   // the glasses seat, once per turn
+state.roster = [headset, ...people];                                        // the wearer is a scored player
 
 // tick
 const pose = state.pose;   // the unpacked headset pose, or null
-for (const event of stepXrTurns(state.turns, nowMs, pose && { worn: pose.worn, selects: pose.selects }, CONFIG, id => state.present.has(id))) {
+for (const event of stepXrTurns(state.turns, nowMs, pose && { worn: pose.worn, selects: pose.selects }, CONFIG)) {
   if (event === 'start') beginTurn(state, nowMs);        // also: 'ready' 'pause' 'resume' 'timeout' 'abandon' 'next' 'finale' 'done'
   if (event === 'next') buildNextLevel(state);
   if (event === 'done') state.complete = true;            // rules.outcome(state).complete → the platform's results
 }
 ```
 
-- `xrWearer(turns)` is the person whose turn it is; `turns.turn` is a turn id for your actions to carry (reject stale ones); `xrRemainingMs(turns, nowMs, CONFIG)` is the clock, frozen while paused.
-- `handoff`: show "Sam, you're up. Put on the glasses." on the TV and on Sam's phone. The director waits until the headset reports `worn`.
-- `ready`: the wearer sees "Pinch to start" in-world. A pinch starts the turn. So does `startXrTurn(turns, nowMs, CONFIG)`, which you should wire to a button on the wearer's own phone in case the pinch is not recognised. `readyMs` (default 30 s, 0 = never) starts it anyway.
+- `xrWearer(turns)` is the glasses seat while a turn is on, null in the finale; `turns.turn` is a turn id for your actions to carry (reject stale ones); `xrRemainingMs(turns, nowMs, CONFIG)` is the clock, frozen while paused.
+- `handoff`: show "Sam, glasses on!" on the TV, with the name the glasses seat joined under. The director waits until the headset reports `worn`.
+- `ready`: the wearer sees "Pinch to start" in-world. A pinch starts the turn. So does `startXrTurn(turns, nowMs, CONFIG)`, which you can wire to an action only the glasses seat may send (a button on the stand-in's page, say) in case the pinch is not recognised. `readyMs` (default 30 s, 0 = never) starts it anyway.
 - `live` → `paused`: when the headset is taken off, loses its session or its connection for longer than `graceMs`, the clock stops and is credited back to the moment it went quiet. It resumes when the headset is worn again. Show a "Paused" state everywhere.
 - `finishXrTurn(turns, nowMs)`: your game ends the turn early (won, lost).
-- `skipXrTurn(turns, nowMs)`: somebody does not want the glasses. From `handoff` or `ready` it moves to the next person with no recap and returns `'next'` or `'finale'`.
+- `skipXrTurn(turns, nowMs)`: the glasses left the room and are not coming back for this turn. From `handoff` or `ready` it drops that turn with no recap and returns `'next'` or `'finale'`. Never offer it to a phone.
 - `finale`: draw your final standings in your own scene and DOM, in-round. `done` is when you complete the outcome.
-- `restartXrTurns(turns, order, nowMs)`: another evening inside the same round, so the wearer never leaves XR. Turn ids keep counting.
+- `restartXrTurns(turns, order, nowMs)`: Play again inside the same round with the same wearer, so they never leave XR. Turn ids keep counting.
+- `xrTurnOrder(ids, seed)` is a seeded shuffle for dealing phone-side parts. It is not a wearing order.
 
 `XR_TURN_DEFAULTS` holds the timings; spread it and override.
 

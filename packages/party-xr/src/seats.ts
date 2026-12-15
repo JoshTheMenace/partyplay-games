@@ -1,6 +1,7 @@
 /**
- * Seats in an XR game. The glasses join the room like a phone and take a player seat, because only seats may send held
- * input, but that seat is a device, not a person: people are the phone seats. A seat says what it is with its lobby choice.
+ * Seats in an XR game. The glasses join the room like a phone and take a player seat. That seat is a player: whoever
+ * joined as the glasses wears them for the whole game, scores and is in the results. Everyone else is a phone seat and is
+ * never offered the glasses. A seat says what it is with its lobby choice.
  * Pure: shared by server rules, the lobby and tests.
  */
 import { MAX_ROOM_PLAYERS } from '../../party-contract/src/index';
@@ -21,7 +22,7 @@ const seatOf = (player: { lobbyChoice?: unknown }): XrSeat => { try { return par
 /** Takes anything with a `lobbyChoice`: a roster player, a round player, or the seat passed to `sceneSeat`. */
 export const isHeadsetSeat = (player: object) => seatOf(player).xr === 'headset';
 export const isStandInSeat = (player: object) => { const seat = seatOf(player); return seat.xr === 'headset' && seat.standIn; };
-/** The device seat and the people. `headset` is the first seat that claimed the glasses; `validateXrStart` rejects a second. */
+/** The wearer's seat and the people on phones. `headset` is the first seat that claimed the glasses; `validateXrStart` rejects a second. */
 export function splitXrSeats<P extends Seated>(players: readonly P[]): { headset: P | null; people: P[] } {
   return { headset: players.find(isHeadsetSeat) ?? null, people: players.filter(player => !isHeadsetSeat(player)) };
 }
@@ -34,12 +35,12 @@ export function headsetWait(players: (Seated & { name: string; connected: boolea
     ? 'Room full. Choose the glasses seat on a joined device, or disconnect a phone and remove its seat here.'
     : 'Join on the glasses or a spare screen and choose the glasses seat.';
   if (!seat.connected) return `Reconnect ${seat.name} or remove that seat to switch glasses.`;
-  return seat.ready ? '' : `Tap Ready on ${seat.name}, the device for the glasses.`;
+  return seat.ready ? '' : `Tap Ready on ${seat.name}’s glasses.`;
 }
 
 /**
  * The same split for `rules.create`, where a headset always exists: `validateStart` guarantees one in a real room, and the
- * platform's contract test (which creates rounds from bare players) gets the first seat as the device.
+ * platform's contract test (which creates rounds from bare players) gets the first seat as the wearer.
  */
 export function roundXrSeats<P extends Seated>(players: readonly P[]): { headset: P; people: P[] } {
   const headset = players.find(isHeadsetSeat) ?? players[0];

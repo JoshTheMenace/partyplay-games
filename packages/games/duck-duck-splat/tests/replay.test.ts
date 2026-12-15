@@ -32,7 +32,7 @@ test('all seats keep the winner under wraps through the last replay and award', 
   table.turn();
   const view = table.view(), [clip] = clipsOf(view), who = view.base.line[0];
   const award = { id: 'chef' as const, who, count: 4 };
-  const party = { ...view, base: { ...view.base, show: { clips: [clip], awards: [award], house: 0 } }, phase: 'finale' as const };
+  const party = { ...view, base: { ...view.base, show: { clips: [clip], awards: [award] } }, phase: 'finale' as const };
   const moment = (ms: number) => showMoment(party, party.phaseAt + ms);
   assert.equal(showMoment(view, view.phaseAt), null);
   assert.equal(moment(-20)?.part, 'title');

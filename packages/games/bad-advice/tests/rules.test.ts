@@ -11,9 +11,9 @@ import { SPECS, game } from './harness';
 const lcg = (seed: number) => { let state = seed >>> 0 || 1; return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; }; };
 
 test('settings have defaults and refuse anything else; messages are checked', () => {
-  assert.deepEqual(rules.validateSettings(undefined), { pace: 30, rounds: 3, rotation: 'party', xr: 'vr' });
-  assert.deepEqual(rules.validateSettings({ pace: 45, rounds: 4, rotation: 'tour', xr: 'ar' }), { pace: 45, rounds: 4, rotation: 'tour', xr: 'ar' });
-  for (const bad of [{ pace: 10 }, { rounds: 5 }, { rotation: 'long' }, { xr: 'both' }, { liars: 2 }, [], 'fast']) assert.throws(() => rules.validateSettings(bad));
+  assert.deepEqual(rules.validateSettings(undefined), { pace: 30, rounds: 3, length: 'party', xr: 'vr' });
+  assert.deepEqual(rules.validateSettings({ pace: 45, rounds: 4, length: 'tour', xr: 'ar' }), { pace: 45, rounds: 4, length: 'tour', xr: 'ar' });
+  for (const bad of [{ pace: 10 }, { rounds: 5 }, { length: 'long' }, { xr: 'both' }, { liars: 2 }, [], 'fast']) assert.throws(() => rules.validateSettings(bad));
   assert.deepEqual(rules.parseAction({ kind: 'nudge', turn: 2, round: 1, option: 3 }), { kind: 'nudge', turn: 2, round: 1, option: 3 });
   for (const bad of [null, {}, { kind: 'start' }, { kind: 'start', turn: 0 }, { kind: 'start', turn: 1, option: 1 }, { kind: 'nudge', turn: 1, round: 0 }, { kind: 'nudge', turn: 1, round: 0, option: 6 }, { kind: 'nudge', turn: 1, round: 4, option: 0 }, { kind: 'win', turn: 1 }, { kind: 'nudge', turn: 1, round: 0, option: 1, liar: true }]) assert.throws(() => rules.parseAction(bad));
   assert.equal(rules.parseInput(null), null); assert.throws(() => rules.parseInput([1, 2, 3]));
@@ -57,7 +57,7 @@ test('helpers hold true clues that are never enough alone; two of them together 
 
 test('a turn: three contraptions that get harder, then the accusation, then the reveal and its sums', () => {
   const g = game({ phones: 4 }), wearer = g.wearer, [liar] = g.liars, [h1, h2] = g.helpers, before = g.view();
-  assert.equal(before.phase, 'handoff'); assert.equal(before.rig, null); assert.equal(before.advisers.length, 3); assert(!before.advisers.includes(wearer)); assert.equal(g.liars.length, 1);
+  assert.equal(before.phase, 'handoff'); assert.equal(before.rig, null); assert.equal(wearer, SPECS); assert.equal(before.advisers.length, 4); assert(!before.advisers.includes(wearer)); assert.equal(g.liars.length, 1);
   g.refuses(h1, { kind: 'start', turn: 1 }, /wears the glasses/); g.refuses(wearer, { kind: 'start', turn: 1 }, /glasses on/); g.refuses(wearer, { kind: 'start', turn: 2 }, /over/);
   g.start();
   let view = g.view(); assert.equal(view.stage, 'intro'); assert.deepEqual([view.round, view.rounds, view.rig!.options.length, view.rig!.steps], [0, 3, 3, 1]);
@@ -73,14 +73,14 @@ test('a turn: three contraptions that get harder, then the accusation, then the 
   g.toAdvice(); g.hold(g.thing(g.rig.answer[0])); assert.deepEqual(g.view().done, [g.rig.answer[0]]); assert.equal(g.view().stage, 'advice');
   g.hold(g.thing(g.rig.answer[1])); assert.equal(g.view().result!.ok, true);
   g.until(() => g.state.stage === 'accuse'); view = g.view(); assert.equal(view.rig, null); assert.equal(view.total, TIME.accuse); assert.equal(view.reveal, undefined);
-  assert.deepEqual(view.scores, [0, 0, 0, 0], 'nothing is paid until the reveal');
+  assert(view.scores.every(score => score === 0), 'nothing is paid until the reveal');
   g.accuse(liar); view = g.view(); const seat = (id: string) => view.roster.findIndex(item => item.id === id);
   assert.deepEqual(view.reveal, { liars: [liar], accused: liar, caught: true, rounds: [1, 0, 1], gains: view.reveal!.gains });
   assert.equal(view.reveal!.gains[seat(wearer)], worth(1) + worth(2) + PAY.catch); assert.equal(view.reveal!.gains[seat(h1)], 2 * PAY.help + PAY.believed, 'paid for each one that worked, and for the nudge that was believed');
   assert.equal(view.reveal!.gains[seat(h2)], 2 * PAY.help + PAY.believed, 'a helper earns credit for a right flag even on a failed job'); assert.equal(view.reveal!.gains[seat(liar)], PAY.spoiled + PAY.fooled, 'caught: no escape bonus');
   assert.deepEqual(view.scores, view.reveal!.gains); assert.equal(g.secret(liar), null);
-  // The next wearer is someone else, with a fresh deal.
-  g.until(() => g.view().turn === 2); assert.notEqual(g.wearer, wearer); assert.equal(g.view().phase, 'handoff'); assert.deepEqual(g.view().tally, []);
+  // The same player wears the glasses for the next turn, with a fresh deal.
+  g.until(() => g.view().turn === 2); assert.equal(g.wearer, wearer); assert.equal(g.view().phase, 'handoff'); assert.deepEqual(g.view().tally, []);
 });
 
 test('a deed takes a held pinch: a short one springs back, a pull is quicker, and the pinch that started the turn does nothing', () => {
@@ -137,20 +137,22 @@ test('a nudge is one silent point a contraption: public, final, and not for whoe
 
 test('who lies: one in a small room, two in a big one, never nobody, and the part goes round', () => {
   assert.deepEqual([3, 4, 5, 6, 7].map(liarsFor), [1, 1, 2, 2, 2]);
-  for (const [phones, liars] of [[4, 1], [5, 1], [6, 2], [8, 2]] as const) { const g = game({ phones }); assert.equal(g.view().advisers.length, phones - 1); assert.equal(g.liars.length, liars); }
-  // Eight turns round four people: by the end everyone has lied twice.
-  const g = game({ phones: 4, settings: { rounds: 2, pace: 20, rotation: 'tour' } }), lied = new Map<string, number>();
-  for (let turn = 1; turn <= 8; turn++) {
-    g.until(() => g.view().turn === turn); assert.equal(g.liars.length, 1); assert(!g.liars.includes(g.wearer)); lied.set(g.liars[0], (lied.get(g.liars[0]) ?? 0) + 1);
+  for (const [phones, liars] of [[3, 1], [4, 1], [5, 2], [7, 2]] as const) { const g = game({ phones }); assert.equal(g.view().advisers.length, phones); assert.equal(g.liars.length, liars); }
+  // Three turns, a rematch, three more, with three advisers: by the end everyone has lied twice. The wearer never changes.
+  const g = game({ phones: 3, settings: { rounds: 2, pace: 20, length: 'tour' } }), lied = new Map<string, number>();
+  for (let turn = 1; turn <= 6; turn++) {
+    if (turn === 4) { g.until(() => g.view().phase === 'finale'); g.act('p0', { kind: 'again', turn: 3 }); }
+    g.until(() => g.view().turn === turn); assert.equal(g.liars.length, 1); assert.equal(g.wearer, SPECS); lied.set(g.liars[0], (lied.get(g.liars[0]) ?? 0) + 1);
     g.start(); g.play([true, false]); g.accuse(null);
   }
-  assert.deepEqual([...lied.values()].sort(), [2, 2, 2, 2]);
+  assert.deepEqual([...lied.values()].sort(), [2, 2, 2]);
 });
 
-test('small rooms: computer advisers make the number up to three, speak in public and point; one person alone plays two turns', () => {
-  for (const [phones, bots, turns] of [[0, 3, 2], [1, 3, 2], [2, 2, 2], [3, 1, 3], [4, 0, 4], [8, 0, 4]] as const) {
+test('small rooms: computer advisers make the number up to three, speak in public and point; the glasses alone are a whole game', () => {
+  for (const [phones, bots] of [[0, 3], [1, 2], [2, 1], [3, 0], [4, 0], [7, 0]] as const) {
     const g = game({ phones }), view = g.view();
-    assert.equal(view.roster.filter(seat => seat.bot).length, bots); assert.equal(view.turns, turns); assert.equal(view.advisers.length, Math.max(3, phones - 1)); assert.equal(view.roster.length, Math.max(1, phones) + bots);
+    assert.equal(view.roster.filter(seat => seat.bot).length, bots); assert.equal(view.turns, 2); assert.equal(view.advisers.length, Math.max(3, phones)); assert.equal(view.roster.length, 1 + phones + bots);
+    assert.equal(view.roster[0].id, SPECS); assert.equal(view.wearer, SPECS);
   }
   const g = game({ phones: 0, seed: 11 }); assert.equal(g.wearer, SPECS); assert.equal(g.view().roster[0].id, SPECS);
   g.start(); g.toAdvice(); g.wear(); g.advance(20000);
@@ -161,7 +163,7 @@ test('small rooms: computer advisers make the number up to three, speak in publi
   g.until(() => g.view().turn === 2); g.start(); g.play([true, true, true]); g.accuse(null); g.until(() => g.view().phase === 'finale');
   assert.deepEqual(rules.outcome(g.state).rows.map(row => row.playerId), [SPECS]);
   // A lying computer adviser always strikes on the last contraption: it says something false and points at a wrong thing.
-  const solo = game({ phones: 1, seed: 5 }); solo.start(); solo.play([true, true]); solo.toAdvice(); solo.wear(); solo.advance(20000);
+  const solo = game({ phones: 0, seed: 5 }); solo.start(); solo.play([true, true]); solo.toAdvice(); solo.wear(); solo.advance(20000);
   const liar = solo.state.advisers.findIndex(adviser => adviser.liar), pointed = solo.view().nudges.find(([adviser]) => adviser === liar)!; assert(pointed && !solo.rig.answer.includes(pointed[1]));
 });
 
@@ -170,24 +172,23 @@ test('the glasses come off: every clock waits; left off too long, the turn is ab
   g.off(); g.advance(5000); assert.equal(g.view().phase, 'paused'); assert.equal(g.view().pose, null); assert.equal(g.view().left, left, 'not a millisecond lost'); assert.notEqual(g.secret(g.liars[0]), null);
   g.wear(); g.until(() => g.view().phase === 'live'); g.advance(1000); assert(left - g.view().left > 0 && left - g.view().left <= 1100);
   g.solve(); g.off(); g.until(() => g.view().phase === 'recap', 70000);
-  const reveal = g.view().reveal!; assert.equal(reveal.abandoned, true); assert.deepEqual(reveal.gains, [0, 0, 0, 0]); assert.deepEqual(g.view().scores, [0, 0, 0, 0]); assert.deepEqual(reveal.liars, g.liars);
+  const reveal = g.view().reveal!; assert.equal(reveal.abandoned, true); assert(reveal.gains.every(gain => gain === 0)); assert(g.view().scores.every(score => score === 0)); assert.deepEqual(reveal.liars, g.liars);
 });
 
-test('the evening: everyone wears the glasses once, people who pass are skipped, the finale, Play again, and a result for the platform', () => {
-  const g = game({ phones: 4, settings: { rounds: 2, pace: 20 } }), worn: string[] = [];
-  for (let turn = 1; turn <= 3; turn++) { g.until(() => g.view().turn === turn); worn.push(g.wearer); g.start(); g.play([true, turn % 2 === 0]); g.accuse(turn === 2 ? g.liars[0] : null); }
-  // The fourth passes: from their own phone at once, from anyone else's after twelve seconds.
-  g.until(() => g.view().turn === 4); worn.push(g.wearer); assert.equal(new Set(worn).size, 4);
-  g.refuses(worn[0], { kind: 'skip', turn: 4 }, /Give them a moment/); g.refuses(worn[0], { kind: 'again', turn: 4 }, /not over/); g.act(g.wearer, { kind: 'skip', turn: 4 });
-  let view = g.view(); assert.equal(view.phase, 'finale'); assert.equal(view.wearer, null); assert(view.scores.some(score => score > 0));
-  const outcome = rules.outcome(g.state), best = Math.max(...view.scores); assert.equal(outcome.complete, false); assert.equal(outcome.rows.length, 4); assert.deepEqual(outcome.winners.sort(), view.roster.filter((_, seat) => view.scores[seat] === best).map(seat => seat.id).sort());
+test('the game: whoever joined as the glasses wears them every turn, then the finale, Play again, and a result for the platform', () => {
+  const g = game({ phones: 4, settings: { rounds: 2, pace: 20, length: 'tour' } });
+  for (let turn = 1; turn <= 3; turn++) { g.until(() => g.view().turn === turn); assert.equal(g.view().wearer, SPECS); g.start(); g.play([true, turn % 2 === 0]); g.accuse(turn === 2 ? g.liars[0] : null); }
+  g.refuses('p0', { kind: 'again', turn: 3 }, /not over/); g.until(() => g.view().phase === 'finale');
+  let view = g.view(); assert.equal(view.wearer, null); assert(view.scores.some(score => score > 0));
+  const outcome = rules.outcome(g.state), best = Math.max(...view.scores); assert.equal(outcome.complete, false); assert.equal(outcome.rows.length, 5); assert(outcome.rows.some(row => row.playerId === SPECS), 'the glasses player is ranked with everyone else');
+  assert.deepEqual(outcome.winners.sort(), view.roster.filter((_, seat) => view.scores[seat] === best).map(seat => seat.id).sort());
   assert.deepEqual(outcome.rows.map(row => row.rank), outcome.rows.map(row => 1 + outcome.rows.filter(other => (other.score ?? 0) > (row.score ?? 0)).length));
-  // Play again: same room, new order, scores wiped.
-  g.act(worn[1], { kind: 'again', turn: 4 }); view = g.view(); assert.equal(view.phase, 'handoff'); assert.equal(view.turn, 5); assert.deepEqual(view.scores, [0, 0, 0, 0]); assert.equal(view.index, 0);
-  g.start(); g.play([true, true]); g.accuse(null); g.off(); g.until(() => g.view().turn === 6);
-  // Anyone may move a no-show on after twelve seconds; passing all the way leads to the finale, which ends on its own.
-  g.advance(12100); for (let turn = 6; turn <= 8; turn++) { g.act(worn[0] === g.wearer ? worn[1] : worn[0], { kind: 'skip', turn }); if (turn < 8) g.advance(12100); }
-  assert.equal(g.view().phase, 'finale'); g.until(() => g.view().phase === 'done', 30000); assert.equal(rules.outcome(g.state).complete, true);
+  // Play again from a phone: same room, same wearer, scores wiped.
+  g.act('p1', { kind: 'again', turn: 3 }); view = g.view(); assert.equal(view.phase, 'handoff'); assert.equal(view.turn, 4); assert.equal(view.wearer, SPECS); assert(view.scores.every(score => score === 0)); assert.equal(view.index, 0);
+  g.start(); g.play([true, true]); g.accuse(null);
+  // Glasses that leave the room forfeit their remaining turns a minute at a time, and the finale ends on its own.
+  rules.onPresenceChange(g.state, SPECS, false, g.now); g.off(); g.until(() => g.view().phase === 'finale', 200000); assert.equal(g.view().turn, 6);
+  g.until(() => g.view().phase === 'done', 30000); assert.equal(rules.outcome(g.state).complete, true);
 });
 
 test('a seated or standing wearer can point to any numbered plate, part or accusation card without hitting a neighbour', () => {

@@ -1,6 +1,6 @@
 # Teapot Tiptoe: design
 
-Hide and seek for XR glasses and phones. One person wears the glasses and is the seeker: a giant over a toy house on the floor. Everyone else is a mouse in that house, steered from a phone and seen there in 3D from above and behind, with the seeker looming over the walls. The TV mirrors what the seeker's head can see. The glasses go round; a whole evening is one platform round.
+Hide and seek for XR glasses and phones. One person wears the glasses and is the seeker: a giant over a toy house on the floor. Everyone else is a mouse in that house, steered from a phone and seen there in 3D from above and behind, with the seeker looming over the walls. The TV mirrors what the seeker's head can see. Whoever joins as the glasses is the seeker in every hunt; a whole evening is one platform round.
 
 Nothing here has run on real glasses. What was tested, and how, is in the [README](README.md).
 
@@ -21,11 +21,11 @@ Twenty kinds of prop stand about (teapot, books, plant, cooking pot, rubber duck
 
 ## The loop
 
-1. **Handoff.** The TV and the wearer's phone name who wears the glasses. The wearer sits down and looks at the floor; a pinch, or a steady look of three seconds, puts the house there. It starts 1.85 m across (44% size).
-2. **Start.** The wearer pinches **Start** under the sign. Their own phone has a Start button too, and after 45 seconds of sitting ready the turn starts by itself, so a pinch the cameras miss cannot hold up the room.
+1. **Handoff.** The TV and the phones name the wearer: the player who joined as the glasses, every time. The wearer sits down and looks at the floor; a pinch, or a steady look of three seconds, puts the house there. It starts 1.85 m across (44% size).
+2. **Start.** The wearer pinches **Start** under the sign. After 45 seconds of sitting ready the turn starts by itself, so a pinch the cameras miss cannot hold up the room.
 3. **Hide: 45 seconds, always.** 60 and 90 are on offer; nothing shorter is, and nothing ends it early (it is the first part of the turn's own clock, which only stops while the glasses are off). A dust sheet covers the house in the glasses and on the TV, and the server sends the seeker's screens nothing about the house.
 4. **Hunt: 45, 90, 120 or 150 seconds** (90 by default). It ends early when every mouse is caught.
-5. **Recap, 9 seconds.** Everyone is shown where they hid. Then the next person wears the glasses. After the last turn the standings show for 9 seconds and the platform round ends.
+5. **Recap, 9 seconds.** Everyone is shown where they hid. Then the same wearer's next hunt is called ("Hunt 2 of 2"). After the last one the standings show for 9 seconds and the platform round ends.
 
 ### The 45 seconds, designed
 
@@ -92,17 +92,17 @@ The server judges sight from the head pose **in the house's own frame and measur
 
 ## Who plays, and how many
 
-The glasses are one seat and are a device, not a person. **1 to 32 people** join on phones (`players` 1 to 33). Everybody but the wearer hides at once, so a full house is 31 mice in one 12.6 m² house: about one mouse to 0.4 m² of floor, with 54 props to hide among and six holes to queue at. Past that the houses have nowhere left to hide and a phone's own mouse is hard to pick out, so 32 is where the roster stops; the platform's ceiling is 64.
+The glasses are one seat, and whoever joined as them is a player: the giant in every hunt, with a name, a colour and a row in the standings. **Up to 32 people** join on phones (`players` 1 to 33) and nobody on a phone is ever given the glasses. Everybody on a phone hides at once, so a full house is 32 mice in one 12.6 m² house: about one mouse to 0.4 m² of floor, with 54 props to hide among and six holes to queue at. Past that the houses have nowhere left to hide and a phone's own mouse is hard to pick out, so 32 is where the roster stops; the platform's ceiling is 64.
 
-A big room cannot give everyone the glasses in one game. **Turns with the glasses** caps how many people seek (3, 5, 8, or everyone; 8 by default, about 25 minutes): the first few of a shuffle do. In the same room, Play again continues from the next person in line. A pass counts as an offer. In a crowd the stock of props and crumbs grows, dust trails thin out, and a catch pays less, so a turn with the glasses pays about the same at every room size (measured: README).
+**Hunts for the giant** sets how many hunts the one wearer plays (1 to 4; 2 by default, about 5 minutes). Nothing remembers who wore, so Play again keeps the same giant. In a crowd the stock of props and crumbs grows, dust trails thin out, and a catch pays less, so a turn with the glasses pays about the same at every room size (measured: README).
 
 ## A real party
 
 - **A phone that sleeps, locks or drops.** After 3 seconds without it, its mouse is minded by the computer until the phone returns. It drops any crumb, hides and freezes. It cannot pick up food, trigger gadgets, haunt or score while the computer is in charge. The player keeps points already earned.
 - **A phone that reloads** comes back to the same seat and the same mouse.
 - **The glasses come off, or the session ends.** The clock, house and mouse abilities freeze at the first missed sample. The screens show Paused. An interruption over 2.5 seconds requires a steady headset for 600 ms to resume. A session can be ended and entered again mid-evening: the house is put down again and the turn carries on. Ninety seconds unworn in a turn ends that turn.
-- **Somebody refuses their turn.** "Not this time: pass the glasses on" is on the wearer's own phone before the turn starts. If their phone is gone, or 20 seconds have gone by without the turn starting, anybody's phone can skip it ("… is not coming?").
-- **Late joiners** watch the game in progress (the platform tells them "You are watching this round") and play from the next game. **Leavers**: their mouse carries on by itself for the turn and their turn with the glasses is skipped. Before **Play again** the platform's lobby asks the host to remove a leaver's seat.
+- **Nobody puts the glasses on.** Once they have been off a head for a minute before a hunt starts, the phones are offered **Skip this hunt** ("… is not coming?"). It moves to the same giant's next hunt, or to the results. No phone can start, end or skip a hunt while the glasses are on a head.
+- **Late joiners** watch the game in progress (the platform tells them "You are watching this round") and play from the next game. **Leavers**: their mouse carries on by itself for the turn. Before **Play again** the platform's lobby asks the host to remove a leaver's seat.
 - **Long names and small screens.** A name of sixteen wide letters wraps or is cut short on every screen, never pushing anything off it. A phone's view starts under the platform's bar even when a long name wraps that bar onto two rows. The results put 32 names in four columns on a TV; the finale shows the top nine and says the rest are on the phones, where each phone leads with its own place.
 - **Between games** the host can change house, house rule, times, the number of turns, music and tuning; Play again keeps the room.
 
@@ -123,11 +123,10 @@ Nothing the wearer must read depends on a dark fill: on see-through lenses black
 | --- | --- |
 | TV and glasses (the public view) | The seeker's head pose and the house's size; props, mice, crumbs and dust **in sight of the head on this tick** (in Lights out, also inside the torch), real and pretend props in one list with random ids; clock; scores; events. Nothing about the house during the hide. Everything after the turn ends. |
 | A hider's phone | The public view plus every mouse, prop and crumb, its own state and how closely it is watched. |
-| The wearer's own phone | The public view only. It is the seeker's device too. |
 
 Sight is decided on every simulation tick and nothing lingers. Real props go through the same test as pretend ones, so coming into view does not give a pretend prop away, and a pretend prop gets a fresh id each time it disguises. A haunted prop is a real prop to the seeker's screens: no flag says a ghost is moving it. A poke is accepted for half a second after its target was last shown. Events that are sounds are leads and are sent wherever they happen: a squeak and a yelp (blurred), a gadget, a door, a mouse hole, the golden crumb's room. None of them says which mouse.
 
-The rule is tested on every tick of every rule test (`tests/harness.ts` `check()`): no mouse, prop, crumb or puff out of sight is in the seeker's view, the wearer's phone is exactly the empty seeker view, and nothing is sent before the hunt. `tests/room.test.ts` repeats it over real sockets.
+The rule is tested on every tick of every rule test (`tests/harness.ts` `check()`): no mouse, prop, crumb or puff out of sight is in the seeker's view, the wearer is always the glasses seat and no phone is ever sent the seeker's part, and nothing is sent before the hunt. `tests/room.test.ts` repeats it over real sockets.
 
 ## A hider's phone
 
@@ -139,7 +138,7 @@ Two thumbs: the stick on the left; **Squeak** and **Disguise** (or, for a ghost,
 
 ## Sound
 
-Every event has its own synthesized sound (`src/audio.ts`, 47 of them: each gadget of each house, catch, miss, spot, squeak, yelp, door, dust-bunny pop, the rumble and the thump of a Shake, fooled, golden crumb, crumb home, skip, clock ticks, the sheet lifting, time, and five cues for the room between turns: the next wearer called up, the giant's two footfalls when the house is on the floor and the glasses are on, a hunt held up because the glasses came off, the hunt let go again, and a fanfare for the final standings). A haunted prop is silent on purpose: a sound would tell the seeker which prop is the ghost's. The TV plays all of them, the events panned to where they happened, with a quiet three-part music bed (tiptoe steps for the hide, a walking bass for the hunt, a hurry for the last ten seconds) that the host can switch off. The glasses play the wearer's own pokes and the clock by default, every event or nothing by the tuning table, so a TV in the same room does not echo; the cues between turns and the music are the TV's alone. `tools/sound-check.mjs` renders every sound offline and fails on clipping, on a sound far louder or quieter than the rest, on music that is not well under the effects, and on two event sounds too alike to tell apart.
+Every event has its own synthesized sound (`src/audio.ts`, 47 of them: each gadget of each house, catch, miss, spot, squeak, yelp, door, dust-bunny pop, the rumble and the thump of a Shake, fooled, golden crumb, crumb home, skip, clock ticks, the sheet lifting, time, and five cues for the room between turns: the giant called up for a hunt, the giant's two footfalls when the house is on the floor and the glasses are on, a hunt held up because the glasses came off, the hunt let go again, and a fanfare for the final standings). A haunted prop is silent on purpose: a sound would tell the seeker which prop is the ghost's. The TV plays all of them, the events panned to where they happened, with a quiet three-part music bed (tiptoe steps for the hide, a walking bass for the hunt, a hurry for the last ten seconds) that the host can switch off. The glasses play the wearer's own pokes and the clock by default, every event or nothing by the tuning table, so a TV in the same room does not echo; the cues between turns and the music are the TV's alone. `tools/sound-check.mjs` renders every sound offline and fails on clipping, on a sound far louder or quieter than the rest, on music that is not well under the effects, and on two event sounds too alike to tell apart.
 
 ## Frames and scale
 

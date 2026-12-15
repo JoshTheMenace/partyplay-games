@@ -3,19 +3,21 @@
 A food fight you dodge for real, for XR glasses and phones. One person wears the glasses and stands on a spot in a kitchen.
 Everyone else, up to 32 people, is a chef throwing dinner at them from a phone. The wearer leans and ducks with their real
 body, swats food back at whoever threw it, wipes cream off their own view with a real hand, and ends the turn by punching
-away one big cake the whole room has charged. The TV shows the wearer as an avatar getting messier. The glasses go round, and
-the evening ends with a show of the night's best splats.
+away one big cake the whole room has charged. The TV shows the wearer as an avatar getting messier. Whoever joins as the
+glasses wears them every turn, and the game ends with a show of its best splats.
 
 **Hardware testing is still needed.** The current evidence comes from a stand-in headset, phone-sized browser pages,
 simulated WebXR and socket players. See [the design](DESIGN.md) and [the shared XR layer](../../party-xr/README.md).
 The recording and the test report for this revision live in `output/astra-xr/duck-duck-splat/demo.mp4` and `output/astra-xr/QA.md` in the platform checkout.
 
+2026-12-14: one wearer. The glasses used to go round the room. The recording, the test reports and the measured figures below predate that change.
+
 ## A turn
 
 Each turn is about a minute in the glasses (a quick turn is half that), in one of three kitchens.
 
-1. **Ready.** The game names the wearer on the TV, on their phone and in the glasses, and tells them to stand where they can
-   swing both arms. They pinch to start. A first-time wearer gets a ten-second **lesson** first, off the clock: lean away from
+1. **Ready.** The game names the wearer on the TV, on every phone and in the glasses, and tells them to stand where they can
+   swing both arms. They pinch to start. Before their first turn they get a ten-second **lesson**, off the clock: lean away from
    a slow one, wipe the cream off, swat one back, punch a small big one.
 2. **Warm-up.** The kitchen's plain food only. On a phone you look over your own chef's shoulder at the wearer: drag to aim (a
    ring the shape of the food and a dotted arc show where it goes), let go to throw. Your chef winds up before anything leaves
@@ -26,11 +28,11 @@ Each turn is about a minute in the glasses (a quick turn is half that), in one o
    service bell) to fight back with. Land three and your next throw is a **chef's special**, three at once.
 4. **The big one.** Nobody throws. Every phone taps to charge one cake, up to four tiers, and then it flies. Both hands punch
    it away and every chef wears it, or it buries the wearer.
-5. **Replay.** The TV replays the turn's best moment in slow motion and shows the tally. The glasses go to the next person.
+5. **Replay.** The TV replays the turn's best moment in slow motion and shows the tally. The wearer keeps the glasses on for their next turn.
 
 A hit covers part of the wearer's view in cream until they pass a hand in front of their face (it also slides off by itself).
-Something swatted with a moving hand flies straight back, and that chef's phone is a sheet of cream until they rub it clean
-with a finger.
+A swat sends food back to the chef. Swipe the cream off your phone until the meter fills. Two broad swipes through fresh
+cream work better than rubbing one patch. If the cake comes back, every chef gets a turn to wipe.
 
 After the last turn, the TV and phones replay up to three highlights. In the glasses, a miniature kitchen on a dessert stand
 shows the same plays without moving your view. Watch the winners collect their awards, then check the final scores and
@@ -44,8 +46,8 @@ Safety: feet stay on the spot. Nothing is aimed further than 0.7 m from it or lo
 bob of about 25 cm and never a crouch, nothing comes from behind, every throw has a visible wind-up, anything outside the
 glasses' view gets an arrow at the edge of it, and cream never covers the view for long. Stepping, crouching or jumping out of
 the way scores as a hit, so no rule rewards it. Nothing has to be met with a hand overhead or out to the side: what is
-swatted arrives in front of the face. Anyone can take a **gentle turn** (nothing to duck, slower food, sitting is fine) or
-skip their turn and stay a chef.
+swatted arrives in front of the face. The wearer can make any turn a **gentle turn** (nothing to duck, slower food, sitting
+is fine).
 
 ## Try it
 
@@ -76,42 +78,44 @@ One wears the glasses and sets their phone down. The other aims on the picture a
 | Kitchen | Kitchen tour (a different kitchen each turn), The Midnight Bakery, Neon Noodle Bar, Sundae Service | Kitchen tour |
 | House rules | Classic; Rush hour (no warm-up, faster hands, one more volley); Golden hour (golden food is worth two more) | Classic |
 | Each turn | Full (about a minute), Quick (half a minute) | Full |
-| Turns with the glasses | 4 at most, 8 at most, everyone | 8 (about 15 minutes) |
+| Turns for the wearer | 1, 3, 5 | 3 (about 5 minutes) |
 | Computer chefs | Fill the counter to three, People only | Fill |
 | In the glasses | See-through (the chefs in your room), Virtual (inside the kitchen) | See-through |
-| Gentle turns for everyone | on, off (any wearer can ask for their own) | off |
-| Teach each first-time wearer | on, off | on |
+| Gentle turns for everyone | on, off (the wearer can ask for their own) | off |
+| Teach the wearer before their first turn | on, off | on |
 | Music on the TV | on, off | on |
 | First-run tuning for real glasses | thirteen numbers, each with the symptom that says which way to turn it | see below |
 
 ## Who plays
 
-The glasses are one seat and are a device, not a person. **1 to 32 people** join on phones (the manifest says 1 to 33
-players). Alone, you wear the glasses against three computer chefs.
+The glasses are one seat, and whoever joins as them is a player: they wear the glasses every turn and have a row in the
+scores. **Up to 32 more people** join on phones (the manifest says 1 to 33 players). Alone, the wearer plays against three
+computer chefs.
 
 Why 32 and not the platform's 64. Six chefs stand at the counter at a time: more would leave the wearer's forward view, which
 the safety envelope forbids, and would be more than a wearer can read. Everybody else runs the kitchen: they order food onto
 a chef's tray from three cards and score when it lands, and everybody taps to charge the big one. **Shifts** change the
-counter every few seconds on a three-second call, so with 31 chefs a full turn's six shifts put every one of them at the
-counter (6 × 6 ≥ 31). A Quick turn has time for three shifts. With the same people present, everyone gets a place at the
-counter or a turn wearing the glasses within two played Quick turns. The kitchen remembers the next room seat when the
-glasses change hands. At 64 most people would spend entire turns waiting for a place at the counter.
+counter every few seconds on a three-second call, so with 32 chefs a full turn's six shifts put every one of them at the
+counter (6 × 6 ≥ 32). A Quick turn has time for three shifts. With the same people present, everyone gets a place at the
+counter within two played Quick turns: the rota carries on from one turn to the next. At 64 most people would spend entire
+turns waiting for a place at the counter.
 The room throws about as much however big it is (at most five things in the air; measured 26.0 throws a quick turn
-with eight people and 26.9 with thirty-two), so the wearer is not buried. Only so many people wear the glasses in one
-evening (the host's setting), and the house evens the scores up for those who did not.
+with eight people and 26.9 with thirty-two), so the wearer is not buried. The wearer plays a set number of turns (the
+host's setting), however many people are on phones.
 
 **People coming and going.** A phone that locks, sleeps or reloads comes back to its own seat and carries on. Somebody who
-joins mid-round watches it and plays the next. Nobody whose phone has gone is handed the glasses while somebody after them is
-still in the room, and in a big room a gone phone is not given a place at the counter. Somebody who has left for good keeps
+joins mid-round watches it and plays the next. In a big room a gone phone is not given a place at the counter. If the glasses
+stay off the wearer's head for a minute before a turn, any phone can **Skip this turn**: the room moves on to the wearer's next
+turn, or to the scores. Nobody can skip a wearer who has them on. Somebody who has left for good keeps
 their seat until the host takes it away: back in the lobby the TV says "Wait for disconnected players or remove their
 seats", and **Remove** is beside their name in the host's list.
 
 ## First run on real glasses: checklist
 
 Nothing below has been tried on hardware. Each step says what should happen and which number to turn if it does not. All
-thirteen numbers are in one table that can be opened three ways without touching code: on the TV under **Settings → Game
-rules → First-run tuning for real glasses** (the evening's starting values), in the glasses with **Tune** before a turn, and
-on the wearer's own phone with **Tune**. A change applies at once to every screen. Numbers turned in the glasses are also
+thirteen numbers are in one table that can be opened two ways without touching code: on the TV under **Settings → Game
+rules → First-run tuning for real glasses** (the game's starting values), and in the glasses with **Tune** before a turn.
+A change applies at once to every screen. Numbers turned in the glasses are also
 remembered by the glasses and applied again at the next game (**Reset** in the glasses forgets them).
 
 1. **Serve over https.** `npm start -- --https` on the host computer (a self-signed certificate: accept the warning once on
@@ -135,9 +139,9 @@ remembered by the glasses and applied again at the next game (**Reset** in the g
    - No swat counts at all: the cameras may lose a fast hand. Open **Tune**, turn **Swat speed** down by hand and **Swat
      grace** up, and note what speed real tracking reports.
    - The pinch on a button is not picked up: the buttons are 23 cm by 17 cm at 1.5 m (9° by 6.5°) and take a pinch 10 cm
-     outside their edge. The same four buttons are on the wearer's phone.
-6. **Pinch to start** (pinch at the card or at nothing; the wearer's phone has **Start my turn**, and after 30 seconds the
-   turn starts by itself). The first turn begins with the lesson, one line at a time on the banner:
+     outside their edge.
+6. **Pinch to start** (pinch at the card or at nothing; with anybody on a phone in the room, the turn starts by itself after
+   30 seconds). The first turn begins with the lesson, one line at a time on the banner:
    - **Lean out of its way.** A slow pie with a ring that closes as it arrives. If the ring or the pie is outside the
      display until late: **Flight time** up (slower food flies the same curve, so this never makes it come from higher).
    - **Wave a hand past your face.** Cream is put on your view. If one splat hides the whole display: **Cream size** down. If
@@ -157,8 +161,8 @@ remembered by the glasses and applied again at the next game (**Reset** in the g
    - The whistle of each throw should come from the side of the chef who threw it.
 8. **Take the glasses off mid-turn.** The clock should stop within 1.5 s ("Paused" on the TV), and resume just after they are
    back on. End the XR session and enter again: the turn should still be there.
-9. **Hand over.** After the replay the next person is named. A measured swat speed stays for the evening, until somebody
-   measures their own or turns the number by hand.
+9. **The next turn.** After the replay the wearer's next turn is named. A measured swat speed stays for the game, until
+   they measure again or turn the number by hand.
 10. **Try see-through.** Change **In the glasses** between rounds. The kitchen is not drawn; the chefs stand on your floor,
     and the real TV is in view (it hides nothing in this game).
 
@@ -264,12 +268,13 @@ player controls and use extra sockets to fill larger rooms.
 
 | Scenario | What to look for |
 | --- | --- |
-| `loop` | Two players take turns, complete the lesson, use Splat Cam, see the show and start again. |
-| `full` | Two browser phones and 30 socket chefs rotate through a full counter, order and charge together. |
+| `loop` | The wearer plays three turns against two phones, completes the lesson, the phones use Splat Cam, see the show and start again. |
+| `full` | Two browser phones and 30 socket chefs rotate through a full counter, order and charge together; phones skip the turns the wearer does not start. |
 | `solo` | The glasses play against computer chefs through results and replay. |
-| `party` | Reload, tracking loss, late arrivals, a seated turn and a change of rules between evenings. |
+| `party` | Reload, tracking loss, late arrivals, a skipped turn, a seated turn and a change of rules between rounds. |
 | `pinch` | The wearer points at the cards in the glasses and presses each button with a pinch. |
 | `qa-touch.mjs` | Touch controls work on the stand-in, including a short tap and cancel. |
+| `qa-room.mjs` | In real time, a phone joins and readies before the glasses do: the glasses' player wears every turn, through the results and Play again. |
 
 Each room report records the actions attempted and what the screens showed. See the run list in `output/astra-xr/QA.md`
 for builds, modes actually exercised, failures and follow-up checks. The separate photo check covers 18 views,
@@ -314,7 +319,8 @@ that need one served.
 
 - `driver.mjs`: a scripted wearer for the stand-in headset (springs for head and hands, a person's reaction delay), thumbs
   that drag, rub and tap on phone pages, and seats that are only a socket.
-- `qa.mjs`: the five real-room scenarios above (`DDS_QA=loop | solo | full | party | pinch`).
+- `qa.mjs`: the five real-room scenarios above (`DDS_QA=loop | solo | full | party | pinch`), on the recorder's stepped clock.
+- `qa-room.mjs`: the phone-first room above, against a served build.
 - `demo.mjs` and `compose.mjs`: the demo scenario, and the step that lays out the four screens with captions and sound.
 - `balance.ts`, `sound-check.mjs`, `cost.mjs`: the measurements above.
 

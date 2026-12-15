@@ -2,7 +2,9 @@
  * The balance, as bands round what tools/balance.ts measured (README "Measured numbers"): whoever moves is hit less and
  * scores more, a middling wearer and the best chef finish about level, a full house neither buries the wearer nor leaves
  * anybody with nothing to do, and a slow connection does not change who comes out ahead. A scripted wearer against scripted
- * and computer chefs, quick turns, three evenings a row: the sim is seeded, so these are the tool's own numbers.
+ * and computer chefs, quick turns, five three-turn games a row (fifteen turns, as five people gave when everybody took one):
+ * the sim is seeded, so these are the tool's own numbers. The "Measured" figures below were taken before the one-wearer
+ * change of 2026-12-14; the bands are unchanged and still hold.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,7 +12,7 @@ import { LINE } from '../src/model';
 import { measure } from '../tools/balance';
 import { evening } from './players';
 
-const row = (people: number, skill: number, extra = {}, lagMs = 0) => measure(people, skill, extra, lagMs, 3, 'quick');
+const row = (people: number, skill: number, extra = {}, lagMs = 0) => measure(people, skill, extra, lagMs, 5, 'quick');
 const within = (value: number, low: number, high: number, what: string) => assert.ok(value >= low && value <= high, `${what}: ${value.toFixed(2)} is outside ${low} to ${high}`);
 
 test('skill decides it: a statue is hit most and scores least, a sharp wearer the other way round, and a middling one finishes about level with the best chef', () => {
@@ -27,14 +29,12 @@ test('skill decides it: a statue is hit most and scores least, a sharp wearer th
 });
 
 test('room size: the wearer is hit about as often alone, in a small room and in a full house, and thirty-one chefs throw no more than seven', () => {
-  const solo = row(1, .55), three = row(3, .55), eight = row(8, .55), full = row(32, .55, { wearers: 4 });
+  const solo = row(1, .55), three = row(3, .55), eight = row(8, .55), full = row(32, .55);
   // Measured: 23%, 28%, 27% and 26% of throws land; 15.7, 17.6, 26.0 and 26.9 thrown in a quick turn.
   for (const [name, room] of [['alone', solo], ['three people', three], ['eight people', eight], ['thirty-two people', full]] as const) within(room.landed, .16, .38, `throws landing, ${name}`);
   assert.ok(Math.abs(full.landed - three.landed) < .1, 'a full house is no harder on the wearer than a small room');
   within(full.thrown / eight.thrown, .8, 1.2, 'throws in a turn, thirty-two people against eight');
   within(full.pot / three.pot, .6, 1.6, 'what a turn in the glasses is worth, full house against three people');
-  // An evening in which four of thirty-two wore the glasses: everyone else is credited, by the house, with about a turn's worth.
-  within(full.house, 4, 16, 'the house credit to those who never wore the glasses');
 });
 
 test('house rules and kitchens move the numbers a little, not the game: each stays inside the same bands', () => {
@@ -54,16 +54,16 @@ test('the latency policy holds: a pose a quarter of a second late changes neithe
 
 test('a full house, turn by turn: nobody is idle, and the counter is never more than six', () => {
   const seenAt = new Map<number, Set<string>>(); let widest = 0, pumped = 0;
-  const night = evening(32, .55, 7, 'quick', { wearers: 4 }, 0, table => {
+  const night = evening(32, .55, 7, 'quick', {}, 0, table => {
     const s = table.state; if (s.turns.phase !== 'live') return; widest = Math.max(widest, s.line.length);
     for (const index of s.throwers) { const jobs = seenAt.get(s.turns.turn * 100 + index) ?? new Set<string>(); seenAt.set(s.turns.turn * 100 + index, jobs); if (s.line.includes(index)) jobs.add('counter'); else if (s.th[index].cards.length && (s.stage === 'warm' || s.stage === 'frenzy')) jobs.add('kitchen'); if (s.stage === 'charge') { jobs.add('charge'); pumped += s.th[index].pumps > 0 ? 1 : 0; } }
   });
-  assert.equal(night.turns.length, 4); assert.equal(widest, LINE);
-  for (const turn of night.turns) assert.equal(turn.throwers.length, 31, 'everybody but the wearer is a chef');
+  assert.equal(night.turns.length, 3); assert.equal(widest, LINE);
+  for (const turn of night.turns) assert.equal(turn.throwers.length, 31, 'everybody on a phone is a chef');
   // Every chef of every turn had the counter or the kitchen's order cards in front of them while food flew, and the big one to charge.
   for (const [key, jobs] of seenAt) assert.ok((jobs.has('counter') || jobs.has('kitchen')) && jobs.has('charge'), `turn ${Math.floor(key / 100)}, chef ${key % 100}: ${[...jobs].join(', ') || 'nothing to do'}`);
-  assert.equal(seenAt.size, 4 * 31); assert.ok(pumped > 0);
-  // Over an evening the counter is shared: with four turns of at least two shifts, at least half the room has stood at it.
+  assert.equal(seenAt.size, 3 * 31); assert.ok(pumped > 0);
+  // Over a game the counter is shared: with three turns of at least two shifts, at least half the room has stood at it.
   const stood = new Set([...seenAt].filter(([, jobs]) => jobs.has('counter')).map(([key]) => key % 100));
-  assert.ok(stood.size >= 16, `${stood.size} of 32 stood at the counter in four quick turns`);
+  assert.ok(stood.size >= 16, `${stood.size} of 31 stood at the counter in three quick turns`);
 });

@@ -6,12 +6,12 @@ The person in the glasses needs help. Every helper has a useful piece of evidenc
 
 ## Around the bench
 
-1. One device joins as the glasses. The wearer can also keep their own phone seat, which is silent during that turn. With just the glasses, three computer advisers play against the wearer. With one or two people advising, computer players fill the empty speaking parts.
+1. One person joins as the glasses. They are the inventor for the whole game: they wear the glasses every turn and score with everyone else. Nobody on a phone is ever offered the glasses; decide who wears them before you start. With just the glasses, three computer advisers play against the wearer. With one or two people advising, computer players fill the empty speaking parts.
 2. The wearer stays in one spot. Point at a part or its number plate. Pinch until the ring fills, or release early to cancel. A downward stroke works on levers, bells and cakes. Lift bottles or hives. The one-second hold works everywhere. Release before a second selection.
 3. Helpers read a true clue out loud. Liars get a plausible false one and the right answer. Everyone can improvise. A phone shows the same paint, symbol and left-to-right numbers as the bench, plus live aim and hold progress. Tap a number, then plant a flag or use the one stamp for this turn.
 4. Once per turn the inventor can pinch **Scan** above the bench. One true clue appears for everyone. Spend it to break a tie or save it for the second half of a hard machine.
 5. The last machine’s result opens a private prediction on every advising phone. Guess who the inventor will accuse. The result lasts up to 10 seconds and ends early after the animation if all connected advisers have voted. Predictions close before the TV shows which card the inventor points at. The inventor has 16 seconds to check the named cards and the track record of each public flag. Hold one name for 800 ms. The cards turn over in order, followed by personal gains, rankings and the next handoff.
-6. Final scores stay in the same XR session for 14 seconds. A phone or the glasses can start a rematch. Waiting players get priority. Let the timer expire for the platform results and lobby replay.
+6. Final scores stay in the same XR session for 14 seconds. A phone or the glasses can start a rematch with the same inventor. Let the timer expire for the platform results and lobby replay.
 
 ## Machines
 
@@ -51,8 +51,8 @@ A failed first pick ends the machine. Time running out counts as a spoiled machi
 
 ## Pacing and comfort
 
-The short option is **Quick**, **Two**, **20 seconds**. Party gives two to four turns. Tour gives up to two turns each, capped at eight. Quick gives one. These caps keep a 63-phone room moving. At capacity there are seven crews of eight or nine advisers and one wearer. All 63 scores appear on the TV. Each phone also shows its owner’s rank. Rematches and lobby replays reset scores and keep the room’s wearing order. Taking a turn or passing moves that person to the back.
+The short option is **Quick**, **Two**, **20 seconds**. Quick is one turn, Party two and Tour three, all for the same wearer with a fresh set of machines, clues and liars each time. Eight or more phones form seven crews; at capacity that is seven crews of nine and one wearer. All 64 scores appear on the TV. Each phone also shows its owner’s rank. Rematches and lobby replays reset scores and keep the wearer. To change who wears the glasses, finish the game and have the next person join as the glasses.
 
 No walking, jumping, ducking or real grabbing is required. The bench faces the wearer at eye height after handoff, re-entry and pause recovery. The TV can cut to the action and drop the scientist through the floor. The wearer’s camera stays under head tracking. Flying blobs shrink away before reaching the wearer and the visor mark is brief and off-centre. Reduced motion removes splats, flashes and TV shake. In see-through AR the workshop walls disappear. Additive optics get bright names, flags and speech.
 
-If the glasses go quiet, machine time stops immediately. The room shows a pause after the shared grace period, then waits for a stable worn pose. A 45-second pause abandons the turn. Players can pass before play. After 12 seconds anyone can skip an unattended ready seat. A disconnected individual adviser gets temporary computer advice. Returning players can replace an automatic flag but their own submitted choices stay locked. Large crews can carry a missing member.
+If the glasses go quiet, machine time stops immediately. The room shows a pause after the shared grace period, then waits for a stable worn pose. A 45-second pause abandons the turn. If the glasses stay off for a minute before a turn starts, phones get **Skip this turn**, which moves to the same wearer's next turn or the scores; nobody can skip a wearer who has them on. Glasses that leave the room for a minute before a turn lose that turn by themselves. A disconnected individual adviser gets temporary computer advice. Returning players can replace an automatic flag but their own submitted choices stay locked. Large crews can carry a missing member.

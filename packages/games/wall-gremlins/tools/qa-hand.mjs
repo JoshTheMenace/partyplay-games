@@ -1,13 +1,13 @@
 import { Quaternion, Vector3 } from 'three';
 
 export const people = ['Oskar'];
-export default async function play({ tv, eye, phones, hand, check, until, seen, move, pinch, click, photo }) {
+export default async function play({ tv, eye, hand, check, until, seen, move, pinch, photo }) {
   const view = () => eye.evaluate(() => window.__wallGremlins?.view);
   const ready = await until('first wisp lesson', view, v => v.turn.phase === 'ready' && v.lesson?.step === 0);
   for (const phase of ['ready', 'live']) {
     if (phase === 'live') {
-      await click(phones.find(p => p.name === ready.turn.wearerName).p, 'Start my turn');
-      await until('landing cooldown over', view, v => v.turn.phase === 'live' && v.turn.totalMs - v.turn.remainingMs > 450);
+      // Nobody on a phone starts the turn: with the lesson left unfinished it starts by itself, a minute and a half after the glasses went on.
+      await until('the turn to start by itself', view, v => v.turn.phase === 'live' && v.turn.totalMs - v.turn.remainingMs > 450, 100000);
     }
     const { from, to, target } = await eye.evaluate(phase => {
       const { view, house, hops } = window.__wallGremlins, from = view.wearer.node;

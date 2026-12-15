@@ -10,8 +10,10 @@ const COLORS = ['#ffd24a', '#ff5748', '#28c6e7', '#78d955', '#b58aff', '#ff9f43'
 /** A hand as a test places it: palm centre, and whether it is open or pinching. The fingertip sits 8 cm ahead of the palm. */
 export type Hand = { at: Vec3; open?: boolean; pinch?: boolean };
 export type Game = ReturnType<typeof game>;
-export function game(options: { phones?: number; settings?: unknown; seed?: number } = {}) {
-  const players = [{ id: SPECS, name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, ...Array.from({ length: options.phones ?? 2 }, (_, i) => ({ id: `p${i}`, name: String(i).padStart(2, '0') + (i % 2 ? 'M' : 'W').repeat(14), color: COLORS[i % COLORS.length] }))];
+/** `phoneFirst` seats the phones before the glasses, as when someone joins on a phone before the glasses arrive. */
+export function game(options: { phones?: number; settings?: unknown; seed?: number; phoneFirst?: boolean } = {}) {
+  const specs = { id: SPECS, name: 'Glasses', color: '#ffffff', lobbyChoice: { xr: 'headset', standIn: true } }, phones = Array.from({ length: options.phones ?? 1 }, (_, i) => ({ id: `p${i}`, name: String(i).padStart(2, '0') + (i % 2 ? 'M' : 'W').repeat(14), color: COLORS[i % COLORS.length] }));
+  const players = options.phoneFirst ? [...phones, specs] : [specs, ...phones];
   let now = 1000, lag = 40, selects = 0, was = false, head: { p: Vec3; yaw: number; pitch: number } = { p: [0, .72, .55], yaw: 0, pitch: -.9 };
   const inputs = new Map<string, Input>(players.map(player => [player.id, rules.neutralInput()]));
   const state: State = rules.create({ roomId: 'room', roundId: 'round', players, seed: options.seed ?? 7, nowMs: now }, rules.validateSettings(options.settings ?? {}));
@@ -63,6 +65,8 @@ export function game(options: { phones?: number; settings?: unknown; seed?: numb
       const view = g.view(); assertSerializable(view); assertSerializable(rules.outcome(state));
       for (const player of players) assert.equal(rules.playerView(state, player.id, { nowMs: now, phase: 'playing' }), null);
       assert.equal(view.cars.length, view.drivers.length); assert.equal(view.scores.length, view.roster.length);
+      // One wearer: the glasses seat is the giant for every turn, and never drives.
+      assert.equal(view.wearer, view.phase === 'finale' || view.phase === 'done' ? null : SPECS); assert.equal(view.roster[0].id, SPECS); assert(!view.drivers.includes(SPECS));
     },
   };
   return g;

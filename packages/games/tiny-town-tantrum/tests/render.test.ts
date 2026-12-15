@@ -14,7 +14,7 @@ import { mountWearer } from '../src/wearer';
 import { bearing, frameDriver, roadYaw } from '../src/chase';
 import { Autopilot, MouseHand } from '../src/hands';
 import { TvHud, standings } from '../src/hud';
-import { CAR, CHUTE, D, DISTRICTS, FLAT, HELD, LOTS, PLAZA, W, keepOnStreet, type CarWire, type District, type Happening } from '../src/model';
+import { CAR, CHUTE, D, DISTRICTS, FLAT, HELD, LOTS, PLAZA, SKIP_MS, W, keepOnStreet, type CarWire, type District, type Happening } from '../src/model';
 import { loadKit } from '../src/render/kit';
 import { buildWorld, mixCars } from '../src/render/world';
 import { SPECS, STEP, game } from './harness';
@@ -81,11 +81,11 @@ test('one frame of stand-in click makes a single pat, even without a hover sampl
   }
 });
 
-test('all 32 names survive a tie and a one-person margin on the public scoreboard', () => {
-  const g = game({ phones: 32, settings: { format: 'sprint' } });
-  g.act(g.view().wearer!, { kind: 'skip', turn: g.view().turn }); const view = g.view();
+test('all 33 names, the giant’s among them, survive a tie and a one-person margin on the public scoreboard', () => {
+  const g = game({ phones: 32, settings: { turns: 1 } });
+  g.advance(SKIP_MS + 100); g.act('p0', { kind: 'skip', turn: g.view().turn }); const view = g.view();
   const markup = () => renderToStaticMarkup(createElement(TvHud, { view }));
-  const tie = markup(); assert.match(tie, /32 share first place/);
+  const tie = markup(); assert.match(tie, /33 share first place/);
   assert.match(tie, /data-columns="3"/); assert.match(tie, /--rows:11/);
   for (const seat of view.roster) assert(tie.includes(seat.name));
   view.scores[31] = 100;
@@ -141,7 +141,7 @@ test('the exported GLB loads all three districts and fits the stereo geometry bu
     const view = g.view(); view.turn = district + 1; view.events = events; view.mark = [110, 150, 100]; view.gaze = [40, 100, 1];
     view.cars.forEach((car, index) => { car[5] = index % 2 ? 19 : 51; if (index % 4 === 3) car[4] = CHUTE; });
     world.update(view, view.cars, pose, -1, null, .3, .05);
-    assert.equal(world.town.cars, 31); assert.equal(view.district, district as District);
+    assert.equal(world.town.cars, 32); assert.equal(view.district, district as District);
     let triangles = 0, calls = 0;
     scene.updateMatrixWorld(true);
     scene.traverseVisible(node => {

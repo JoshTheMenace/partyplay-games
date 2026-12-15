@@ -12,17 +12,16 @@ function RoomName({ house, room }: { house: House; room: House['rooms'][number] 
 }
 export function PlanMap({ view, house, nowMs, mine, scout, onVent, className = '' }: { view: View; house: House; nowMs: number; mine?: Gremlin; scout?: number; onVent?(vent: number): void; className?: string }) {
   const { plan, nodes, vents, machines } = house, W = plan.x1 - plan.x0, H = plan.z1 - plan.z0, wearer = nodes[view.wearer.node] ?? nodes[house.start];
-  // A thumb is bigger than a vent on this plan: a tap anywhere picks the vent nearest to it.
   const tap = (event: PointerEvent<SVGSVGElement>) => {
     const matrix = event.currentTarget.getScreenCTM();
     if (!matrix || !event.isPrimary || event.button !== 0) return;
     const { x, y: z } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()), vent = house.ventNear(x, z);
-    if (onVent && Math.hypot(vents[vent].x - x, vents[vent].z - z) < 2.6) onVent(vent);
+    if (vent >= 0) onVent?.(vent);
   };
   /** A machine's way is shut in its present position. */
   const shut = (machine: number) => { const gate = machines[machine].door !== undefined ? house.doors[machines[machine].door!].gate : house.edges.find(edge => edge.gate?.m === machine)?.gate; return !!gate?.shut.includes(view.machines[machine]); };
   const points = (poly: readonly (readonly [number, number])[]) => poly.map(point => point.join(',')).join(' ');
-  return <svg className={`wg-plan ${className}`} viewBox={`${plan.x0} ${plan.z0} ${W} ${H}`} role="group" aria-label={`Plan of ${house.name}. Tap a vent to ${scout === undefined ? 'run there' : 'scout the room'}.`} onPointerDown={tap}>
+  return <svg className={`wg-plan ${className}`} viewBox={`${plan.x0} ${plan.z0} ${W} ${H}`} role="group" aria-label={`Plan of ${house.name}. Tap a room or vent to ${scout === undefined ? 'run there' : 'scout the room'}.`} onPointerDown={tap}>
     {house.rooms.map(room => <polygon key={room.id} className="wg-plan-room" data-here={!!mine && vents[mine.vent]?.room === room.id} points={points(room.poly)} style={{ fill: room.tone }}/>)}
     {house.pits.map((pit, index) => { const hatch = machines.findIndex(machine => machine.kind === 'hatch' && machine.pit === index); return hatch >= 0 && !shut(hatch) ? null : <polygon key={index} className="wg-plan-pit" points={points(pit.poly)}/>; })}
     {machines.map((machine, index) => machine.kind === 'bridge' && !shut(index) ? <line key={index} className="wg-plan-bridge" x1={machine.from![0]} y1={machine.from![1]} x2={machine.to![0]} y2={machine.to![1]}/>

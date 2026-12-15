@@ -1,7 +1,6 @@
-export default async function play({ tv, eye, phones, hand, other, check, until, move, point, photo }) {
+export default async function play({ tv, eye, hand, other, check, until, move, point, photo }) {
   const view = () => tv.evaluate(() => window.__dds?.view);
   const ready = await until('wearer ready', view, v => v.phase === 'ready' && v.base.teach);
-  const wearer = phones.find(p => p.name === ready.base.roster[ready.base.wearer].name);
   await until('Measure my swat visible', () => eye.evaluate(() => window.__dds?.where?.('measure')), Boolean);
   await point('Measure my swat', [-.3675, 1.39, -1.49]);
   // A slow frame can already have put a practice throw in the results.
@@ -9,9 +8,8 @@ export default async function play({ tv, eye, phones, hand, other, check, until,
   const lob = [...practice.shots, ...practice.results].find(s => s.l);
   check('The pinch opened swat practice on TV', practice.phase === 'ready' && !!lob, { kind: lob?.kind, calibration: practice.calib });
   await photo(tv, '01-swat-practice');
-  if (!practice.calib[2]) await wearer.p.getByRole('button', { name: 'Stop measuring', exact: true }).click({ timeout: 5000 }).catch(async error => {
-    if ((await view()).calib?.[2] === 0) throw error;
-  });
+  // Nobody holds a phone for the wearer: the measuring is stopped with the glasses' own button.
+  if (!practice.calib[2]) await eye.evaluate(() => window.__dds?.press?.('measure'));
   const card = await until('start card', view, v => v.phase === 'ready' && !v.calib);
   await point('Pinch to start', [0, 1.65, -1.5]);
   const live = await until('live lesson', view, v => v.phase === 'live' && v.stage === 'lesson');

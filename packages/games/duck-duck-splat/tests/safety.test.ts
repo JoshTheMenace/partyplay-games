@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Vec3 } from '../../../party-xr/src/pose';
 import { HEAD_PAD, closestPass, shotAt, shotEnds } from '../src/flight';
-import { AMMO, ARENA, CAKE, GADGET, HOUSE, KINDS, KITCHENS, KITCHEN_IDS, LINE, PLAN, POINTS, REACH, SHIFT, SWING_MS, TUNE_KEYS, TUNE_SPEC, VISOR, VOLLEY_MS, aimPoint, cakeRadius, clampAim, fanOf, foodsOf, lineOf, place, placeAngles, planOf, snapTune, tuned, type Kind, type Reach, type Shot } from '../src/model';
+import { AMMO, ARENA, CAKE, GADGET, HOUSE, KINDS, KITCHENS, KITCHEN_IDS, LINE, MAX_PEOPLE, PLAN, POINTS, REACH, SHIFT, SWING_MS, TUNE_KEYS, TUNE_SPEC, VISOR, VOLLEY_MS, aimPoint, cakeRadius, clampAim, fanOf, foodsOf, lineOf, place, placeAngles, planOf, snapTune, tuned, type Kind, type Reach, type Shot } from '../src/model';
 import { rules } from '../src/server';
 import { lobFrom } from '../src/sim.server';
 import { coverage, drip, dripRate, edgeCue, splat, type Blob } from '../src/visor';
@@ -79,7 +79,7 @@ test('no deep ducking: nothing is aimed under 0.8 m, what must be ducked never c
   // Gentle turns, in every kitchen and under every house rule: nothing that has to be ducked is dealt, ordered or thrown, and nobody earns a special.
   for (const kitchen of KITCHEN_IDS) for (const rule of RULES) {
     const kinds = new Set<Kind>(); let specials = 0;
-    const { table } = evening(9, .4, 11, 'quick', { kitchen, rule, gentle: true, wearers: 4 }, 0, t => { for (const flight of t.state.flights) { kinds.add(flight.kind); if (flight.s) specials++; } for (const chef of t.state.th) for (const kind of chef.cards) kinds.add(kind); });
+    const { table } = evening(9, .4, 11, 'quick', { kitchen, rule, gentle: true }, 0, t => { for (const flight of t.state.flights) { kinds.add(flight.kind); if (flight.s) specials++; } for (const chef of t.state.th) for (const kind of chef.cards) kinds.add(kind); });
     assert(table.view().base.gentle); assert(![...kinds].some(kind => AMMO[kind].shape === 'disc'), `${kitchen}/${rule}: ${[...kinds]}`); assert.equal(specials, 0); assert(kinds.size >= 4, 'there is still plenty to throw');
   }
 });
@@ -125,9 +125,9 @@ test('hands stay in front of the cameras: a practice pie floats in near the eye 
   }
 });
 test('nothing unannounced: every throw has a wind-up every screen can see, volleys and shift changes are called ahead, and the big one counts down', () => {
-  for (const [people, rule] of [[0, 'classic'], [5, 'rush'], [13, 'golden']] as const) {
+  for (const [people, rule] of [[1, 'classic'], [5, 'rush'], [13, 'golden']] as const) {
     const wound = new Map<number, number>(), seen = new Set<number>(), calls = { volley: Infinity, shift: Infinity, cake: Infinity }; let throws = 0, was = { volleyAt: 0, shiftAt: 0, stage: '' };
-    evening(people, .5, 4, 'quick', { rule, wearers: 4 }, 0, t => {
+    evening(people, .5, 4, 'quick', { rule }, 0, t => {
       const s = t.state, view = s.volleyAt !== was.volleyAt || s.shiftAt && !was.shiftAt || s.stage !== was.stage ? t.view() : { volleyAt: was.volleyAt, shiftAt: s.shiftAt, stage: s.stage, cake: [0, 0, 0], base: { next: s.next } };
       for (const flight of s.flights) if (flight.by >= 0 && !seen.has(flight.id)) { seen.add(flight.id); if (flight.s && flight.s !== flight.id) continue; throws++; const since = flight.t0 - (wound.get(flight.by) ?? flight.t0); assert(since >= SWING_MS - 20, `a ${flight.kind} left the hand after ${since} ms of wind-up`); if (s.roster[flight.by].bot && !flight.v) assert(since >= 400, 'computer chefs wind up longer'); }
       for (const index of s.line) { const chef = s.th[index]; if (!chef.windAt && !chef.fire) wound.delete(index); else if (!wound.has(index)) wound.set(index, chef.windAt || chef.fire!.at - SWING_MS); }
@@ -161,20 +161,20 @@ test('never blind for long: cream is capped, slides off by itself, and faster th
   }
   assert(TUNE_SPEC.drip.max <= 20 && snapTune('drip', 500) === 20);
   // In play, standing still with no hands through a whole frenzy of the messiest kitchen: the view is mostly clear most of the time.
-  for (const kitchen of KITCHEN_IDS) { const { turns } = evening(4, 0, 2, 'full', { kitchen, wearers: 4 }); for (const turn of turns) assert(turn.clear > .45, `${kitchen}: mostly clear for ${Math.round(turn.clear * 100)}% of a turn spent standing still`); }
+  for (const kitchen of KITCHEN_IDS) { const { turns } = evening(4, 0, 2, 'full', { kitchen }); for (const turn of turns) assert(turn.clear > .45, `${kitchen}: mostly clear for ${Math.round(turn.clear * 100)}% of a turn spent standing still`); }
   // Being ruled off the spot, the lesson's practice (after its first bun) and a chili's burn never add cream.
   const t = new Table(2, { ...PLAIN, kitchen: 'noodle' }); t.toLive(); t.deal(t.thrower, 'chili'); t.head = () => ({ p: STILL, left: [.4, 1.2, -.3] }); t.verdict(t.throw(t.thrower, 0, 1.6)!.id); const blobs = t.view().cream.length;
   t.until(() => t.state.results.some(result => result.verdict === 'burn'), VISOR.fireMs + 500); assert.equal(t.view().cream.length, blobs);
 });
 test('the air is never fuller than a wearer can read, and a big room throws no more than a small one, under every house rule', () => {
   const rate = (people: number, rule: typeof RULES[number]) => {
-    let most = 0, counter = 0; const { turns, table } = evening(people, .5, 6, 'full', { rule, wearers: 4, kitchen: 'bakery' }, 0, t => { most = Math.max(most, t.state.flights.filter(flight => flight.by >= 0).length); counter = Math.max(counter, t.state.line.length); });
+    let most = 0, counter = 0; const { turns, table } = evening(people, .5, 6, 'full', { rule, kitchen: 'bakery' }, 0, t => { most = Math.max(most, t.state.flights.filter(flight => flight.by >= 0).length); counter = Math.max(counter, t.state.line.length); });
     return { most, counter, perSecond: turns.reduce((sum, turn) => sum + turn.thrown, 0) / turns.length / (planOf({ length: 'full', rule }).frenzy / 1000), table };
   };
   for (const rule of RULES) {
-    const small = rate(4, rule), typical = rate(8, rule), full = rate(32, rule);
+    const small = rate(4, rule), typical = rate(8, rule), full = rate(MAX_PEOPLE + 1, rule);
     for (const room of [small, typical, full]) { assert(room.most <= Math.max(ARENA.maxFlights, LINE), `${room.most} in the air`); assert(room.counter <= LINE); }
-    assert(full.perSecond < small.perSecond * 1.6 && typical.perSecond < small.perSecond * 1.6, `${rule}: ${small.perSecond.toFixed(2)}, ${typical.perSecond.toFixed(2)} and ${full.perSecond.toFixed(2)} throws a second with 4, 8 and 32 people`);
+    assert(full.perSecond < small.perSecond * 1.6 && typical.perSecond < small.perSecond * 1.6, `${rule}: ${small.perSecond.toFixed(2)}, ${typical.perSecond.toFixed(2)} and ${full.perSecond.toFixed(2)} throws a second with 3, 7 and 32 phones`);
     assert(full.perSecond < 3, 'never more than three throws a second, however many phones');
   }
 });

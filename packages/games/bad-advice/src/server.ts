@@ -1,11 +1,10 @@
 /** A turn runs entirely in the shared room. The TV and wearer receive only public facts. */
 import type { GameRules } from '../../../party-contract/src/index';
-import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrNextWearer, xrTurnOrder, xrWearer, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
-import { createXrRotationStore, offerXrTurn, type XrRotation } from '../../../party-xr/src/rotation.server';
+import { XR_TURN_DEFAULTS, computerFill, computerPlayers, createXrTurns, finishXrTurn, packPose, parseXrSeat, restartXrTurns, roundXrSeats, skipXrTurn, startXrTurn, stepXrTurns, unpackPose, validateXrStart, xrWearer, xrWearerOrder, type XrPose, type XrTurnConfig, type XrTurns } from '../../../party-xr/src/index';
 import { planFor, type Plan } from './bot';
 import { dealClues, dealRig, lieAbout, shuffle, trueClues } from './deck.server';
 import { MAX_PHONES } from './manifest';
-import { CREWS, HOLD, KINDS, PAY, PULL, TIME, cardTargets, clueText, fitting, gripProgress, liarsFor, optionTargets, reachOf, revealMs, roundShapes, stepHand, turnCount, worth, type Action, type Clue, type Hand, type Payout, type Result, type Reveal, type Rig, type Seat, type Secret, type Settings, type Stage, type View } from './model';
+import { CREWS, HOLD, KINDS, PAY, PULL, SKIP_MS, TIME, TURNS, cardTargets, clueText, fitting, gripProgress, liarsFor, optionTargets, reachOf, revealMs, roundShapes, stepHand, worth, type Action, type Clue, type Hand, type Payout, type Result, type Reveal, type Rig, type Seat, type Secret, type Settings, type Stage, type View } from './model';
 
 type Person = Seat & { connected: boolean; score: number; lied: number };
 type Adviser = {
@@ -13,8 +12,8 @@ type Adviser = {
   stamp: 'ready' | 'lit' | 'spent'; points: number; payout: Payout; plan: Plan | null; said: boolean;
 };
 export type State = {
-  headsetId: string; roster: Person[]; rotation: XrRotation;
-  settings: Settings; config: XrTurnConfig; turns: XrTurns; pose: XrPose | null; carried: boolean; headsetAwayAt: number | null;
+  headsetId: string; roster: Person[];
+  settings: Settings; config: XrTurnConfig; turns: XrTurns; pose: XrPose | null; headsetAwayAt: number | null;
   rigs: Rig[]; round: number; stage: Stage | null; t: number; left: number; stepAt: number;
   /** One adviser per person. In large rooms several advisers act together through the same public card. */
   advisers: Adviser[]; cards: string[]; crew: number[]; evidence: number[][]; scanner: boolean; scan: string | null;
@@ -23,32 +22,19 @@ export type State = {
 };
 
 const rand = (state: State) => { state.random = (Math.imul(state.random, 1664525) + 1013904223) >>> 0; return state.random / 4294967296; };
-const rotations = createXrRotationStore();
-const present = (state: State, id: string) => id === state.headsetId || !!state.roster.find(person => person.id === id)?.connected;
-function order(state: State) {
-  const queue = state.rotation.order, here = queue.filter(id => present(state, id));
-  const ids = here.length ? here : queue;
-  return [...ids, ...ids].slice(0, turnCount(ids.length, state.settings.rotation));
-}
+/** Whoever joined as the glasses wears them every turn. Nobody on a phone is offered them. */
+const order = (state: State) => xrWearerOrder(state.headsetId, TURNS[state.settings.length]);
 const live = (state: State) => state.turns.phase === 'live' || state.turns.phase === 'paused';
 const roll = <T>(state: State, list: readonly T[]) => shuffle(list, () => rand(state));
 
-// A phone can sleep while its owner reads the instructions in the glasses. A headset
-// still worn from the previous turn alone is no sign the next person picked it up.
+// Glasses that drop out of the room before a turn starts get a minute to come back. Then that turn is skipped.
 function passAt(state: State) {
   const { turns, headsetAwayAt } = state;
-  if (turns.phase !== 'handoff' && turns.phase !== 'ready') return 0;
-  if (state.rotation.order.length === 1) return headsetAwayAt === null ? 0 : Math.max(turns.phaseAt, headsetAwayAt) + 60000;
-  const waiting = turns.phase === 'handoff' && !state.pose?.worn;
-  if (!waiting && !state.carried) return 0;
-  if (!present(state, xrWearer(turns)!)) return turns.phaseAt + 12000;
-  return waiting ? turns.phaseAt + 60000 : 0;
+  return (turns.phase === 'handoff' || turns.phase === 'ready') && headsetAwayAt !== null ? Math.max(turns.phaseAt, headsetAwayAt) + SKIP_MS : 0;
 }
 
 function deal(state: State) {
-  const wearer = xrWearer(state.turns)!, around = state.roster.filter(person => person.id !== wearer);
-  state.carried = !!state.pose?.worn;
-  if (present(state, wearer)) offerXrTurn(state.rotation, wearer);
+  const around = state.roster.filter(person => person.id !== state.headsetId);
   const groups = around.length > CREWS.length;
   const list = groups ? roll(state, around) : around;
   const desks = groups ? CREWS.slice(0, Math.min(7, Math.ceil(list.length / 2))) : list;
@@ -186,11 +172,11 @@ const oneOf = <T,>(value: unknown, options: readonly T[], message: string): T =>
 
 export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secret | null> = {
   validateSettings(raw) {
-    const value = record(raw ?? {}, ['pace', 'rounds', 'rotation', 'xr']);
+    const value = record(raw ?? {}, ['pace', 'rounds', 'length', 'xr']);
     return {
       pace: oneOf(value.pace ?? 30, [20, 30, 45] as const, 'A contraption gets 20, 30 or 45 seconds.'),
       rounds: oneOf(value.rounds ?? 3, [2, 3, 4] as const, 'A turn has 2, 3 or 4 contraptions.'),
-      rotation: oneOf(value.rotation ?? 'party', ['quick', 'party', 'tour'] as const, 'Choose Quick, Party or Tour.'),
+      length: oneOf(value.length ?? 'party', ['quick', 'party', 'tour'] as const, 'Choose Quick, Party or Tour.'),
       xr: oneOf(value.xr ?? 'vr', ['vr', 'ar'] as const, 'Choose the workshop or your own room.'),
     };
   },
@@ -202,7 +188,7 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     const value = record(raw, ['kind', 'turn', 'round', 'option', 'step', 'stamp', 'card']);
     const { turn, kind, round, option, step, stamp, card } = value;
     if (!whole(turn, 1e6) || !turn) throw new Error('Invalid turn.');
-    if ((kind === 'start' || kind === 'skip' || kind === 'again') && Object.keys(value).length === 2) return { kind, turn };
+    if ((kind === 'start' || kind === 'again' || kind === 'skip') && Object.keys(value).length === 2) return { kind, turn };
     if (kind === 'predict' && whole(card, 6) && Object.keys(value).length === 3) return { kind, turn, card };
     if (whole(round, 3) && card === undefined) {
       if (kind === 'scan' && whole(step, 1) && Object.keys(value).length === 4) return { kind, turn, round, step };
@@ -212,20 +198,19 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     throw new Error('Invalid action.');
   },
   create(ctx, settings) {
-    const { headset, people } = roundXrSeats(ctx.players), bots = computerPlayers(computerFill(Math.max(0, people.length - 1), 3));
-    const roster = [...(people.length ? people : [headset]), ...bots].map(({ id, name, color }, i) => ({
-      id, name, color, bot: i >= Math.max(1, people.length), connected: true, score: 0, lied: 0,
+    // The glasses' seat is the wearer and comes first. The people on phones advise, with computers making up three advisers.
+    const { headset, people } = roundXrSeats(ctx.players), bots = computerPlayers(computerFill(people.length, 3));
+    const roster = [headset, ...people, ...bots].map(({ id, name, color }, i) => ({
+      id, name, color, bot: i > people.length, connected: true, score: 0, lied: 0,
     }));
     const state: State = {
-      headsetId: headset.id, roster, rotation: null!, settings, turns: createXrTurns([headset.id], ctx.nowMs),
+      headsetId: headset.id, roster, settings, turns: createXrTurns(xrWearerOrder(headset.id, TURNS[settings.length]), ctx.nowMs),
       config: { ...XR_TURN_DEFAULTS, turnMs: 300000, recapMs: 10000, finaleMs: 14000, abandonMs: 45000 },
-      pose: null, carried: false, headsetAwayAt: null, rigs: [], stage: null, t: 0, left: 0, stepAt: 0, round: 0, hand: { grip: null, latch: false },
+      pose: null, headsetAwayAt: null, rigs: [], stage: null, t: 0, left: 0, stepAt: 0, round: 0, hand: { grip: null, latch: false },
       advisers: [], cards: [], crew: [], evidence: [], scanner: true, scan: null, done: [], says: [], result: null, tally: [], reveal: null,
       random: ctx.seed >>> 0 || 1, rev: 0, complete: false,
     };
-    const seeded = xrTurnOrder(roster.filter(p => !p.bot).map(p => p.id), Math.floor(rand(state) * 0x7fffffff) + 1);
-    state.rotation = rotations.start(ctx, seeded);
-    state.turns = createXrTurns(order(state), ctx.nowMs); deal(state);
+    deal(state);
     return state;
   },
   applyAction(state, playerId, action, nowMs) {
@@ -235,16 +220,14 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     const adviser = state.advisers.find(item => item.id === playerId);
     switch (action.kind) {
       case 'start':
-        if (!headset && playerId !== xrWearer(turns)) throw new Error('Only whoever wears the glasses can start the turn.');
+        if (!headset) throw new Error('Only whoever wears the glasses can start the turn.');
         if (!state.pose?.worn || !startXrTurn(turns, nowMs, config)) throw new Error(turns.phase === 'handoff' || !state.pose?.worn ? 'Put the glasses on first.' : 'The turn has already started.');
         beginRound(state, 0); return;
-      case 'skip': {
-        if (playerId !== xrWearer(turns) && nowMs - turns.phaseAt < 12000) throw new Error('Give them a moment. Anyone can skip after 12 seconds.');
-        const next = skipXrTurn(turns, nowMs, id => present(state, id));
-        if (!next) throw new Error('The turn has already started.');
-        if (next === 'next') deal(state);
+      case 'skip':
+        // Glasses left off a head must not hold the room: a phone moves on to the wearer's next turn, or to the scores. Nobody else gets them.
+        if (headset || turns.phase !== 'handoff' || nowMs - turns.phaseAt < SKIP_MS) throw new Error('A turn can be skipped once the glasses have been off for a minute.');
+        if (skipXrTurn(turns, nowMs) === 'next') deal(state);
         return;
-      }
       case 'again':
         if (turns.phase !== 'finale') throw new Error('The evening is not over yet.');
         for (const item of state.roster) item.score = 0;
@@ -281,14 +264,12 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
   tick(state, inputs, dtSeconds, nowMs) {
     if (state.complete) return;
     const { turns, config } = state, pose = state.pose = inputs.get(state.headsetId) ?? null;
-    const here = (id: string) => present(state, id);
-    if (!pose?.worn) state.carried = false;
     const pass = passAt(state);
     if (pass && nowMs >= pass) {
-      if (skipXrTurn(turns, nowMs, here) === 'next') deal(state);
+      if (skipXrTurn(turns, nowMs) === 'next') deal(state);
       return;
     }
-    for (const event of stepXrTurns(turns, nowMs, pose && { worn: pose.worn, selects: pose.selects }, config, here)) {
+    for (const event of stepXrTurns(turns, nowMs, pose && { worn: pose.worn, selects: pose.selects }, config)) {
       if (event === 'start') { state.hand.latch = true; beginRound(state, 0); }
       else if (event === 'pause' || event === 'resume') state.hand = { grip: null, latch: true };
       else if (event === 'timeout' || event === 'abandon') settle(state, null, nowMs, true);
@@ -314,15 +295,14 @@ export const rules: GameRules<State, XrPose | null, Action, Settings, View, Secr
     }
   },
   publicView(state, { nowMs }) {
-    // Before play, a positive clock means the turn will pass to the next player.
+    // Before play, a positive clock means the glasses have left the room and the turn is about to be skipped.
     const pass = passAt(state);
     const { turns, pose, stage } = state, playing = live(state) && !!stage;
     const rig = playing && stage !== 'accuse' ? state.rigs[state.round] : null, grip = playing ? state.hand.grip : null;
     const picks = rig ? flags(state) : [];
-    const next = turns.phase === 'recap' && turns.order.length > 1 ? xrNextWearer(turns, id => present(state, id)) : null;
     return {
       rev: state.rev, roster: state.roster.map(({ id, name, color, bot }) => ({ id, name, color, bot })), headsetId: state.headsetId,
-      turn: turns.turn, index: turns.index, turns: turns.order.length, phase: turns.phase, phaseAt: turns.phaseAt, wearer: xrWearer(turns), next: next === state.headsetId ? null : next,
+      turn: turns.turn, index: turns.index, turns: turns.order.length, phase: turns.phase, phaseAt: turns.phaseAt, wearer: xrWearer(turns),
       round: state.round, rounds: state.rigs.length, stage: playing ? stage : null, t: Math.round(state.t), left: pass ? Math.max(1, Math.ceil(pass - nowMs)) : Math.max(0, Math.round(state.left)), total: stage === 'accuse' ? TIME.accuse : state.settings.pace * 1000,
       rig: rig && { kind: rig.kind, options: rig.options.map(option => [...option] as [number, number]), steps: rig.answer.length }, done: rig ? [...state.done] : [],
       grip: grip && [grip.target, Math.round(gripProgress(grip, stage === 'accuse' ? HOLD.card : HOLD.ms) * 100)],

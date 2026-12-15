@@ -5,7 +5,7 @@ import { unpackPose } from '../../../party-xr/src/pose';
 import { XrSfx } from '../../../party-xr/src/sfx';
 import { SOUNDS } from './audio';
 import { Badge, Gains, Pips } from './hud';
-import { KIND, KINDS, PAY, TIME, aimAt, clockText, clueText, deskOf, fitting, liarsFor, optionName, optionTargets, reachOf, suspect, worth, type Action, type Secret, type View } from './model';
+import { KIND, KINDS, PAY, SKIP_MS, TIME, aimAt, clockText, clueText, deskOf, fitting, liarsFor, optionName, optionTargets, reachOf, suspect, worth, type Action, type Secret, type View } from './model';
 import { headline, nameOf, recordOf, revealNow, seatOf, stageOf, standingOf, wearerName } from './show';
 
 type Props = GameViewProps<unknown, Action, View, Secret | null>;
@@ -137,19 +137,16 @@ export function Phone({ publicView, privateView, playerId, sendAction, serverNow
     } catch { setError('Connection lost. Try again.'); }
     finally { busy.current = false; setSending(false); }
   }
-  const me = view.roster.findIndex(seat => seat.id === playerId), wearing = view.wearer === playerId, who = wearerName(view), now = serverNowMs(), liars = liarsFor(view.advisers.length);
+  const me = view.roster.findIndex(seat => seat.id === playerId), who = wearerName(view), now = serverNowMs(), liars = liarsFor(view.advisers.length);
   const sheet = (phase: string, content: ReactNode, detailed = false) => <div className="ba-phone" data-phase={phase} data-turn={view.turn} data-round={view.round} data-step={view.done.length}>
     {detailed ? content : <div className="ba-sheet">{content}</div>}
     {error && <StatusNotice tone="error">{error}</StatusNotice>}
   </div>;
   if (view.phase === 'handoff' || view.phase === 'ready') return sheet(view.phase, <>
     <Bodge/><small>Turn {view.index + 1} of {view.turns}</small>
-    {wearing ? <><h1>Your turn in the glasses!</h1><p>Stay in place. Listen to the clues and pinch for one second. Scan once for help. Catch a liar for +3.</p>
-      <ArcadeButton tone="lime" disabled={view.phase !== 'ready' || pending} onClick={() => void act({ kind: 'start', turn: view.turn })}>{view.phase === 'ready' ? 'Start my turn' : 'Put on the glasses'}</ArcadeButton>
-      <ArcadeButton tone="ghost" disabled={pending} onClick={() => void act({ kind: 'skip', turn: view.turn })}>Skip my turn</ArcadeButton></>
-    : <><h1>{who} has the glasses</h1><p>Keep this screen private. {liars === 1 ? 'One adviser lies.' : view.crew.length ? 'Two crews lie.' : 'Two advisers lie.'} Shout a clue or bluff, then flag a part each step.</p>
-      {!!view.crew.length && <p>Your crew, <b>{nameOf(view, suspect(view, playerId))}</b>, shares one role. Each vote helps choose its flag. Your points are yours.</p>}
-      {now - view.phaseAt >= 12000 && <ArcadeButton tone="ghost" disabled={pending} onClick={() => void act({ kind: 'skip', turn: view.turn })}>Skip {who}</ArcadeButton>}</>}
+    <h1>{who} has the glasses</h1><p>Keep this screen private. {liars === 1 ? 'One adviser lies.' : view.crew.length ? 'Two crews lie.' : 'Two advisers lie.'} Shout a clue or bluff, then flag a part each step.</p>
+    {!!view.crew.length && <p>Your crew, <b>{nameOf(view, suspect(view, playerId))}</b>, shares one role. Each vote helps choose its flag. Your points are yours.</p>}
+    {view.phase === 'handoff' && now - view.phaseAt >= SKIP_MS && <ArcadeButton tone="ghost" disabled={pending} onClick={() => void act({ kind: 'skip', turn: view.turn })}>Glasses still off · Skip this turn</ArcadeButton>}
   </>);
   if (view.phase === 'paused') return sheet('paused', <><Bodge/><h1>Paused</h1><p>Waiting for the glasses. The timer has stopped.</p></>);
   if (view.phase === 'finale' || view.phase === 'done') return sheet('finale', <>
@@ -161,18 +158,18 @@ export function Phone({ publicView, privateView, playerId, sendAction, serverNow
   if (reveal) {
     const identity = suspect(view, playerId), report = view.reveal!, gain = report.gains[me] ?? 0;
     const sums = reveal.beat === 'sums';
-    const role = wearing ? 'Inventor' : identity && report.liars.includes(identity) ? 'You were lying' : 'You were helping';
+    const role = identity && report.liars.includes(identity) ? 'You were lying' : 'You were helping';
     const pick = previousPick.current?.turn === view.turn ? view.advisers[previousPick.current.card] : null;
     return sheet('recap', <>
       <Bodge grin={report.caught}/><small>{sums && !report.abandoned ? role : line.eyebrow}</small>
       <h1>{sums && !report.abandoned ? `You earned +${gain}` : line.title}</h1>
       {pick && !report.abandoned && <p>{pick === report.accused ? `You called it! +${PAY.predict} for predicting ${nameOf(view, pick)}.` : `Your prediction was ${nameOf(view, pick)}.`}</p>}
-      {sums && <>{view.next && <p>{view.next === playerId ? 'You wear the glasses next!' : `Next up · ${nameOf(view, view.next)}`}</p>}<h2>{standingOf(view, playerId)}</h2><Gains view={view} me={playerId}/></>}
+      {sums && <><h2>{standingOf(view, playerId)}</h2><Gains view={view} me={playerId}/></>}
     </>);
   }
-  if (!secret) return sheet('wearer', <>
-    <Bodge grin={!!view.result?.ok}/><small>Wearing the glasses</small><h1>{stage === 'accuse' ? 'Catch a liar' : view.rig ? KIND[KINDS[view.rig.kind]].name : 'At the bench'}</h1>
-    <p>{view.result ? view.result.ok ? `+${worth(view.rig!.steps)} points!` : line.title : 'Point and pinch in the glasses.'}</p><Pips view={view}/>
+  if (!secret) return sheet('watching', <>
+    <Bodge grin={!!view.result?.ok}/><small>{who} has the glasses</small><h1>{stage === 'accuse' ? 'Catch a liar' : view.rig ? KIND[KINDS[view.rig.kind]].name : 'At the bench'}</h1>
+    <p>{view.result ? view.result.ok ? `+${worth(view.rig!.steps)} points!` : line.title : 'Watch the TV.'}</p><Pips view={view}/>
   </>);
   const controls = { view, secret, playerId, act, pending, tick }, award = secret.payout;
   if (stage === 'accuse') return sheet('accuse', <>

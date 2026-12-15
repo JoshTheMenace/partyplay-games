@@ -22,7 +22,7 @@ function SettingsView({ settings, onChange, disabled }: SettingsViewProps<Settin
     </div>
     <div className="kp-row">
       <label>Each turn <select value={now.length} disabled={disabled} onChange={event => set({ length: event.target.value as Settings['length'] })}><option value="full">Full · about a minute</option><option value="quick">Quick · half a minute</option></select></label>
-      <label>Turns with the glasses <select value={now.wearers} disabled={disabled} onChange={event => set({ wearers: Number(event.target.value) as Settings['wearers'] })}><option value={0}>Everyone gets one</option><option value={4}>4 at most · a short game</option><option value={8}>8 at most · about 15 minutes</option></select></label>
+      <label>Turns for the wearer <select value={now.turns} disabled={disabled} onChange={event => set({ turns: Number(event.target.value) as Settings['turns'] })}>{([1, 3, 5] as const).map(turns => <option key={turns} value={turns}>{turns === 1 ? 'One turn' : `${turns} turns`} · about {Math.ceil(turns * (turnMsOf(now) + 25000) / 60000)} min</option>)}</select></label>
     </div>
     <div className="kp-row">
       <label>Computer chefs <select value={now.bots} disabled={disabled} onChange={event => set({ bots: event.target.value as Settings['bots'] })}><option value="auto">Fill the counter to three</option><option value="none">People only</option></select></label>
@@ -30,7 +30,7 @@ function SettingsView({ settings, onChange, disabled }: SettingsViewProps<Settin
     </div>
     <div className="dds-checks">
     <label className="dds-check"><input type="checkbox" checked={now.gentle} disabled={disabled} onChange={event => set({ gentle: event.target.checked })}/> Gentle turns for everyone: nothing to duck, slower food, sitting is fine</label>
-    <label className="dds-check"><input type="checkbox" checked={now.lesson} disabled={disabled} onChange={event => set({ lesson: event.target.checked })}/> Teach each first-time wearer before their clock starts</label>
+    <label className="dds-check"><input type="checkbox" checked={now.lesson} disabled={disabled} onChange={event => set({ lesson: event.target.checked })}/> Teach the wearer before their first turn, off the clock</label>
     <label className="dds-check"><input type="checkbox" checked={now.music} disabled={disabled} onChange={event => set({ music: event.target.checked })}/> Music on the TV</label>
     </div>
     <details className="dds-tunebox"><summary>First-run tuning for real glasses{changed > 0 && ` · ${changed} changed`}</summary>
@@ -45,9 +45,9 @@ const Instructions = ({ role }: InstructionsViewProps) => <>
     <li><b>In the glasses</b> leave room for both hands and stay on the spot. You can play a gentle turn seated. Lean to dodge. On a regular turn, duck under flat food. Swat food back with an open hand and the chef who threw it wears it. Cream on your view? Wave a hand past your face. Catch what the house lobs you and pinch to use it. When the big one comes, punch it away with both hands.</li>
     <li><b>Chefs</b> drag to aim and release to throw. Read the tray to see how each food works. Gentle turns skip flat food. Land {STARS} and your next throw is three at once. When “VOLLEY” is called, hold your aim and everybody throws together.</li>
     <li><b>Big room?</b> {LINE} chefs stand at the counter at a time and the shifts change every few seconds. Waiting in the kitchen, you order food onto a chef’s tray and score when it lands. Everybody taps to charge the big one.</li>
-    <li><b>Scoring:</b> the wearer starts spotless and loses a point a splat, and earns points for everything sent back. Three close shaves restore one lost point. The glasses go round. Highest total wins. Open Splat Cam between turns to watch the replay from another angle.</li>
+    <li><b>Scoring:</b> the wearer starts spotless and loses a point a splat, and earns points for everything sent back. Three close shaves restore one lost point. Whoever joined as the glasses wears them every turn. Highest total wins. Open Splat Cam between turns to watch the replay from another angle.</li>
   </ul>
-  <p className="kp-muted">{role === 'display' ? 'Nothing in the game needs a step, a jump or a lunge, and nothing comes from behind. Anyone can ask for a gentle turn and play sitting down.' : 'Your turn in the glasses can be a gentle one: nothing to duck, slower food, sitting is fine. Or skip it and stay a chef.'}</p>
+  <p className="kp-muted">{role === 'display' ? 'Nothing in the game needs a step, a jump or a lunge, and nothing comes from behind. Anyone can ask for a gentle turn and play sitting down.' : 'The wearer can make any turn a gentle one from the glasses: nothing to duck, slower food, sitting is fine.'}</p>
 </>;
 /** The lobby: who is the glasses and who is on a phone (party-xr's), and on the TV what the game is and what tonight's rules are. */
 function Lobby(props: LobbyViewProps<Settings>) {
@@ -56,7 +56,7 @@ function Lobby(props: LobbyViewProps<Settings>) {
     <div className="dds-lobby"><div>
       <h2>A food fight you dodge for real</h2>
       <ul><li>In the <b>glasses</b>, {now.gentle ? 'sit or stand. Lean to dodge' : 'stay on the spot. Lean or duck'}, swat food back and wipe the cream off.</li><li>Everyone else is a <b>chef</b> on a phone: drag to aim, let go to throw.</li><li>Watch the best hits in slow motion. Tap Splat Cam to replay them from your phone.</li></ul>
-      <p className="dds-tonight">Up to {MAX_PEOPLE} phones · <b>{kitchenName(now.kitchen)}</b> · {RULES[now.rule][0]} · {seconds}-second turns{now.gentle ? ' · gentle turns' : ''}. Change it in Settings → Game rules.</p>
+      <p className="dds-tonight">Up to {MAX_PEOPLE} phones · <b>{kitchenName(now.kitchen)}</b> · {RULES[now.rule][0]} · {now.turns === 1 ? 'one' : now.turns} {seconds}-second {now.turns === 1 ? 'turn' : 'turns'}{now.gentle ? ' · gentle turns' : ''}. Change it in Settings → Game rules.</p>
     </div></div>
   </XrLobbyView>;
 }

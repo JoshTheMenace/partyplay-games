@@ -92,7 +92,7 @@ function mountPhone({ scope, canvas, scene, kit, sfx, tracks, props, ready, fail
       const { publicView: view, serverNowMs, playerId } = props(), seconds = nowMs / 1000; if (!view) return;
       const now = serverNowMs(), pose = tracks.pose.sample(now), me = view.drivers.indexOf(playerId ?? ''), driving = me >= 0 && (view.phase === 'live' || view.phase === 'paused');
       world.update(view, tracks.wires(view, now), pose, me, playerId, seconds, dt);
-      // Between turns, and for whoever is the giant: the whole town from the far side, pulled back until it fits this screen.
+      // Between turns: the whole town from the far side, pulled back until it fits this screen.
       if (!driving) {
         wideLook.y = aspect < 1 ? -.16 : .32;
         const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * aspect);

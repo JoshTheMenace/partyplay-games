@@ -1,7 +1,7 @@
 /** The local station follows the giant from above. Its graphics and all results use public game state. */
 import { CarFront, Crown, Star, Trophy, Zap } from 'lucide-react';
 import { useRef, type CSSProperties, type ReactNode } from 'react';
-import { CHAIN, DISTRICTS, LOTS, RAY, clockText, type Happening, type View } from './model';
+import { CHAIN, DISTRICTS, LOTS, RAY, clockText, nextLine, type Happening, type View } from './model';
 
 export function standings(view: View) {
   const people = view.roster.map((seat, index) => ({ ...seat, score: view.scores[index], gain: view.gains?.[index] ?? 0 }))
@@ -76,15 +76,15 @@ function News({ view }: { view: View }) {
 
 export function TvHud({ view }: { view: View }) {
   const district = DISTRICTS[view.district], rows = standings(view), wearer = rows.find(row => row.id === view.wearer);
-  const solo = view.roster[0]?.id === view.headsetId, giant = solo ? 'The giant' : wearer?.name ?? 'The giant';
-  const next = rows.find(row => row.id === view.next), fleet = rows.filter(row => row !== wearer), scores = wearer ? [wearer, ...fleet.slice(0, 4)] : rows.slice(0, 5);
+  // Solo: the glasses and computer drivers, nobody on a phone.
+  const solo = rows.length === 1, fleet = rows.filter(row => row !== wearer), scores = wearer ? [wearer, ...fleet.slice(0, 4)] : rows.slice(0, 5);
   const playing = view.phase === 'live' || view.phase === 'paused', crown = view.chain >= CHAIN, townWon = view.won === 'town';
   const turn = `Turn ${view.index + 1} of ${view.turns}`;
   let card: ReactNode = null;
   if (view.phase === 'handoff' || view.phase === 'ready') {
     card = <div className="ttt-card">
       <p className="kp-eyebrow">{turn} · {district.name}</p>
-      <h1>{solo ? 'You’re the giant!' : <><Name name={giant}/> is the giant!</>}</h1>
+      <h1>{solo || !wearer ? 'You’re the giant!' : <><Name name={wearer.name}/> is the giant!</>}</h1>
       <p>Clear your reach and put on the glasses. Stop three zaps for {Math.round(view.turnMs / 1000)} seconds to win.</p>
       <p className="ttt-tip"><CarFront aria-hidden/>Drive from a yellow shop to the center ray. A star counts twice.</p>
       <p className="ttt-tip"><Star aria-hidden/>{district.rule}.</p>
@@ -98,7 +98,7 @@ export function TvHud({ view }: { view: View }) {
       <h1>{townWon ? view.zaps === RAY.zaps ? 'Tickled silly!' : 'Giant left town!' : 'Time’s up!'}</h1>
       <p>{view.tally.squashed} squashed · {view.tally.swatted} swatted<br/>{view.tally.delivered} deliveries · {view.tally.blocked} blocks</p>
       <Scores rows={gains} gains/>
-      <p className="ttt-next">{next ? next.id === view.wearer ? 'Same giant, next turn' : <>Next giant <Name name={next.name}/></> : 'Final scores coming up'}</p>
+      <p className="ttt-next">{nextLine(view)}</p>
     </div>;
   } else if (view.phase === 'finale' || view.phase === 'done') {
     card = <div className="ttt-card ttt-finale">

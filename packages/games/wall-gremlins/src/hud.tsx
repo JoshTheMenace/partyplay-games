@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { flinchWord } from './flinch';
 import { COGS, type House } from './house';
-import { CHARMS, PLAYS, SCARE_NAMES, clock, finaleTitle, passLine, startHint, type GameEvent, type Gremlin, type View } from './model';
+import { CHARMS, PLAYS, SCARE_NAMES, clock, finaleTitle, nextLine, rowNote, startHint, type GameEvent, type Gremlin, type View } from './model';
 
 /** Re-render a few times a second on the server clock (clocks, fades). */
 export function useNow(serverNowMs: () => number, everyMs = 250) {
@@ -18,7 +18,6 @@ export function Cog({ on = true, fake = false }: { on?: boolean; fake?: boolean 
     {fake ? <><path d="M7.6 0A7.6 7.6 0 1 1 3.2-6.9L1.6-3.2 5.4-2.6Z"/><rect className="wg-cog-hole" x="-2.4" y="-2.4" width="4.8" height="4.8"/></> : <><circle r="7.6"/><circle className="wg-cog-hole" r="2.8"/></>}
   </svg>;
 }
-export const wearerName = (view: View) => view.turn.wearerName === 'You' ? 'The wearer' : view.turn.wearerName;
 /** A gremlin by name; a pack is credited with whoever holds its paw. */
 export function credit(view: View, id?: string) {
   const gremlin = view.gremlins.find(item => item.id === id); if (!gremlin) return 'A gremlin';
@@ -26,7 +25,7 @@ export function credit(view: View, id?: string) {
 }
 /** One line of news for the room, or null for what is not news. `secrets` false leaves out what a wearer who can see the TV must not learn. */
 export function eventLine(event: GameEvent, view: View, house: House, secrets = true): string | null {
-  const who = credit(view, event.by), wearer = wearerName(view), plus = event.points ? ` +${event.points}` : '';
+  const who = credit(view, event.by), wearer = view.turn.wearerName, plus = event.points ? ` +${event.points}` : '';
   switch (event.kind) {
     case 'placed': return secrets && event.play && house.nodes[event.node ?? -1] ? `${who} left ${event.play === 'goo' ? 'goo' : `a ${PLAYS[event.play].name.toLowerCase()}`} in the ${house.room[house.nodes[event.node!].room].name}.` : null;
     case 'sprung': return event.scare === 'pounce' ? `${who} pounced!` : event.scare === 'bug' ? null : `${who}’s ${SCARE_NAMES[event.scare ?? 'crate']} sprang!`;
@@ -54,7 +53,7 @@ export function eventLine(event: GameEvent, view: View, house: House, secrets = 
 type Stamp = { word: string; sub?: string; tone: 'sun' | 'coral' | 'lime' | 'sky' | 'grape' };
 /** The big word the TV slaps on the screen when something lands: every catch and every step of an escape gets its moment. */
 function stampFor(event: GameEvent, view: View, house: House): Stamp | null {
-  const who = credit(view, event.by), wearer = wearerName(view);
+  const who = credit(view, event.by), wearer = view.turn.wearerName;
   switch (event.kind) {
     case 'goo': return { word: 'Splat!', sub: `${wearer} is stuck in ${who}’s goo`, tone: 'lime' };
     case 'decoy': return { word: 'Fake!', sub: `${who}’s fake cog cost ${wearer} ${event.score} seconds`, tone: 'coral' };
@@ -99,7 +98,7 @@ export function Standings({ view, me, limit = 8 }: { view: View; me?: string | n
   const rows = view.standings, top = rows.slice(0, limit), mine = rows.findIndex(row => row.id === me), shown = mine >= limit ? [...top.slice(0, limit - 1), rows[mine]] : top;
   return <div className="wg-standings">
     {!!view.awards.length && <div className="wg-awards">{view.awards.map(award => <p key={award.title} style={{ '--tone': award.color } as CSSProperties}><span>{award.title}</span><b>{award.name}</b><small>{award.detail}</small></p>)}</div>}
-    <ol>{shown.map(row => <li key={row.id} data-me={row.id === me}><i style={{ background: row.color }}>{row.rank}</i><b>{row.name}</b><span>{row.wore ? row.escapeMs === null ? `${row.cogs} of ${COGS} cogs` : `Out in ${clock(row.escapeMs)}` : 'Gremlin'} · {row.mischief} mischief</span><strong>{row.total}</strong></li>)}</ol>
+    <ol>{shown.map(row => <li key={row.id} data-me={row.id === me}><i style={{ background: row.color }}>{row.rank}</i><b>{row.name}</b><span>{rowNote(row)}</span><strong>{row.total}</strong></li>)}</ol>
     {rows.length > shown.length && <p className="wg-more">and {rows.length - shown.length} more</p>}
     {rows.length === 1 && !!view.gremlins.length && <p className="wg-more">Computer gremlins: {view.gremlins.map(gremlin => `${gremlin.name} ${gremlin.total}`).join(' · ')}</p>}
   </div>;
@@ -109,7 +108,7 @@ const HOW = [['In the glasses', 'Find three cogs. They wake the Great Door. Get 
 const GremlinRow = ({ gremlin, view, now }: { gremlin: Gremlin; view: View; now: number }) => <li data-dazed={now < gremlin.dazedUntil}><i style={{ background: gremlin.color }}/><b>{gremlin.name}{gremlin.size > 1 && <small> ×{gremlin.size} · {view.people.find(person => person.id === gremlin.paw)?.name ?? 'nobody'}</small>}</b><span className="wg-energy"><span style={{ width: `${gremlin.energy}%` }}/></span><strong>{now < gremlin.dazedUntil ? '★' : gremlin.points}</strong></li>;
 
 export function TvHud({ view, house, watching, serverNowMs }: { view: View; house: House; /** The wearer's view is on the screen, with the cutaway in its corner. */ watching: boolean; serverNowMs(): number }) {
-  const now = useNow(serverNowMs), { turn, lesson, cal, recap } = view, name = wearerName(view), solo = !view.people.length, playing = turn.phase === 'live' || turn.phase === 'paused', secrets = !view.hush;
+  const now = useNow(serverNowMs), { turn, lesson, cal, recap } = view, name = turn.wearerName, solo = !view.people.length, playing = turn.phase === 'live' || turn.phase === 'paused', secrets = !view.hush;
   const lines = view.events.map(event => ({ event, text: eventLine(event, view, house, secrets) })).filter(item => item.text && now - item.event.at < 9000).slice(-3);
   const flinch = view.flinch && now - view.flinch.at < 4200 ? view.flinch : null, sprung = view.sprung && now - view.sprung.at < 1500 ? view.sprung : null, seconds = Math.ceil(turn.remainingMs / 1000);
   const stamp = [...view.events].reverse().filter(event => now - event.at < 2400).map(event => ({ event, stamp: stampFor(event, view, house) })).find(item => item.stamp);
@@ -132,23 +131,23 @@ export function TvHud({ view, house, watching, serverNowMs }: { view: View; hous
       {grab && <div className="wg-tv-grab"><b>{credit(view, grab.by)}</b> is picking {name}’s pocket<span className="wg-meter"><span style={{ width: `${Math.min(100, (now - grab.at) / Math.max(1, grab.until - grab.at) * 100)}%` }}/></span></div>}
       {turn.phase === 'paused' && <div className="wg-tv-card"><p className="kp-eyebrow">Paused</p><h1>Glasses off?</h1><p>The clock is stopped until {name} is back in the house.</p></div>}
     </>}
-    {turn.phase === 'handoff' && <div className="wg-tv-card"><p className="kp-eyebrow">{where}</p><h1>{solo ? 'Glasses on!' : `${turn.wearerName}, you’re up!`}</h1>
+    {turn.phase === 'handoff' && <div className="wg-tv-card"><p className="kp-eyebrow">{where}</p><h1>{turn.index ? `${name} goes again` : `Glasses on, ${name}!`}</h1>
       <ol className="wg-tv-how">{HOW.map(([title, text]) => <li key={title}><b>{title}</b><span>{text}</span></li>)}</ol>
-      <p>{solo ? 'Computer gremlins are in the walls.' : `${Math.max(0, people - 1)} ${people === 2 ? 'gremlin' : 'gremlins'} in the walls${view.gremlins.some(gremlin => gremlin.size > 1) ? `, in ${view.gremlins.length} packs` : ''}. Rather not wear them? Tap Pass on your phone.`}</p></div>}
+      <p>{solo ? 'Computer gremlins are in the walls.' : `${name} wears the glasses all game. Gremlins on phones: ${people}${view.gremlins.some(gremlin => gremlin.size > 1) ? `, in ${view.gremlins.length} packs` : ''}.`}</p></div>}
     {turn.phase === 'ready' && (cal ? <div className="wg-tv-card" data-tone={cal.step === 'boo' ? 'lose' : undefined}><p className="kp-eyebrow">Setting the flinch meter to {name}</p>
       <h1>{cal.step === 'look' ? 'Look around calmly' : cal.step === 'wait' ? 'Wait for it…' : cal.step === 'boo' ? `Boo! Flinch in place (${cal.n + 1} of 3)` : 'Meter set'}</h1>
       <p>{cal.step === 'done' && cal.result ? `Looking about now scores ${cal.result.look}. The flinches score ${cal.result.jumps.join(', ')}.` : cal.step === 'look' ? `${Math.max(0, Math.ceil((cal.until - now) / 1000))} seconds left. Keep your feet still. Pinch Stop to finish early.` : 'Keep your feet still. Flinch in place on each cue.'}</p></div>
-      : <div className="wg-tv-card"><p className="kp-eyebrow">{where}{turn.rookie && !solo ? ' · first turn: +30 s' : ''}</p>
+      : <div className="wg-tv-card"><p className="kp-eyebrow">{where}{turn.rookie ? ' · first turn: +30 s' : ''}</p>
         <h1>{lesson && lesson.step < 3 ? `${name} is learning the ropes` : `${name} is picking a charm`}</h1>
         {lesson && lesson.step < 3 ? <ol className="wg-tv-lesson">{LESSON.map((text, step) => <li key={text} data-done={lesson.step > step} data-now={lesson.step === step}>{text}</li>)}</ol>
           : <ol className="wg-tv-how">{Object.values(CHARMS).map(charm => <li key={charm.name}><b>{charm.name}</b><span>{charm.hint}</span></li>)}</ol>}
         <p>{turn.gentle ? 'A gentle turn: no jump scares. ' : ''}{!solo && 'Phones ready. '}{startHint(turn, now)}. {lesson && lesson.step < 3 ? 'Finish or skip the lesson.' : 'Pick a charm to start now.'}</p></div>)}
-    {turn.phase === 'recap' && recap && <div className="wg-tv-card wg-tv-recap" data-tone={recap.escaped ? 'win' : 'lose'}><p className="kp-eyebrow">{recap.wearerName === 'You' ? 'The wearer' : recap.wearerName} · {house.name}</p>
+    {turn.phase === 'recap' && recap && <div className="wg-tv-card wg-tv-recap" data-tone={recap.escaped ? 'win' : 'lose'}><p className="kp-eyebrow">{name} · {house.name}</p>
       <h1>{recap.escaped ? `Out in ${clock(recap.ms)}!` : recap.cogs === COGS ? 'So close. Time’s up.' : 'Time’s up.'}</h1>
       <p>{recap.cogs} of {COGS} cogs · {recap.score} points</p>
       <ul>{recap.best && recap.best.score >= 12 && <li><span>Biggest jump</span><b>{recap.best.score}</b> at {view.people.find(person => person.id === recap.best!.by)?.name ?? credit(view, recap.best.by)}’s {SCARE_NAMES[recap.best.scare]}</li>}
         {recap.top && <li><span>Top gremlin</span><b style={{ color: recap.top.color }}>{recap.top.name}</b> with {recap.top.points} mischief</li>}</ul>
-      <p>{passLine(view)}</p></div>}
+      <p>{nextLine(view)}</p></div>}
     {(turn.phase === 'finale' || turn.phase === 'done') && <div className="wg-tv-card wg-tv-finale"><p className="kp-eyebrow">That’s the evening</p><h1>{finaleTitle(view)}</h1><Standings view={view}/><p>Play again on any phone or in the glasses, or wait for the results.</p></div>}
   </div>;
 }

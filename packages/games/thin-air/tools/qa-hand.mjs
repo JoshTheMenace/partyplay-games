@@ -10,12 +10,10 @@ export default async function play({ tv, eye, phones, check, until, seen, turn, 
     check(name + ' stays a single press', up.input.selects === ((pre.input.selects + 1) & 255), up.input.selects);
   }
   const ready = await until('artist ready', view, v => v.phase === 'ready');
-  const name = ready.roster.find(p => p.id === ready.wearer)?.name, guesser = phones.find(p => p.name !== name);
-  check('Phone artist and guesser', phones.some(p => p.name === name), [name, guesser.name]);
+  const name = ready.roster.find(p => p.id === ready.wearer)?.name, guesser = phones[0];
+  check('The glasses seat is the artist, and no phone is', ready.wearer === ready.headsetId && !phones.some(p => p.name === name), [name, guesser.name]);
 
-  await until('private unlock', targets, t => t.unlock); await photo(eye, '01-claim');
-  await point('Unlock', [0, 1.48, -1.5]);
-  await until('practice', targets, t => t.lesson === 0);
+  await until('practice', targets, t => t.lesson === 0); await photo(eye, '01-lesson');
   await arc('Lesson stroke');
   await until('colour request', targets, t => t.lesson === 1);
   const tilt = Math.atan2(.7, .8);

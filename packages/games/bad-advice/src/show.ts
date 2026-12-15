@@ -6,8 +6,10 @@ export const playing = (view: View) => view.phase === 'live' || view.phase === '
 export const stageOf = (view: View) => playing(view) ? view.stage : null;
 export const seatOf = (view: View, id: string | null) => view.roster.find(seat => seat.id === id) ?? CREWS.find(seat => seat.id === id);
 export const nameOf = (view: View, id: string | null) => seatOf(view, id)?.name ?? 'Someone';
-export const solo = (view: View) => view.roster[0].id === view.headsetId;
-export const wearerName = (view: View) => solo(view) ? 'The wearer' : nameOf(view, view.wearer);
+/** Nobody on a phone: the glasses and three computer advisers. */
+export const solo = (view: View) => view.roster.every(seat => seat.bot || seat.id === view.headsetId);
+/** Whoever joined as the glasses. They wear them for the whole game. */
+export const wearerName = (view: View) => nameOf(view, view.headsetId);
 export const kindOf = (view: View) => view.rig ? KIND[KINDS[view.rig.kind]] : null;
 export const revealNow = (view: View, nowMs: number) => view.phase === 'recap' && view.reveal ? revealAt(view.reveal, view.advisers, nowMs - view.phaseAt) : null;
 export const failSeconds = (result: Result | null, stageMs: number) => result && !result.ok ? Math.max(-1, (stageMs - (result.why === 'time' ? 350 : 550)) / 1000) : -1;
@@ -30,12 +32,12 @@ export function recordOf(view: View, desk: number) {
 type Line = { eyebrow?: string; title: string; footer?: string; tone: NonNullable<XrPanelContent['tone']>; progress?: number };
 export function headline(view: View, nowMs: number): Line {
   const who = wearerName(view), stage = stageOf(view), kind = kindOf(view), told = revealNow(view, nowMs);
-  if (view.phase === 'handoff') return { eyebrow: `Turn ${view.index + 1} of ${view.turns}`, title: solo(view) ? 'Glasses on!' : `${who}, glasses on!`, tone: 'sun' };
-  if (view.phase === 'ready') return { eyebrow: solo(view) ? 'Ready when you are' : who, title: 'Pinch to start', tone: 'lime' };
+  if (view.phase === 'handoff') return { eyebrow: `Turn ${view.index + 1} of ${view.turns}`, title: `${who}, glasses on!`, tone: 'sun' };
+  if (view.phase === 'ready') return { eyebrow: who, title: 'Pinch to start', tone: 'lime' };
   if (view.phase === 'paused') return { title: 'Paused', footer: 'Put the glasses back on', tone: 'coral' };
   if (view.phase === 'finale' || view.phase === 'done') return { eyebrow: 'Workshop closed', title: 'Thanks for the advice', tone: 'sun' };
   if (told) {
-    const reveal = view.reveal!, seat = view.roster.findIndex(item => item.id === view.wearer);
+    const reveal = view.reveal!, seat = view.roster.findIndex(item => item.id === view.headsetId);
     if (reveal.abandoned) return { eyebrow: 'Turn abandoned', title: 'No points', tone: 'cream' };
     if (told.beat === 'lead') return { eyebrow: `${who} accuses`, title: reveal.accused ? `${nameOf(view, reveal.accused)}…` : 'Nobody!', tone: 'sun' };
     if (told.beat === 'accused') return reveal.caught
